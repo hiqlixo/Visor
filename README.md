@@ -61,15 +61,25 @@ Captura de tela, editor e visualizador de imagens para o Windows 11, inspirado n
 
 Tudo muda na hora, sem botão de salvar: o que acontece depois de cada captura, a pasta e o formato do arquivo (PNG, o padrão, ou JPEG, bem menor, com a qualidade escolhida), os atalhos (gravados apertando a combinação), o que fechar o editor faz, o idioma do OCR e iniciar com o Windows.
 
-## Instalar e atualizar
+## Instalar
 
-Precisa do SDK do .NET 10.
+**Para quem só quer usar:** o `Visor-<versão>-instalador.exe` leva tudo junto (não precisa instalar o .NET) e instala só para o seu usuário, sem pedir administrador. Ele cria o atalho no Menu Iniciar, e o Visor aparece em Configurações → Aplicativos, de onde dá para desinstalar. Como o arquivo não é assinado, o Windows avisa na primeira vez: "O Windows protegeu o computador" → Mais informações → Executar assim mesmo.
+
+**Para gerar o instalador** (SDK do .NET 10 e Inno Setup 6, `winget install --id JRSoftware.InnoSetup -e --scope user`):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File tools\gerar-instalador.ps1
+```
+
+Ele sai em `dist\`, fora do git.
+
+**Para atualizar o próprio PC enquanto desenvolve** (SDK do .NET 10):
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File tools\publicar.ps1
 ```
 
-O script compila, pede para o Visor aberto fechar (nunca mata o processo), instala em `%LOCALAPPDATA%\Programs\Captura`, cria o atalho "Visor" no Menu Iniciar e abre o app. As configurações ficam na janela de Configurações (bandeja → Configurações…) e em `%LOCALAPPDATA%\Programs\Captura\dados\settings.json`.
+O script compila, pede para o Visor aberto fechar (nunca mata o processo), instala em `%LOCALAPPDATA%\Programs\Captura`, cria o atalho "Visor" no Menu Iniciar e abre o app. Os dois jeitos deixam a mesma pasta, com o .NET junto. As configurações ficam na janela de Configurações (bandeja → Configurações…) e em `%LOCALAPPDATA%\Programs\Captura\dados\settings.json`.
 
 ## Desenvolver
 
@@ -98,7 +108,7 @@ Por dentro o projeto continua se chamando **Captura** (pastas, `Captura.exe`, na
 | `src/Captura/Batch` | Converter imagens e juntar em PDF |
 | `src/Captura/Settings`, `Tray`, `Ui` | Configurações, bandeja e o tema escuro |
 | `tests/Captura.Tests` | Testes automáticos (e o gerador das imagens deste README) |
-| `tools` | Publicar e gerar o ícone |
+| `tools` | Publicar, gerar o instalador e o ícone |
 | `docs/imagens` | As imagens deste README |
 
 O roteiro, a reserva e as fotos das imagens são de exemplo, desenhados pelo próprio gerador.

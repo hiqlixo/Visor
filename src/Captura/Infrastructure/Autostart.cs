@@ -53,6 +53,50 @@ internal static class Autostart
         }
     }
 
+    /// <summary>Desinstalação: apaga os atalhos de início com o Windows (o de agora e o do nome antigo) que abrem <paramref name="exe"/>.</summary>
+    public static void Remove(string exe)
+    {
+        DeleteIfFor(ShortcutPath, exe);
+        DeleteIfFor(OldShortcutPath, exe);
+    }
+
+    /// <summary>Apaga o atalho só se ele abre <paramref name="exe"/>: o de outra cópia do app fica.</summary>
+    internal static void DeleteIfFor(string path, string exe)
+    {
+        try
+        {
+            if (string.Equals(ShortcutTarget(path), exe, StringComparison.OrdinalIgnoreCase))
+            {
+                File.Delete(path);
+                Log.Info($"Atalho removido ({path})");
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.Error($"Falha ao remover o atalho {path}", ex);
+        }
+    }
+
+    /// <summary>O programa que o atalho abre (null se o atalho não existe).</summary>
+    internal static string? ShortcutTarget(string path)
+    {
+        if (!File.Exists(path))
+            return null;
+        var shellType = Type.GetTypeFromProgID("WScript.Shell") ?? throw new InvalidOperationException("WScript.Shell indisponível");
+        dynamic shell = Activator.CreateInstance(shellType)!;
+        try
+        {
+            dynamic link = shell.CreateShortcut(path);
+            string target = link.TargetPath;
+            Marshal.FinalReleaseComObject(link);
+            return target;
+        }
+        finally
+        {
+            Marshal.FinalReleaseComObject(shell);
+        }
+    }
+
     /// <summary>Cria um atalho (.lnk) para <paramref name="target"/>, com argumentos e o ícone do próprio programa.</summary>
     internal static void CreateShortcut(string path, string target, string arguments, string description)
     {

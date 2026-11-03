@@ -36,6 +36,11 @@ public partial class App : Application
         };
 
         _instance = new SingleInstance();
+        if (command == "uninstall")
+        {
+            Uninstall();
+            return;
+        }
         if (!_instance.IsFirst)
         {
             // Já tem um Captura aberto: entrega o comando para ele e sai.
@@ -171,10 +176,65 @@ public partial class App : Application
                 Log.Info("Encerrando");
                 Shutdown();
                 break;
+            case "uninstall":
+                // O desinstalador de outra pasta (outra cópia, ou um teste) não mexe nesta.
+                if (!string.Equals(argument, Environment.ProcessPath, StringComparison.OrdinalIgnoreCase))
+                {
+                    Log.Info($"Desinstalação de outra cópia ({argument}); esta continua aberta");
+                    break;
+                }
+                Unregister(Environment.ProcessPath!);
+                Log.Info("Encerrando para a desinstalação");
+                Shutdown();
+                break;
             default:
                 Log.Warn($"Comando desconhecido: {command}");
                 break;
         }
+    }
+
+    /// <summary>
+    /// Pedido do desinstalador (<c>Captura.exe uninstall</c>). Se a cópia desta pasta está aberta, ela desfaz
+    /// os registros e fecha, e este processo espera ela sair para os arquivos ficarem livres; sem nenhuma
+    /// aberta, este processo faz isso sozinho, sem abrir a bandeja. Uma cópia de outra pasta não é tocada.
+    /// </summary>
+    private void Uninstall()
+    {
+        var exe = Environment.ProcessPath!;
+        if (_instance!.IsFirst)
+        {
+            Unregister(exe);
+        }
+        else
+        {
+            var same = Process.GetProcessesByName(Path.GetFileNameWithoutExtension(exe))
+                .Where(p => p.Id != Environment.ProcessId && IsRunning(p, exe)).ToList();
+            _instance.SendToFirst($"uninstall\t{exe}");
+            foreach (var process in same)
+                process.WaitForExit(30_000);
+        }
+        Shutdown(0);
+    }
+
+    private static bool IsRunning(Process process, string exe)
+    {
+        try
+        {
+            return string.Equals(process.MainModule?.FileName, exe, StringComparison.OrdinalIgnoreCase);
+        }
+        catch (Exception)
+        {
+            return false; // já saiu, ou não dá para ler
+        }
+    }
+
+    /// <summary>Desfaz só o que aponta para esta cópia: o "Abrir com", o "Enviar para" e o início com o Windows.</summary>
+    private static void Unregister(string exe)
+    {
+        Log.Info($"Desinstalação: desfazendo os registros de {exe}");
+        FileAssociations.Unregister(exe);
+        Autostart.Remove(exe);
+        SendTo.Remove(exe);
     }
 
     /// <summary>Nome de ação vindo do settings.json ou da linha de comando ("area", "repeatArea"...).</summary>

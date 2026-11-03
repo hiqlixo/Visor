@@ -81,4 +81,48 @@ internal static class FileAssociations
             Log.Error($"Falha ao registrar o {AppInfo.Name} no \"Abrir com\"", ex);
         }
     }
+
+    /// <summary>
+    /// Desinstalação: desfaz o <see cref="Register"/>, mas só se o registro ainda é desta cópia
+    /// (o desinstalador de outra pasta não apaga o da cópia em uso).
+    /// </summary>
+    public static void Unregister(string exe)
+    {
+        var command = $"\"{exe}\" \"%1\"";
+        try
+        {
+            using var classes = Registry.CurrentUser.OpenSubKey(@"Software\Classes", writable: true);
+            if (classes is null)
+                return;
+            using (var open = classes.OpenSubKey($@"{ProgId}\shell\open\command"))
+            {
+                if (open?.GetValue(null) as string != command)
+                    return; // nunca registrou, ou outra cópia registrou depois
+            }
+            classes.DeleteSubKeyTree(ProgId, throwOnMissingSubKey: false);
+            foreach (var extension in Extensions)
+            {
+                using var openWith = classes.OpenSubKey($@"{extension}\OpenWithProgids", writable: true);
+                openWith?.DeleteValue(ProgId, throwOnMissingValue: false);
+            }
+            classes.DeleteSubKeyTree(@"Applications\Captura.exe", throwOnMissingSubKey: false);
+            Registry.CurrentUser.DeleteSubKeyTree(CapabilitiesKey, throwOnMissingSubKey: false);
+            using (var parent = Registry.CurrentUser.OpenSubKey(@"Software\Captura"))
+            {
+                if (parent is { SubKeyCount: 0, ValueCount: 0 })
+                    Registry.CurrentUser.DeleteSubKey(@"Software\Captura", throwOnMissingSubKey: false);
+            }
+            using (var registered = Registry.CurrentUser.OpenSubKey(@"Software\RegisteredApplications", writable: true))
+                registered?.DeleteValue("Captura", throwOnMissingValue: false);
+            using (var names = classes.OpenSubKey(@"Local Settings\Software\Microsoft\Windows\Shell\MuiCache", writable: true))
+                names?.DeleteValue($"{exe}.FriendlyAppName", throwOnMissingValue: false);
+
+            NativeMethods.SHChangeNotify(NativeMethods.ShcneAssocChanged, 0, IntPtr.Zero, IntPtr.Zero);
+            Log.Info($"{AppInfo.Name} tirado do \"Abrir com\" ({exe})");
+        }
+        catch (Exception ex)
+        {
+            Log.Error($"Falha ao tirar o {AppInfo.Name} do \"Abrir com\"", ex);
+        }
+    }
 }

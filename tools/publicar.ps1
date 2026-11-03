@@ -4,6 +4,8 @@
 # Compila numa pasta à parte primeiro (se falhar, a versão instalada fica como estava). Depois pede
 # para o app aberto fechar, sem matar: com uma edição não salva, ele pergunta se quer salvar, e o
 # script espera. Se não fechar em 30 s, desiste sem mexer em nada. No fim, copia e reabre.
+# Self-contained (leva o .NET junto), igual ao instalador (tools\gerar-instalador.ps1): as duas formas
+# de instalar deixam a mesma pasta, e trocar uma pela outra não mistura arquivos.
 
 $ErrorActionPreference = 'Stop'
 $root = Resolve-Path (Join-Path $PSScriptRoot '..')
@@ -12,7 +14,7 @@ $exe = Join-Path $dest 'Captura.exe'
 $staging = Join-Path $env:TEMP 'Captura-publicar'
 
 if (Test-Path $staging) { Remove-Item $staging -Recurse -Force }
-dotnet publish (Join-Path $root 'src\Captura\Captura.csproj') -c Release -r win-x64 --self-contained false `
+dotnet publish (Join-Path $root 'src\Captura\Captura.csproj') -c Release -r win-x64 --self-contained true `
     -p:PublishReadyToRun=true -o $staging
 if ($LASTEXITCODE -ne 0) { throw "dotnet publish falhou ($LASTEXITCODE); a versão instalada não foi tocada" }
 

@@ -36,4 +36,12 @@ internal static class SendTo
             Log.Error("Falha ao criar o atalho do \"Enviar para\"", ex);
         }
     }
+
+    /// <summary>Desinstalação: apaga o atalho do "Enviar para" (e o do nome antigo) que abre <paramref name="exe"/>.</summary>
+    public static void Remove(string exe)
+    {
+        var folder = Environment.GetFolderPath(Environment.SpecialFolder.SendTo);
+        Autostart.DeleteIfFor(Path.Combine(folder, Name), exe);
+        Autostart.DeleteIfFor(Path.Combine(folder, OldName), exe);
+    }
 }

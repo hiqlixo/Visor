@@ -1,6 +1,8 @@
 bin/
 obj/
 publish/
+# O instalador gerado (tools\gerar-instalador.ps1): vai para quem usa, não para o repositório
+dist/
 .vs/
 *.user
 # Notas e permissões só deste PC (não vão para o GitHub)
