@@ -1,0 +1,110 @@
+# Visor
+
+Captura de tela, editor e visualizador de imagens para o Windows 11, inspirado no Shottr do macOS. App pessoal, escrito em C# + WPF no .NET 10, que fica na bandeja perto do relógio.
+
+![O editor do Visor com um print anotado: seta curva, retângulo, etiqueta, contadores e o nome do paciente desfocado](docs/imagens/editor.png)
+
+## Capturar
+
+![Seleção de área sobre a tela congelada, com o tamanho e a lupa](docs/imagens/selecao.png)
+
+- Área (Ctrl+Shift+2, ou PrtSc se estiver livre), sobre a tela congelada, com lupa e tamanho em pixels; um clique pega a janela inteira.
+- Tela inteira (Ctrl+Shift+1), repetir a última área (Ctrl+Shift+3), a janela da frente e com atraso.
+- Captura com rolagem (Ctrl+Shift+7): você rola ou ela rola sozinha, e costura a página inteira.
+- Texto da tela por OCR, em português e inglês, e QR codes (Ctrl+Shift+4).
+- Conta-gotas (Ctrl+Shift+5), régua (Ctrl+Shift+6) e fixar uma área na tela.
+- Com jogo em tela cheia, captura a tela inteira em silêncio.
+
+## Depois de capturar
+
+![Capturas recentes, separadas por dia](docs/imagens/recentes.png)
+
+- Miniatura no canto: arraste para o WhatsApp ou o Chrome, clique para abrir no editor, fixe na tela ou salve onde quiser.
+- **Capturas recentes:** clique esquerdo no ícone da bandeja (o direito abre o menu). Clique abre no editor, arrastar solta em outro app, e o botão Limpar esvazia a lista sem apagar nada.
+- Ctrl+Shift+8 abre a imagem copiada no editor; Ctrl+Shift+9, a última captura.
+
+## Editor
+
+![Anotando: seta que entorta, retângulo, etiqueta, contadores e desfoque só das letras](docs/imagens/anotar.gif)
+
+- Seta (reta, curva ou de duas pontas), linha, retângulo e elipse (contorno, cheio ou translúcido), caneta, texto com estilos e fontes, marca-texto, contador e holofote.
+- Esconder dados: pixelizar ou desfocar, também só as letras (o fundo continua nítido); borracha inteligente.
+- Copiar, colar e duplicar anotações (Ctrl+C/Ctrl+V, Ctrl+D, Alt + arrastar); cores próprias e conta-gotas (Tab); desfazer sem limite.
+- Fechar o editor de uma captura copia a imagem editada (dá para trocar nas configurações).
+
+**Trecho e texto:** com a seleção (V), arraste sobre uma parte da imagem. Ctrl+C copia só ela, Enter recorta e Ctrl+Shift+C lê o texto dela, com as linhas quebradas no meio da frase já juntas.
+
+![Marcando um trecho e copiando o texto dele](docs/imagens/trecho.gif)
+
+**Moldura:** fundo em degradê (ou a própria imagem desfocada), cantos arredondados, sombra e proporção, para mandar ou pôr numa aula.
+
+![Um recorte da tabela com moldura em degradê](docs/imagens/moldura.png)
+
+## Visualizador
+
+![Uma foto aberta no visualizador, com o painel de informações](docs/imagens/visualizador.png)
+
+- Abre qualquer imagem do PC (PNG, JPEG, GIF animado, WebP, HEIC, AVIF, JPEG XL) e percorre a pasta com ← e →.
+- Gira JPEG sem perder qualidade; ajustes (automático, brilho, contraste, modo Documento); informações da foto e remover a localização.
+- Converte várias imagens de uma vez e junta em PDF (também pelo "Enviar para" do Explorer):
+
+![Converter ou juntar várias imagens em PDF](docs/imagens/lote.png)
+
+## Bandeja e configurações
+
+<table>
+  <tr>
+    <td valign="top"><img src="docs/imagens/bandeja.png" alt="Menu da bandeja com os atalhos" width="300"></td>
+    <td valign="top"><img src="docs/imagens/configuracoes.png" alt="Janela de configurações" width="480"></td>
+  </tr>
+</table>
+
+Tudo muda na hora, sem botão de salvar: o que acontece depois de cada captura, a pasta, os atalhos (gravados apertando a combinação), o que fechar o editor faz, o idioma do OCR e iniciar com o Windows.
+
+## Instalar e atualizar
+
+Precisa do SDK do .NET 10.
+
+```powershell
+powershell -ExecutionPolicy Bypass -File tools\publicar.ps1
+```
+
+O script compila, pede para o Visor aberto fechar (nunca mata o processo), instala em `%LOCALAPPDATA%\Programs\Captura`, cria o atalho "Visor" no Menu Iniciar e abre o app. As configurações ficam na janela de Configurações (bandeja → Configurações…) e em `%LOCALAPPDATA%\Programs\Captura\dados\settings.json`.
+
+## Desenvolver
+
+- Compilar: `dotnet build Captura.slnx`
+- Testes: `dotnet test Captura.slnx` (xUnit; as janelas abrem fora da tela e nada mexe no mouse nem no teclado de quem usa o PC)
+- Refazer as imagens deste README (as janelas de verdade, desenhadas fora da tela):
+
+  ```powershell
+  $env:VISOR_README_IMAGES = "1"; dotnet test Captura.slnx --filter ReadmeImages
+  ```
+
+- Decisões, comandos e o histórico de cada fase: [CLAUDE.md](CLAUDE.md)
+- Roteiro de testes à mão: [TESTES-MANUAIS.md](TESTES-MANUAIS.md)
+
+Por dentro o projeto continua se chamando **Captura** (pastas, `Captura.exe`, namespace e registro); o nome que aparece para quem usa é Visor.
+
+## Estrutura
+
+| Pasta | O que tem |
+| --- | --- |
+| `src/Captura/Capture`, `Selection` | Captura da tela e a seleção de área sobre a tela congelada |
+| `src/Captura/Scrolling` | Captura com rolagem: costura dos quadros e a rolagem automática |
+| `src/Captura/Editor` | Editor e visualizador: anotações, moldura, ajustes, arquivos |
+| `src/Captura/Recognition` | OCR do Windows e leitura de QR codes |
+| `src/Captura/Output` | Miniatura, janela fixada, capturas recentes, área de transferência |
+| `src/Captura/Batch` | Converter imagens e juntar em PDF |
+| `src/Captura/Settings`, `Tray`, `Ui` | Configurações, bandeja e o tema escuro |
+| `tests/Captura.Tests` | Testes automáticos (e o gerador das imagens deste README) |
+| `tools` | Publicar e gerar o ícone |
+| `docs/imagens` | As imagens deste README |
+
+As páginas, o caso clínico e as fotos das imagens são de exemplo, desenhados pelo próprio gerador.
+
+## Licença
+
+MIT ([LICENSE](LICENSE)): pode usar, copiar e modificar, mantendo o aviso de copyright. O Visor vem como está, sem garantia nem suporte.
+
+Feito com o Claude Code.

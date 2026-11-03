@@ -1,0 +1,333 @@
+using System.Diagnostics;
+using System.Runtime;
+using System.Windows;
+using System.Windows.Media.Imaging;
+using Captura.Capture;
+using Captura.Editor;
+using Captura.Infrastructure;
+using Captura.Output;
+using Captura.Native;
+using Captura.Recognition;
+using Captura.Scrolling;
+using Captura.Selection;
+using Captura.Settings;
+using Captura.Tray;
+
+namespace Captura;
+
+internal enum CaptureAction
+{
+    Area,
+    FullScreen,
+    RepeatArea,
+    AreaDelayed,
+    FullScreenDelayed,
+    Ocr,
+    ColorPicker,
+    Measure,
+    PinArea,
+    ScrollCapture,
+    ActiveWindow,
+
+    // Não são capturas, mas também têm atalho global: o App cuida delas.
+    Paste,
+    EditLast,
+}
+
+/// <summary>Executa as capturas pedidas por atalho, bandeja ou linha de comando.</summary>
+internal sealed class CaptureController(AppSettings settings, AppState state, TrayIcon tray)
+{
+    private bool _busy;
+    private bool _hdrWarned;
+
+    public AppSettings Settings { get; set; } = settings;
+
+    public async void Run(CaptureAction action)
+    {
+        if (_busy)
+        {
+            // O atalho da rolagem de novo, com ela em andamento, conclui.
+            if (action == CaptureAction.ScrollCapture && ScrollCaptureSession.Current is { } scrolling)
+                scrolling.Finish();
+            else
+                Log.Info($"{action} ignorado: outra captura em andamento");
+            return;
+        }
+        _busy = true;
+        try
+        {
+            WarnIfHdr();
+            if (DisplayState.IsFullScreenGame())
+            {
+                // Jogo em tela cheia exclusiva: qualquer janela por cima (seleção, miniatura) tiraria
+                // o jogo da tela cheia. Captura a tela inteira direto e só faz um som.
+                Log.Info($"{action} com jogo em tela cheia: capturando a tela inteira direto");
+                await CaptureFullScreenAsync(quiet: true);
+                return;
+            }
+            switch (action)
+            {
+                case CaptureAction.FullScreen:
+                    await CaptureFullScreenAsync();
+                    break;
+                case CaptureAction.Area:
+                    await CaptureAreaAsync();
+                    break;
+                case CaptureAction.RepeatArea:
+                    await RepeatAreaAsync();
+                    break;
+                case CaptureAction.FullScreenDelayed:
+                    await CountdownWindow.RunAsync(Settings.DelaySeconds);
+                    await CaptureFullScreenAsync();
+                    break;
+                case CaptureAction.AreaDelayed:
+                    await CountdownWindow.RunAsync(Settings.DelaySeconds);
+                    await CaptureAreaAsync();
+                    break;
+                case CaptureAction.Ocr:
+                    await CopyTextAsync();
+                    break;
+                case CaptureAction.ColorPicker:
+                    if (await SelectAsync(SelectionMode.Color) is { } picked)
+                        HandleQuickResult(picked.Result);
+                    break;
+                case CaptureAction.Measure:
+                    if (await SelectAsync(SelectionMode.Measure) is { } measured)
+                        HandleQuickResult(measured.Result);
+                    break;
+                case CaptureAction.PinArea:
+                    await PinAreaAsync();
+                    break;
+                case CaptureAction.ScrollCapture:
+                    await ScrollCaptureAsync();
+                    break;
+                case CaptureAction.ActiveWindow:
+                    await CaptureActiveWindowAsync();
+                    break;
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.Error($"Falha na captura ({action})", ex);
+            tray.ShowError("Falha na captura", ex.Message);
+        }
+        finally
+        {
+            _busy = false;
+            ReleaseMemorySoon();
+        }
+    }
+
+    /// <summary>
+    /// Cada captura passa por imagens de ~15 MB por monitor, que vão para o heap de objetos
+    /// grandes. Sem uma coleta, o app parado na bandeja segura centenas de MB por muito tempo.
+    /// </summary>
+    private async void ReleaseMemorySoon()
+    {
+        await Task.Delay(TimeSpan.FromSeconds(3));
+        if (_busy)
+            return;
+        GCSettings.LargeObjectHeapCompactionMode = GCLargeObjectHeapCompactionMode.CompactOnce;
+        await Task.Run(() =>
+        {
+            GC.Collect();
+            GC.WaitForPendingFinalizers(); // libera também a memória nativa das imagens do WPF
+            GC.Collect();
+        });
+    }
+
+    /// <summary>Uma vez por execução: com HDR ligado, a captura por GDI pode sair com cores lavadas.</summary>
+    private void WarnIfHdr()
+    {
+        if (_hdrWarned || !DisplayState.IsHdrEnabled())
+            return;
+        _hdrWarned = true;
+        Log.Warn("HDR ligado: a captura sai em SDR e as cores podem ficar lavadas");
+        tray.ShowError("HDR ligado", "As capturas podem sair com cores lavadas. Desligue o HDR em Configurações > Tela para prints fiéis.");
+    }
+
+    private async Task CaptureFullScreenAsync(bool quiet = false)
+    {
+        var clock = Stopwatch.StartNew();
+        var snapshot = ScreenSnapshot.Take(includeWindows: false);
+        await DeliverAsync(snapshot.Bitmap, snapshot.Bounds, "Tela inteira", clock, quiet);
+    }
+
+    /// <summary>
+    /// A janela em primeiro plano, pela borda real (sem a sombra invisível). Pela bandeja,
+    /// a janela da frente é a barra de tarefas; o uso pensado é pelo atalho.
+    /// </summary>
+    private async Task CaptureActiveWindowAsync()
+    {
+        var clock = Stopwatch.StartNew();
+        var snapshot = ScreenSnapshot.Take(includeWindows: false);
+        var area = WindowList.Bounds(NativeMethods.GetForegroundWindow())?.Intersect(snapshot.Bounds) ?? default;
+        if (area.IsEmpty)
+        {
+            var (x, y) = Displays.CursorPosition();
+            area = Displays.At(snapshot.Monitors, x, y).Bounds;
+        }
+        await DeliverAsync(snapshot.Crop(area), area, "Janela", clock);
+    }
+
+    /// <summary>Captura com rolagem: seleciona a região, depois rola (à mão ou sozinho) e costura.</summary>
+    private async Task ScrollCaptureAsync()
+    {
+        const string hint = "Clique na página para pegar só ela, ou arraste a área que rola   ·   Esc: cancelar";
+        if (await SelectAsync(SelectionMode.Area, hint, scrollAreas: true) is not (var snapshot, var result) || HandleQuickResult(result))
+            return;
+        var region = result.Area.Intersect(snapshot.Bounds);
+        if (region.Width < 60 || region.Height < 60)
+        {
+            tray.ShowInfo("Área pequena demais", "Para a captura com rolagem, selecione pelo menos 60 × 60 px.");
+            return;
+        }
+        await Task.Delay(150); // a seleção some da tela antes do primeiro quadro
+        var image = await ScrollCaptureSession.RunAsync(region);
+        if (image is not null)
+            await DeliverAsync(image, new PixelRect(region.X, region.Y, image.PixelWidth, image.PixelHeight), "Rolagem", Stopwatch.StartNew());
+    }
+
+    /// <summary>Congela a tela e abre a seleção; null se cancelada.</summary>
+    private static async Task<(ScreenSnapshot Snapshot, SelectionResult Result)?> SelectAsync(SelectionMode mode, string? hint = null, bool scrollAreas = false)
+    {
+        var clock = Stopwatch.StartNew();
+        var snapshot = ScreenSnapshot.Take(includeWindows: mode == SelectionMode.Area, scrollAreas);
+        Log.Info($"Tela congelada em {clock.ElapsedMilliseconds} ms");
+        var result = await SelectionSession.RunAsync(snapshot, clock, mode, hint);
+        if (result is null)
+        {
+            Log.Info("Seleção cancelada");
+            return null;
+        }
+        return (snapshot, result);
+    }
+
+    /// <summary>Cor (conta-gotas ou tecla C) ou medida (régua): vai como texto para a área de transferência.</summary>
+    private bool HandleQuickResult(SelectionResult result)
+    {
+        if (result.Color is uint color)
+        {
+            var hex = $"#{color:X6}";
+            Clipboard.SetText(hex);
+            Log.Info($"Cor {hex} copiada");
+            tray.ShowInfo("Cor copiada", $"{hex}  ·  rgb({color >> 16 & 0xFF}, {color >> 8 & 0xFF}, {color & 0xFF})");
+            return true;
+        }
+        if (result.Measurement is { } measurement)
+        {
+            var text = $"{measurement.Width} × {measurement.Height}";
+            Clipboard.SetText(text);
+            Log.Info($"Medida {text} copiada");
+            tray.ShowInfo("Medida copiada", $"{text} px");
+            return true;
+        }
+        return false;
+    }
+
+    private async Task CaptureAreaAsync()
+    {
+        if (await SelectAsync(SelectionMode.Area) is not (var snapshot, var result) || HandleQuickResult(result))
+            return;
+        var area = result.Area.Intersect(snapshot.Bounds);
+        state.LastArea = area;
+        state.Save();
+        await DeliverAsync(snapshot.Crop(area), area, "Área", Stopwatch.StartNew());
+    }
+
+    /// <summary>OCR de uma área: o texto (ou o conteúdo de um QR code) vai para a área de transferência.</summary>
+    private async Task CopyTextAsync()
+    {
+        const string hint = "Selecione o texto a copiar   ·   Clique: janela inteira   ·   Enter: tela   ·   Esc: cancelar";
+        if (await SelectAsync(SelectionMode.Area, hint) is not (var snapshot, var result) || HandleQuickResult(result))
+            return;
+        var clock = Stopwatch.StartNew();
+        var image = snapshot.Crop(result.Area.Intersect(snapshot.Bounds));
+        var code = await Task.Run(() => TextRecognition.ReadCode(image));
+        var text = code ?? await TextRecognition.RecognizeAsync(image, Settings.OcrJoinLines, Settings.OcrDictionary());
+        Log.Info($"OCR de {image.PixelWidth}x{image.PixelHeight}: {(code is not null ? "código" : "texto")} com {text.Length} caracteres em {clock.ElapsedMilliseconds} ms");
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            tray.ShowInfo("Nenhum texto encontrado", "Tente uma área maior ou com mais contraste.");
+            return;
+        }
+        Clipboard.SetText(text);
+        var preview = text.Length > 180 ? text[..179] + "…" : text;
+        tray.ShowInfo(code is not null ? "Código QR copiado" : "Texto copiado", preview);
+    }
+
+    private async Task PinAreaAsync()
+    {
+        const string hint = "Selecione a área a fixar na tela   ·   Clique: janela   ·   Esc: cancelar";
+        if (await SelectAsync(SelectionMode.Area, hint) is not (var snapshot, var result) || HandleQuickResult(result))
+            return;
+        var area = result.Area.Intersect(snapshot.Bounds);
+        PinWindow.Open(snapshot.Crop(area), area);
+    }
+
+    private async Task RepeatAreaAsync()
+    {
+        var clock = Stopwatch.StartNew();
+        var snapshot = ScreenSnapshot.Take(includeWindows: false);
+        var area = state.LastArea?.Intersect(snapshot.Bounds) ?? default;
+        if (area.IsEmpty)
+        {
+            // Nunca selecionou nada, ou a área ficou fora da tela (monitor desligado).
+            Log.Info("Sem última área válida; abrindo a seleção");
+            await CaptureAreaAsync();
+            return;
+        }
+        await DeliverAsync(snapshot.Crop(area), area, "Área repetida", clock);
+    }
+
+    /// <param name="quiet">Sem miniatura nem editor (jogo em tela cheia): só um som.</param>
+    private async Task DeliverAsync(BitmapSource bitmap, PixelRect bounds, string label, Stopwatch clock, bool quiet = false)
+    {
+        var settings = Settings;
+        var png = await Task.Run(() => CaptureOutput.EncodePng(bitmap));
+        // Cada destino falha sozinho: a área de transferência ocupada por outro programa (ou um disco
+        // cheio) não pode fazer a captura sumir sem miniatura nem arquivo.
+        string? copyProblem = null, saveProblem = null;
+        if (settings.CopyToClipboard)
+        {
+            try
+            {
+                NativeClipboard.SetImage(bitmap, png);
+            }
+            catch (Exception ex)
+            {
+                Log.Error("Falha ao copiar a captura", ex);
+                copyProblem = "A área de transferência estava ocupada por outro programa.";
+            }
+        }
+        string? path = null;
+        if (settings.SaveToFile)
+        {
+            try
+            {
+                path = await Task.Run(() => CaptureOutput.SaveFile(png, settings.SaveFolder));
+            }
+            catch (Exception ex)
+            {
+                Log.Error($"Falha ao salvar a captura em {settings.SaveFolder}", ex);
+                saveProblem = $"Não deu para gravar em {settings.SaveFolder}: {ex.Message}";
+            }
+        }
+        Log.Info($"{label} {bounds}: {clock.ElapsedMilliseconds} ms, PNG {png.Length / 1024} KB -> {path ?? "(sem arquivo)"}");
+
+        if (quiet)
+            System.Media.SystemSounds.Asterisk.Play();
+        else if (settings.OpenEditorAfterCapture)
+            EditorWindow.Open(bitmap, path);
+        else if (settings.ThumbnailSeconds > 0)
+            ThumbnailWindow.ShowFor(bitmap, png, path, bounds, settings.KeepThumbnail ? null : settings.ThumbnailSeconds, Displays.AtCursor());
+        // "Nada" nas configurações: nem miniatura nem aviso.
+
+        if (copyProblem is null && saveProblem is null)
+            return;
+        var title = copyProblem is not null && saveProblem is not null ? "A captura não foi copiada nem salva"
+            : copyProblem is not null ? "A captura não foi copiada" : "A captura não foi salva";
+        var where = quiet ? "" : settings.OpenEditorAfterCapture ? " Ela está aberta no editor." : settings.ThumbnailSeconds > 0 ? " Ela está na miniatura." : "";
+        tray.ShowError(title, $"{copyProblem} {saveProblem}".Trim() + where);
+    }
+}

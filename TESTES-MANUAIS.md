@@ -1,0 +1,159 @@
+# Roteiro de testes do Visor (o antigo Captura)
+
+**Como usar:** faça na ordem que quiser e marque `[x]` no que funcionou. Se algo der errado ou ficar estranho, escreva logo abaixo do item, numa linha começando com `→`: o que você fez e o que apareceu (se tirar um print, cole o caminho). No fim há um espaço para impressões gerais. Quando terminar, me avise que eu leio este arquivo e monto a lista do polimento.
+
+⭐ = você ainda não usou com o mouse; vale começar por eles.
+
+Lembrete: se outro programa já usa o PrtSc, os atalhos do Visor são Ctrl+Shift+1 a 9.
+
+---
+
+## ⭐ Novidades de 03/11, ideias do Shottr (teste estas primeiro)
+
+- [ ] **Capturas recentes (como no ShareX):** clique com o botão esquerdo no ícone da bandeja. Abre perto do relógio a janela com as últimas capturas, separadas por dia. Clique numa para abrir no editor; arraste uma para o WhatsApp; clique direito para copiar, fixar na tela ou mandar para a Lixeira. Com a janela aberta, tire uma captura: ela aparece sozinha. O botão direito no ícone continua abrindo o menu.
+- [ ] **Limpar as recentes:** o botão **Limpar** tem "Limpar a lista" (os arquivos continuam na pasta e só as capturas novas aparecem; "Mostrar todas de novo" desfaz) e "Mover as capturas da lista para a Lixeira…" (pergunta antes).
+
+- [ ] **Fechar copiando:** anote uma captura e feche com Esc (ou o X). Não pergunta mais nada: a imagem anotada já está copiada (cole com Ctrl+V no WhatsApp). Em Configurações → "Ao fechar o editor de uma captura" dá para trocar por "Copiar e salvar" ou "Perguntar". Fotos abertas do PC continuam perguntando.
+- [ ] **Copiar um trecho:** no editor, aperte V e arraste num lugar vazio da imagem. O trecho fica marcado: Ctrl+C copia só ele, Enter recorta nele, Ctrl+Shift+C lê o texto dele e Esc desmarca. Com zoom, segure Shift ao arrastar.
+- [ ] **Miniatura:** em Configurações, o tempo da miniatura tem "Até usar" (ela só sai quando você arrasta, abre ou fecha). Com o mouse em cima dela, o botão novo "Salvar como…" grava uma cópia onde você quiser, em PNG ou JPEG.
+- [ ] **OCR juntando linhas:** copie (Ctrl+Shift+4) um parágrafo de PDF ou de slide e cole no Word ou no Bloco de Notas. Deve sair corrido, sem quebra no meio da frase, e palavras partidas com hífen voltam inteiras. Listas continuam uma por linha. Dá para desligar em Configurações.
+- [ ] **Atalhos novos:** Ctrl+Shift+8 abre a imagem copiada no editor; Ctrl+Shift+9 abre a última captura. Dá para trocar em Configurações.
+- [ ] **OCR em inglês:** copie (Ctrl+Shift+4) um parágrafo de artigo em inglês. Deve sair com as palavras certas (antes "Hello" virava "Helio"). Se um trecho curto sair trocado, escolha o idioma em Configurações → "Idioma do texto (OCR)".
+- [ ] **Editor em meia tela:** encaixe o editor numa metade da tela (Windows + ←). A barra cabe inteira; "Copiar" e "Salvar" ficam só com o ícone.
+- [ ] **Caneta (D):** desenhe à mão livre; um clique faz um ponto.
+- [ ] **Formas cheias:** com o retângulo ou a elipse, a barra mostra três opções: só contorno, cheio e translúcido. Vale também para a forma selecionada.
+- [ ] **Seta:** a barra mostra uma ponta, duas pontas ou linha. A linha saiu da lista de ferramentas, mas o L continua funcionando.
+- [ ] **Esconder (P):** a barra escolhe entre pixelizar e desfocar; o "Aa" esconde só as letras e deixa o fundo nítido.
+- [ ] **Copiar e duplicar anotações:** com uma anotação selecionada, Ctrl+C e depois Ctrl+V cola uma cópia ao lado. Ctrl+D duplica; Alt + arrastar leva uma cópia e deixa a original.
+- [ ] **Cor própria:** Tab pega a cor da imagem que está sob o mouse, e ela vai para a 7ª bolinha. Clique na 7ª bolinha para ver mais cores, digitar um código #RRGGBB ou pegar a cor da imagem.
+- [ ] **Contador (N):** a barra tem − e + para escolher o número (do próximo contador, ou do selecionado).
+- [ ] **Holofote (S):** os três tamanhos da barra mudam o quanto o resto da imagem escurece.
+
+---
+
+## 0. ⭐ Novidades do polimento (02/11)
+
+- [ ] Bandeja: o menu está escuro, com ícones; **Configurações…** abre a janela nova. Mude o tempo da miniatura e confira na próxima captura; clique numa caixa de atalho e aperte uma combinação nova.
+- [ ] **Rolagem (Ctrl+Shift+7) no Chrome:** passe o mouse sobre a página. Só a página deve ficar destacada, sem as abas. Clique, use **Rolar sozinho** e espere: ele para e conclui sozinho no fim. A imagem sai sem a barra de abas e sem a barra de rolagem, mesmo com vídeo tocando na página.
+- [ ] Editor, **seta:** desenhe e, sem trocar de ferramenta, puxe as pontas; puxe a **bolinha azul do meio** para entortar. Troque a cor (1–6) e a espessura (- e +) com ela selecionada.
+- [ ] Editor, **retângulo/elipse:** puxe os cantos e os lados; arraste pelo traço para mover.
+- [ ] Editor, **texto (T):** a barrinha no alto troca o estilo (contorno, etiqueta, sombra, simples), a fonte e o negrito; puxe o canto do texto para aumentar.
+- [ ] Editor, **moldura:** o botão abre o painel. Experimente "Da imagem", sombra forte, cantos redondos e a proporção 16:9.
+- [ ] Editor, **OCR (Ctrl+Shift+C):** arraste sobre um trecho; só ele é copiado.
+- [ ] **Ajustes (Ctrl+E) num print:** o brilho para baixo escurece o fundo branco; segure "Comparar" para ver a original.
+- [ ] Perguntas do editor (salvar, substituir, Lixeira) agora são escuras, com botões que dizem a ação.
+- [ ] O app agora se chama **Visor**: o ícone novo e o nome aparecem na bandeja, na barra de tarefas, no Menu Iniciar e no "Abrir com" (o atalho antigo "Captura" some).
+
+---
+
+## 1. Bandeja e início
+
+- [ ] Clique esquerdo e clique direito no ícone da bandeja abrem o menu.
+- [ ] "Iniciar com o Windows" está marcado; depois de reiniciar o PC, o Visor aparece sozinho na bandeja.
+- [ ] "Abrir pasta das capturas" abre a pasta com os prints.
+- [ ] "Abrir log" abre o arquivo de registro (só para ver que abre).
+
+## 2. Capturar a tela
+
+- [ ] **Ctrl+Shift+1:** tela inteira. Aparece a miniatura no canto e a imagem já está copiada (cole no WhatsApp ou no Paint).
+- [ ] **Ctrl+Shift+2:** a tela congela; arraste uma área. Sai só a área, copiada.
+- [ ] Na seleção, passe o mouse sobre uma janela: ela fica destacada. **Um clique sem arrastar** captura a janela inteira.
+- [ ] A lupa acompanha o cursor; as **setas** movem o cursor 1 pixel (Shift+setas, 10).
+- [ ] **Shift** segurado enquanto arrasta: a seleção fica quadrada.
+- [ ] **Espaço** segurado enquanto arrasta: move a seleção inteira em vez de mudar o tamanho.
+- [ ] **Enter** captura o monitor inteiro; **Esc** cancela sem capturar nada.
+- [ ] **C** durante a seleção copia a cor que está sob o cursor (#RRGGBB).
+- [ ] **Ctrl+Shift+3:** repete exatamente a última área, sem selecionar de novo.
+- [ ] Bandeja → "Área em 3 s" e "Tela inteira em 3 s": aparece a contagem e a captura sai depois (dá tempo de abrir um menu de outro programa).
+- [ ] Dentro de um jogo em tela cheia, Ctrl+Shift+2 tira a tela inteira em silêncio (só um som), sem travar nem minimizar o jogo.
+
+## 3. Miniatura depois da captura
+
+- [ ] Some sozinha depois de uns 6 segundos; com o mouse em cima, espera.
+- [ ] Clicar nela abre o editor.
+- [ ] Arrastar a miniatura para o WhatsApp, o Chrome ou uma pasta solta a imagem lá.
+- [ ] Os botões dela funcionam: fixar na tela (no lugar onde estava), mostrar na pasta, fechar.
+
+## 4. Utilitários
+
+- [ ] **Ctrl+Shift+4 (OCR):** selecione um texto na tela; o texto vai copiado. Cole no Bloco de Notas e confira os acentos.
+- [ ] Ctrl+Shift+4 sobre um QR code: copia o conteúdo (o link).
+- [ ] **Ctrl+Shift+5 (conta-gotas):** clicar copia a cor (#RRGGBB).
+- [ ] **Ctrl+Shift+6 (régua):** passar o mouse mostra a medida até a cor mudar; clicar copia "largura × altura"; arrastar mede um retângulo.
+- [ ] **Imagem fixada na tela** (pela miniatura ou pelo editor): arrastar move; roda do mouse muda o tamanho; Ctrl+roda deixa transparente; Ctrl+C copia; 0 volta ao normal; Esc ou duplo clique fecha.
+
+## 5. ⭐ Captura com rolagem
+
+- [ ] **Ctrl+Shift+7** numa página longa do Chrome: selecione a área da página, role devagar com a roda e aperte Enter. A imagem longa não tem pedaços repetidos nem faltando.
+- [ ] O mesmo com o botão **"Rolar sozinho"**: para no fim da página, ou quando você mexe o mouse.
+- [ ] Site com barra fixa no topo: a barra aparece só uma vez, lá em cima.
+- [ ] Uma conversa longa do WhatsApp Web, ou um PDF aberto no navegador.
+- [ ] **Esc** cancela no meio.
+
+## 6. Editor (anotar prints)
+
+- [ ] Ferramentas pelas letras: **A** seta, **L** linha, **R** retângulo, **E** elipse, **T** texto, **H** marca-texto, **P** pixelizar, **C** recortar, **N** contador (1, 2, 3…), **S** holofote, **B** borracha, **V** selecionar.
+- [ ] Cores pelas teclas **1 a 6**; espessura com **-** e **+**.
+- [ ] Com **V**, selecionar uma anotação: mover, trocar a cor, **Delete** apaga.
+- [ ] **Ctrl+Z / Ctrl+Y** desfazem e refazem tudo, inclusive recorte e moldura.
+- [ ] Texto: digitar com acentos; clicar fora termina.
+- [ ] **Borracha (B)** sobre um texto num fundo liso: o texto some sem deixar mancha.
+- [ ] **Moldura (F ou botão):** os 5 degradês; Ctrl+Z tira.
+- [ ] **Ctrl+Shift+C** copia o texto da imagem.
+- [ ] Copiar (**Ctrl+C**), Salvar (**Ctrl+S**), Salvar como PNG ou JPG (**Ctrl+Shift+S**) e o botão de arrastar para outro app.
+- [ ] Zoom: Ctrl+roda, **Ctrl+0** ajusta à janela, **Ctrl+1** 100%, clique no número do zoom.
+- [ ] Fechar com alterações não salvas pergunta antes.
+
+## 7. ⭐ Visualizador de imagens
+
+- [ ] No Explorer, clique direito numa foto → **Abrir com** → o Visor está na lista e abre rápido.
+- [ ] (Opcional) Configurações → Aplicativos → Aplicativos padrão: o Visor aparece como opção para fotos.
+- [ ] **← →** (também PgUp/PgDn, Home/End e os botões laterais do mouse) passam pelas fotos da pasta, na ordem do Explorer, sem demora.
+- [ ] Abre **HEIC** (foto do iPhone), **WebP**, **AVIF**, GIF e PNG transparente (aparece o xadrez atrás).
+- [ ] Foto tirada em pé no celular abre em pé.
+- [ ] **Ctrl+R / Ctrl+Shift+R** giram; os botões da barra espelham e redimensionam.
+- [ ] Arrastar uma imagem do Explorer para dentro da janela abre essa imagem.
+- [ ] **Ctrl+V** com uma imagem copiada: ela entra por cima, como uma camada que dá para mover.
+- [ ] **F11** tela cheia (Esc sai); com zoom, o botão do meio ou **Espaço+arrastar** movem a imagem.
+- [ ] **Delete** pergunta, manda para a Lixeira e mostra a próxima.
+- [ ] Salvar por cima de uma foto do PC pergunta antes de substituir.
+- [ ] Num HEIC ou WebP, **Ctrl+S** vai para "Salvar como" (o Windows não grava esses formatos).
+
+## 8. ⭐ Lote 1 (girar sem perda, GIF, recorte)
+
+- [ ] Gire um JPEG do celular e salve: aparece "Salva sem perder qualidade"; no visualizador do Windows a foto também aparece girada.
+- [ ] Um GIF animado toca; ao desenhar algo nele, a animação para e aparece um aviso.
+- [ ] Recorte (**C**): proporções Livre, 1:1, 4:3, 3:2 e 16:9; arrastar mais alto que largo vira em pé; o tamanho aparece durante o arrasto.
+- [ ] **"Aparar bordas"** num print com faixa branca em volta.
+- [ ] **Mostrar no Explorer** e **Copiar caminho** (na barra de baixo e no clique direito).
+
+## 9. ⭐ Lote 2 (ajustes e informações)
+
+- [ ] **Ctrl+E:** mexer nas barras muda a imagem na hora; **Aplicar** grava; Ctrl+Z desfaz; **Cancelar** volta como estava.
+- [ ] **Automático** numa foto escura ou apagada.
+- [ ] **Documento** numa foto de papel com sombra: fica branco, com o texto escuro e legível.
+- [ ] Duplo clique numa barra volta para o zero; **Redefinir** zera tudo.
+- [ ] **I** abre o painel: data, câmera, exposição e local de uma foto do celular.
+- [ ] **Remover localização** numa *cópia* de uma foto com GPS: o local some do painel, e a foto continua igual.
+
+## 10. ⭐ Lote 3 (converter e juntar em PDF)
+
+- [ ] No Explorer, selecione 3 a 5 fotos → clique direito → **Mostrar mais opções → Enviar para → Visor (converter ou PDF)**: a janela abre com essas fotos.
+- [ ] Bandeja → **"Converter ou juntar em PDF…"** abre a janela vazia; arraste fotos e uma pasta para dentro.
+- [ ] Clique direito no visualizador → "Converter ou juntar em PDF…": vem a pasta inteira, com a foto aberta selecionada.
+- [ ] As miniaturas aparecem em pé; ▲ ▼, Alt+↑↓, Delete, **Nome**, **Data** e **Limpar** funcionam.
+- [ ] Converter HEIC → JPEG reduzido a **1920**: cria a pasta **Convertidas**; "Abrir pasta" funciona; as fotos estão em pé e com a data certa (abra uma no Visor e aperte I).
+- [ ] Converter de novo: as cópias ganham "(2)" e nada é substituído.
+- [ ] **"Mudar…"** a pasta de saída.
+- [ ] **Juntar em PDF** (A4, com margem): "Abrir PDF" abre; as páginas estão na ordem da lista; fotos largas ficam com a folha deitada.
+- [ ] PDF com **Documento** a partir de fotos de papel (receita, exame): fundo branco e texto legível.
+- [ ] Mandar esse PDF pelo WhatsApp e abrir no celular.
+- [ ] **"Parar"** no meio de um lote grande (umas 50 fotos).
+
+---
+
+## Impressões gerais
+
+Coisas lentas, feias, confusas, que você esperava que funcionassem de outro jeito ou que sentiu falta:
+
+- 

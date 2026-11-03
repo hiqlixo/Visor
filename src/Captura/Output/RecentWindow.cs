@@ -1,0 +1,636 @@
+using System.Globalization;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Interop;
+using System.Windows.Media;
+using System.Windows.Media.Animation;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+using Captura.Capture;
+using Captura.Editor;
+using Captura.Infrastructure;
+using Captura.Native;
+using Captura.Ui;
+
+namespace Captura.Output;
+
+/// <summary>
+/// Capturas recentes (clique esquerdo no ícone da bandeja, como no ShareX): as imagens mais novas da
+/// pasta das capturas em miniaturas, agrupadas por dia. Clique abre no editor; arrastar solta o arquivo
+/// em outro app; o clique direito copia, fixa na tela, mostra no Explorer ou manda para a Lixeira. A
+/// lista se atualiza sozinha quando uma captura nova entra na pasta.
+/// </summary>
+internal sealed class RecentWindow : DarkDialog
+{
+    private const int Limit = 60;          // as mais novas; o resto fica no Explorer
+    private const int ThumbPixels = 360;   // lado maior da miniatura decodificada (nítida também a 150%)
+    private const double TileWidth = 176;
+    private static readonly CultureInfo Portuguese = CultureInfo.GetCultureInfo("pt-BR");
+    private static readonly Brush TileBrush = Frozen(Color.FromRgb(0x2B, 0x2B, 0x2B));
+    private static readonly Brush TileHover = Frozen(Color.FromRgb(0x35, 0x35, 0x35));
+    private static readonly Brush PictureBrush = Frozen(Color.FromRgb(0x1B, 0x1B, 0x1B));
+
+    private static RecentWindow? _open;
+
+    private readonly string _folder;
+    private readonly StackPanel _days = new();
+    private readonly TextBlock _summary;
+    private readonly TextBlock _note;
+    private readonly TextBlock _empty;
+    private readonly ContextMenu _menu;
+    private readonly FileSystemWatcher? _watcher;
+    private readonly DispatcherTimer _refresh = new() { Interval = TimeSpan.FromMilliseconds(400) };
+    private readonly DispatcherTimer _noteTimer = new() { Interval = TimeSpan.FromSeconds(3) };
+    private readonly Dictionary<string, (DateTime Modified, BitmapSource? Thumb, int Width, int Height)> _thumbs = new(StringComparer.OrdinalIgnoreCase);
+    private readonly List<string> _files = [];
+    private readonly Dictionary<string, (Image Picture, TextBlock Size)> _tiles = new(StringComparer.OrdinalIgnoreCase);
+    private int _ticket;
+    private int _pending; // miniaturas ainda decodificando
+    private string? _menuPath;
+    private Point? _pressedAt;
+    private string? _pressedPath;
+    private bool _closed;
+
+    private RecentWindow(string folder, bool nearTray)
+        : base($"Capturas recentes — {AppInfo.Name}")
+    {
+        _folder = folder;
+        SizeToContent = SizeToContent.Manual;
+        ResizeMode = ResizeMode.CanResize;
+        ShowInTaskbar = true;
+        WindowStartupLocation = WindowStartupLocation.Manual;
+        Width = 4 * (TileWidth + 10) + 60;
+        Height = 600;
+        MinWidth = 2 * (TileWidth + 10) + 60;
+        MinHeight = 320;
+        Background = Theme.Window;
+        Icon = Theme.AppIcon();
+
+        var header = new DockPanel { Margin = new Thickness(20, 12, 20, 6) };
+        var folderButton = MakeButton("Abrir a pasta", () => CaptureOutput.OpenFolder(_folder), accent: false);
+        folderButton.VerticalAlignment = VerticalAlignment.Center;
+        DockPanel.SetDock(folderButton, Dock.Right);
+        header.Children.Add(folderButton);
+        Button? clearButton = null;
+        clearButton = MakeButton("Limpar", () => OpenClearMenu(clearButton!), accent: false);
+        clearButton.VerticalAlignment = VerticalAlignment.Center;
+        clearButton.Margin = new Thickness(0, 0, 8, 0);
+        clearButton.ToolTip = "Limpar a lista (os arquivos continuam na pasta) ou mandar as capturas da lista para a Lixeira";
+        DockPanel.SetDock(clearButton, Dock.Right);
+        header.Children.Add(clearButton);
+        var titles = new StackPanel();
+        titles.Children.Add(new TextBlock { Text = "Capturas recentes", FontSize = 18, FontWeight = FontWeights.SemiBold });
+        _summary = new TextBlock { Foreground = Theme.Dim, FontSize = 12, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, 2, 12, 0) };
+        titles.Children.Add(_summary);
+        header.Children.Add(titles);
+
+        _note = new TextBlock { Foreground = Theme.Dim, FontSize = 12, Margin = new Thickness(20, 4, 20, 10), TextTrimming = TextTrimming.CharacterEllipsis };
+        _empty = new TextBlock
+        {
+            Text = "Nenhuma captura ainda. Ctrl+Shift+2 captura uma área; ela aparece aqui.",
+            Foreground = Theme.Dim,
+            FontSize = 13,
+            TextWrapping = TextWrapping.Wrap,
+            Margin = new Thickness(2, 24, 0, 0),
+            Visibility = Visibility.Collapsed,
+        };
+        var body = new StackPanel { Margin = new Thickness(20, 0, 10, 8) };
+        body.Children.Add(_empty);
+        body.Children.Add(_days);
+
+        var dock = new DockPanel();
+        DockPanel.SetDock(header, Dock.Top);
+        DockPanel.SetDock(_note, Dock.Bottom);
+        dock.Children.Add(header);
+        dock.Children.Add(_note);
+        dock.Children.Add(new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = false, Content = body });
+        Content = dock;
+
+        _menu = BuildMenu();
+        _refresh.Tick += (_, _) =>
+        {
+            _refresh.Stop();
+            Refresh();
+        };
+        _noteTimer.Tick += (_, _) =>
+        {
+            _noteTimer.Stop();
+            _note.Text = "Clique abre no editor · arraste para soltar em outro app · botão direito: copiar, fixar, Lixeira";
+        };
+        _note.Text = "Clique abre no editor · arraste para soltar em outro app · botão direito: copiar, fixar, Lixeira";
+        if (Directory.Exists(folder))
+        {
+            // Captura nova, salva pelo editor ou apagada: a lista acompanha (com uma folga, porque o arquivo
+            // ainda está sendo gravado quando o primeiro aviso chega).
+            _watcher = new FileSystemWatcher(folder) { NotifyFilter = NotifyFilters.FileName | NotifyFilters.LastWrite };
+            void Changed(object? sender, EventArgs e) => Dispatcher.BeginInvoke(() =>
+            {
+                _refresh.Stop();
+                _refresh.Start();
+            });
+            _watcher.Created += Changed;
+            _watcher.Changed += Changed;
+            _watcher.Deleted += Changed;
+            _watcher.Renamed += Changed;
+            _watcher.EnableRaisingEvents = true;
+        }
+
+        if (nearTray)
+        {
+            // Perto do relógio, como os painéis da bandeja do Windows; entra com um esmaecer curto.
+            Opacity = 0;
+            SourceInitialized += (_, _) => PlaceNearTray();
+            Loaded += (_, _) => BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(140)));
+        }
+        PreviewKeyDown += (_, e) =>
+        {
+            if (e.Key == Key.Escape)
+            {
+                e.Handled = true;
+                Close();
+            }
+            else if (e.Key == Key.F5)
+            {
+                e.Handled = true;
+                Refresh();
+            }
+        };
+        Closed += (_, _) =>
+        {
+            _closed = true;
+            _refresh.Stop();
+            _noteTimer.Stop();
+            _watcher?.Dispose();
+            if (_open == this)
+                _open = null;
+        };
+        Refresh();
+    }
+
+    /// <summary>Abre a janela (ou traz para a frente a que já está aberta), com as capturas de <paramref name="folder"/>.</summary>
+    public static void Open(string folder)
+    {
+        if (_open is { } open && string.Equals(open._folder, folder, StringComparison.OrdinalIgnoreCase))
+        {
+            if (open.WindowState == WindowState.Minimized)
+                open.WindowState = WindowState.Normal;
+            open.Refresh();
+            BringToFront(open);
+            return;
+        }
+        _open?.Close();
+        _open = new RecentWindow(folder, nearTray: true);
+        _open.Show();
+        BringToFront(_open);
+    }
+
+    /// <summary>Só para os testes (fora da tela, numa pasta de mentira).</summary>
+    internal static RecentWindow CreateForTest(string folder) => new(folder, nearTray: false);
+
+    /// <summary>"Abrir no editor"; os testes trocam (para não abrir o editor na tela).</summary>
+    internal static Action<string> OpenInEditor { get; set; } = EditorWindow.OpenFile;
+
+    /// <summary>
+    /// Quando a lista foi limpa: só aparecem as imagens gravadas depois disso (os arquivos continuam na
+    /// pasta). Null = todas. O App guarda no state.json.
+    /// </summary>
+    public static DateTime? ClearedAt { get; set; }
+
+    public static Action<DateTime?>? ClearedAtChanged { get; set; }
+
+    /// <summary>As imagens mostradas, da mais nova para a mais velha.</summary>
+    internal IReadOnlyList<string> Files => _files;
+
+    /// <summary>Os títulos dos dias, na ordem ("Hoje", "Ontem", "sábado, 1 de novembro").</summary>
+    internal IEnumerable<string> DayTitles => _days.Children.OfType<TextBlock>().Select(t => t.Text);
+
+    /// <summary>Todas as miniaturas já foram decodificadas.</summary>
+    internal bool ThumbnailsReady => _pending == 0;
+
+    internal string Note => _note.Text;
+
+    private static void BringToFront(Window window)
+    {
+        // Pelo clique na bandeja o Windows costuma deixar trazer para a frente; se recusar, "sempre no topo" por um instante resolve.
+        if (!window.Activate())
+        {
+            window.Topmost = true;
+            window.Topmost = false;
+        }
+    }
+
+    private void PlaceNearTray()
+    {
+        var monitor = Displays.AtCursor();
+        var s = monitor.Scale;
+        var width = (int)Math.Round(Width * s);
+        var height = (int)Math.Round(Math.Min(Height, monitor.WorkArea.Height / s - 24) * s);
+        if (height < (int)Math.Round(Height * s))
+            Height = height / s;
+        var gap = (int)Math.Round(12 * s);
+        NativeWindow.MoveTo(new WindowInteropHelper(this).Handle, monitor.WorkArea.Right - width - gap, monitor.WorkArea.Bottom - height - gap);
+    }
+
+    /// <summary>Relê a pasta e refaz a lista; miniaturas já decodificadas (do mesmo arquivo e data) são reaproveitadas.</summary>
+    internal void Refresh()
+    {
+        if (_closed)
+            return;
+        var ticket = ++_ticket;
+        FileInfo[] files;
+        var since = ClearedAt;
+        try
+        {
+            files = Directory.Exists(_folder)
+                ? [.. new DirectoryInfo(_folder).EnumerateFiles()
+                    .Where(f => ImageFiles.IsImage(f.FullName) && (since is null || f.LastWriteTime > since))
+                    .OrderByDescending(f => f.LastWriteTime).Take(Limit)]
+                : [];
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Log.Error($"Não consegui ler {_folder}", ex);
+            files = [];
+        }
+
+        _files.Clear();
+        _files.AddRange(files.Select(f => f.FullName));
+        _tiles.Clear();
+        _days.Children.Clear();
+        _empty.Visibility = files.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+        _empty.Text = since is null
+            ? "Nenhuma captura ainda. Ctrl+Shift+2 captura uma área; ela aparece aqui."
+            : "Nada novo desde que a lista foi limpa. As próximas capturas aparecem aqui; as antigas continuam na pasta (Limpar → Mostrar todas de novo).";
+        var cleared = since is not { } when ? ""
+            : when.Date == DateTime.Today ? $" · lista limpa hoje às {when:HH:mm}"
+            : $" · lista limpa em {when.ToString("d/M", Portuguese)} às {when:HH:mm}";
+        _summary.Text = (files.Length == 0 ? _folder
+            : files.Length == Limit ? $"As {Limit} mais novas de {_folder}"
+            : $"{(files.Length == 1 ? "1 imagem" : $"{files.Length} imagens")} em {_folder}") + cleared;
+
+        WrapPanel? row = null;
+        DateTime? day = null;
+        var missing = new List<(string Path, DateTime Modified)>();
+        foreach (var file in files)
+        {
+            if (file.LastWriteTime.Date != day)
+            {
+                day = file.LastWriteTime.Date;
+                _days.Children.Add(new TextBlock
+                {
+                    Text = DayTitle(day.Value),
+                    FontSize = 13.5,
+                    FontWeight = FontWeights.SemiBold,
+                    Margin = new Thickness(2, _days.Children.Count == 0 ? 6 : 14, 0, 8),
+                });
+                row = new WrapPanel();
+                _days.Children.Add(row);
+            }
+            row!.Children.Add(Tile(file));
+            if (!_thumbs.TryGetValue(file.FullName, out var cached) || cached.Modified != file.LastWriteTimeUtc)
+                missing.Add((file.FullName, file.LastWriteTimeUtc));
+        }
+        LoadThumbnails(missing, ticket);
+    }
+
+    private static string DayTitle(DateTime day)
+    {
+        var today = DateTime.Today;
+        if (day == today)
+            return "Hoje";
+        if (day == today.AddDays(-1))
+            return "Ontem";
+        return day.ToString(day.Year == today.Year ? "dddd, d 'de' MMMM" : "d 'de' MMMM 'de' yyyy", Portuguese);
+    }
+
+    private Border Tile(FileInfo file)
+    {
+        var path = file.FullName;
+        var picture = new Image { Stretch = Stretch.Uniform, Margin = new Thickness(6) };
+        RenderOptions.SetBitmapScalingMode(picture, BitmapScalingMode.HighQuality);
+        var size = new TextBlock { Foreground = Theme.Dim, FontSize = 11.5, VerticalAlignment = VerticalAlignment.Center };
+        if (_thumbs.TryGetValue(path, out var cached))
+        {
+            picture.Source = cached.Thumb;
+            size.Text = cached.Width > 0 ? $"{cached.Width} × {cached.Height}" : "";
+        }
+        _tiles[path] = (picture, size);
+
+        var caption = new DockPanel { Margin = new Thickness(10, 0, 10, 0), Height = 26 };
+        DockPanel.SetDock(size, Dock.Right);
+        caption.Children.Add(size);
+        caption.Children.Add(new TextBlock { Text = file.LastWriteTime.ToString("HH:mm", Portuguese), FontSize = 12.5, VerticalAlignment = VerticalAlignment.Center });
+
+        var grid = new Grid();
+        grid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(112) });
+        grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        grid.Children.Add(new Border { Background = PictureBrush, CornerRadius = new CornerRadius(6), Margin = new Thickness(6, 6, 6, 0), Child = picture });
+        Grid.SetRow(caption, 1);
+        grid.Children.Add(caption);
+
+        var tile = new Border
+        {
+            Width = TileWidth,
+            Background = TileBrush,
+            CornerRadius = new CornerRadius(8),
+            Margin = new Thickness(0, 0, 10, 10),
+            Cursor = Cursors.Hand,
+            Child = grid,
+            ToolTip = $"{file.Name}\n{file.LastWriteTime.ToString("d 'de' MMMM, HH:mm:ss", Portuguese)} · {EditorWindow.FormatSize(file.Length)}",
+        };
+        tile.MouseEnter += (_, _) => tile.Background = TileHover;
+        tile.MouseLeave += (_, _) => tile.Background = TileBrush;
+        tile.MouseLeftButtonDown += (_, e) =>
+        {
+            _pressedAt = e.GetPosition(this);
+            _pressedPath = path;
+            tile.CaptureMouse();
+            e.Handled = true;
+        };
+        tile.MouseMove += (_, e) =>
+        {
+            if (_pressedAt is not { } start || _pressedPath != path || e.LeftButton != MouseButtonState.Pressed)
+                return;
+            var moved = e.GetPosition(this) - start;
+            if (Math.Abs(moved.X) < SystemParameters.MinimumHorizontalDragDistance && Math.Abs(moved.Y) < SystemParameters.MinimumVerticalDragDistance)
+                return;
+            _pressedAt = null;
+            tile.ReleaseMouseCapture();
+            // Só cópia: "mover" deixaria o Explorer tirar o arquivo da pasta das capturas.
+            DragDrop.DoDragDrop(tile, new DataObject(DataFormats.FileDrop, new[] { path }), DragDropEffects.Copy);
+        };
+        tile.MouseLeftButtonUp += (_, e) =>
+        {
+            if (_pressedAt is null || _pressedPath != path)
+                return;
+            _pressedAt = null;
+            tile.ReleaseMouseCapture();
+            e.Handled = true;
+            OpenFile(path);
+        };
+        tile.MouseRightButtonUp += (_, e) =>
+        {
+            e.Handled = true;
+            _menuPath = path;
+            _menu.PlacementTarget = tile;
+            _menu.IsOpen = true;
+        };
+        return tile;
+    }
+
+    /// <summary>Decodifica as miniaturas que faltam, uma por vez, fora da thread da interface.</summary>
+    private void LoadThumbnails(List<(string Path, DateTime Modified)> missing, int ticket)
+    {
+        _pending = missing.Count;
+        if (missing.Count == 0)
+            return;
+        Task.Run(() =>
+        {
+            foreach (var (path, modified) in missing)
+            {
+                if (_closed || ticket != _ticket)
+                    return;
+                var (thumb, width, height) = Decode(path);
+                Dispatcher.BeginInvoke(() =>
+                {
+                    if (ticket != _ticket)
+                        return;
+                    _thumbs[path] = (modified, thumb, width, height);
+                    if (_tiles.TryGetValue(path, out var tile))
+                    {
+                        tile.Picture.Source = thumb;
+                        tile.Size.Text = width > 0 ? $"{width} × {height}" : "";
+                    }
+                    _pending--;
+                });
+            }
+        });
+    }
+
+    private static (BitmapSource? Thumb, int Width, int Height) Decode(string path)
+    {
+        try
+        {
+            // Compartilhado: o arquivo pode estar sendo gravado (captura nova) ou apagado ao mesmo tempo.
+            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            var frame = BitmapDecoder.Create(stream, BitmapCreateOptions.DelayCreation | BitmapCreateOptions.IgnoreColorProfile, BitmapCacheOption.None).Frames[0];
+            int width = frame.PixelWidth, height = frame.PixelHeight;
+            stream.Position = 0;
+            var thumb = new BitmapImage();
+            thumb.BeginInit();
+            thumb.StreamSource = stream;
+            thumb.CacheOption = BitmapCacheOption.OnLoad;
+            thumb.CreateOptions = BitmapCreateOptions.IgnoreColorProfile;
+            if (width >= height)
+                thumb.DecodePixelWidth = Math.Min(width, ThumbPixels);
+            else
+                thumb.DecodePixelHeight = Math.Min(height, ThumbPixels);
+            thumb.EndInit();
+            thumb.Freeze();
+            return (thumb, width, height);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException or FileFormatException or ArgumentException or InvalidOperationException)
+        {
+            return (null, 0, 0); // ilegível ou pela metade: a próxima atualização tenta de novo
+        }
+    }
+
+    // O que fazer com uma captura (clique e clique direito)
+
+    internal void OpenFile(string path)
+    {
+        try
+        {
+            OpenInEditor(path);
+        }
+        catch (Exception ex)
+        {
+            Log.Error($"Não consegui abrir {path} no editor", ex);
+            DarkMessage.Tell(this, "Não deu para abrir a imagem", ex.Message);
+        }
+    }
+
+    private ContextMenu BuildMenu()
+    {
+        var menu = Theme.Menu();
+        void Add(string header, Action<string> action)
+        {
+            var item = new MenuItem { Header = header };
+            item.Click += (_, _) =>
+            {
+                if (_menuPath is { } path)
+                    action(path);
+            };
+            menu.Items.Add(item);
+        }
+        Add("Abrir no editor", OpenFile);
+        Add("Copiar imagem", CopyImage);
+        Add("Fixar na tela", Pin);
+        menu.Items.Add(new Separator());
+        Add("Mostrar no Explorer", CaptureOutput.RevealInExplorer);
+        Add("Copiar caminho", CopyPath);
+        menu.Items.Add(new Separator());
+        Add("Mover para a Lixeira", path => Recycle(path, confirm: true));
+        return menu;
+    }
+
+    private static BitmapSource Load(string path) => ImageFiles.Load(path).Pixels.Bitmap;
+
+    internal void CopyImage(string path)
+    {
+        try
+        {
+            var image = Load(path);
+            var png = string.Equals(Path.GetExtension(path), ".png", StringComparison.OrdinalIgnoreCase) ? File.ReadAllBytes(path) : CaptureOutput.EncodePng(image);
+            EditorWindow.SetClipboardImage(image, png);
+            ShowNote($"Copiada: {Path.GetFileName(path)}");
+        }
+        catch (Exception ex)
+        {
+            Log.Error($"Falha ao copiar {path}", ex);
+            ShowNote($"Não deu para copiar: {ex.Message}");
+        }
+    }
+
+    private void Pin(string path)
+    {
+        try
+        {
+            PinWindow.Open(Load(path));
+        }
+        catch (Exception ex)
+        {
+            Log.Error($"Falha ao fixar {path}", ex);
+            ShowNote($"Não deu para fixar: {ex.Message}");
+        }
+    }
+
+    private void CopyPath(string path)
+    {
+        try
+        {
+            EditorWindow.SetClipboardText(path);
+            ShowNote($"Caminho copiado: {path}");
+        }
+        catch (System.Runtime.InteropServices.ExternalException ex)
+        {
+            ShowNote($"Não deu para copiar o caminho: {ex.Message}");
+        }
+    }
+
+    internal void Recycle(string path, bool confirm)
+    {
+        if (confirm && DarkMessage.Ask(this, "Mover para a Lixeira?", Path.GetFileName(path), "Dá para recuperar pela Lixeira do Windows.",
+                MessageBoxResult.Cancel, destructive: true, ("Mover para a Lixeira", MessageBoxResult.Yes), ("Cancelar", MessageBoxResult.Cancel)) != MessageBoxResult.Yes)
+            return;
+        try
+        {
+            EditorWindow.Recycle(path);
+            Log.Info($"Recentes: {path} foi para a Lixeira");
+            ShowNote($"{Path.GetFileName(path)} foi para a Lixeira");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or OperationCanceledException)
+        {
+            Log.Error($"Falha ao mandar {path} para a Lixeira", ex);
+            DarkMessage.Tell(this, "Não deu para apagar", ex.Message);
+        }
+        Refresh();
+    }
+
+    // Limpar: a lista (os arquivos ficam) ou, com confirmação, mandar as da lista para a Lixeira
+
+    private ContextMenu? _clearMenu;
+
+    private void OpenClearMenu(Button button)
+    {
+        if (_clearMenu is null)
+        {
+            _clearMenu = Theme.Menu();
+            var clear = new MenuItem { Header = "Limpar a lista", ToolTip = "Os arquivos continuam na pasta; daqui em diante só aparecem as capturas novas." };
+            clear.Click += (_, _) => ClearList();
+            var all = new MenuItem { Header = "Mostrar todas de novo" };
+            all.Click += (_, _) => ShowAll();
+            var recycle = new MenuItem();
+            recycle.Click += (_, _) => RecycleAll(confirm: true);
+            _clearMenu.Items.Add(clear);
+            _clearMenu.Items.Add(all);
+            _clearMenu.Items.Add(new Separator());
+            _clearMenu.Items.Add(recycle);
+            _clearMenu.Opened += (_, _) =>
+            {
+                clear.IsEnabled = recycle.IsEnabled = _files.Count > 0;
+                all.Visibility = ClearedAt is null ? Visibility.Collapsed : Visibility.Visible;
+                recycle.Header = _files.Count == 1 ? "Mover a captura da lista para a Lixeira…" : $"Mover as {_files.Count} capturas da lista para a Lixeira…";
+            };
+        }
+        _clearMenu.PlacementTarget = button;
+        _clearMenu.Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom;
+        _clearMenu.IsOpen = true;
+    }
+
+    /// <summary>Esvazia a lista sem apagar nada: dali em diante só aparecem as imagens novas.</summary>
+    internal void ClearList()
+    {
+        SetClearedAt(DateTime.Now);
+        ShowNote("Lista limpa. Os arquivos continuam na pasta; as próximas capturas aparecem aqui.");
+    }
+
+    /// <summary>Volta a mostrar todas as imagens da pasta.</summary>
+    internal void ShowAll()
+    {
+        SetClearedAt(null);
+        ShowNote("Mostrando todas as capturas da pasta de novo.");
+    }
+
+    private void SetClearedAt(DateTime? when)
+    {
+        ClearedAt = when;
+        ClearedAtChanged?.Invoke(when);
+        Refresh();
+    }
+
+    /// <summary>Manda para a Lixeira as imagens que estão na lista (no máximo as 60 mostradas), depois de perguntar.</summary>
+    internal void RecycleAll(bool confirm)
+    {
+        var files = _files.ToArray();
+        if (files.Length == 0)
+            return;
+        var what = files.Length == 1 ? "1 captura" : $"{files.Length} capturas";
+        if (confirm && DarkMessage.Ask(this, $"Mover {what} para a Lixeira?", $"As que estão na lista, de {_folder}.",
+                "Dá para recuperar pela Lixeira do Windows. Imagens que não estão na lista continuam na pasta.",
+                MessageBoxResult.Cancel, destructive: true, ("Mover para a Lixeira", MessageBoxResult.Yes), ("Cancelar", MessageBoxResult.Cancel)) != MessageBoxResult.Yes)
+            return;
+        var failed = 0;
+        foreach (var path in files)
+        {
+            try
+            {
+                EditorWindow.Recycle(path);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or OperationCanceledException)
+            {
+                Log.Error($"Falha ao mandar {path} para a Lixeira", ex);
+                failed++;
+            }
+        }
+        Log.Info($"Recentes: {files.Length - failed} de {files.Length} capturas foram para a Lixeira");
+        Refresh();
+        ShowNote(failed > 0 ? $"{files.Length - failed} foram para a Lixeira; {failed} não deu para apagar (estão abertas em outro programa?)"
+            : files.Length == 1 ? "1 captura foi para a Lixeira" : $"{what} foram para a Lixeira");
+    }
+
+    private void ShowNote(string text)
+    {
+        _note.Text = text;
+        _noteTimer.Stop();
+        _noteTimer.Start();
+    }
+
+    private static Brush Frozen(Color color)
+    {
+        var brush = new SolidColorBrush(color);
+        brush.Freeze();
+        return brush;
+    }
+}

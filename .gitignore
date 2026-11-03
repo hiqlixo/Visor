@@ -1,0 +1,8 @@
+bin/
+obj/
+publish/
+.vs/
+*.user
+# Notas e permissões só deste PC (não vão para o GitHub)
+CLAUDE.local.md
+.claude/settings.local.json

@@ -1,0 +1,251 @@
+using System.Windows;
+using System.Windows.Input;
+using System.Windows.Interop;
+using System.Windows.Media;
+using System.Windows.Media.Animation;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+using Captura.Capture;
+using Captura.Editor;
+using Captura.Infrastructure;
+using Captura.Native;
+
+namespace Captura.Output;
+
+/// <summary>
+/// Miniatura no canto da tela depois de cada captura. Clique abre o editor; arrastar solta
+/// o PNG em outro app (WhatsApp, Chrome, Explorer). Some sozinha depois de alguns segundos
+/// (ou fica até ser usada, se configurado); com o mouse em cima, espera.
+/// </summary>
+internal partial class ThumbnailWindow : Window
+{
+    private const double MaxPictureWidth = 240;
+    private const double MaxPictureHeight = 160;
+    private const double ScreenGap = 4; // DIPs entre a sombra e a borda da área de trabalho
+
+    private static ThumbnailWindow? _current;
+
+    private readonly BitmapSource _bitmap;
+    private readonly byte[] _png;
+    private readonly MonitorInfo _monitor;
+    private readonly PixelRect _origin; // onde a captura estava na tela (para fixar no mesmo lugar)
+    private readonly DispatcherTimer _timer;
+    private readonly bool _stays; // fica até ser usada: sem o timer
+    private string? _path;
+    private Point? _pressedAt;
+    private bool _closing;
+    private bool _asking; // o "Salvar como" está aberto: não some enquanto isso
+
+    /// <param name="seconds">Quanto fica na tela; null = até ser usada (arrastada, aberta ou fechada).</param>
+    private ThumbnailWindow(BitmapSource bitmap, byte[] png, string? path, PixelRect origin, int? seconds, MonitorInfo monitor)
+    {
+        InitializeComponent();
+        _bitmap = bitmap;
+        _png = png;
+        _path = path;
+        _origin = origin;
+        _monitor = monitor;
+
+        // Cabe em 240×160 DIPs sem ampliar prints pequenos.
+        var width = bitmap.PixelWidth / monitor.Scale;
+        var height = bitmap.PixelHeight / monitor.Scale;
+        var fit = Math.Min(1, Math.Min(MaxPictureWidth / width, MaxPictureHeight / height));
+        Picture.Width = Math.Max(1, Math.Round(width * fit));
+        Picture.Height = Math.Max(1, Math.Round(height * fit));
+        Picture.Background = new ImageBrush(bitmap) { Stretch = Stretch.Fill };
+        RenderOptions.SetBitmapScalingMode(Picture, BitmapScalingMode.HighQuality);
+        SizeText.Text = $"{bitmap.PixelWidth} × {bitmap.PixelHeight}";
+
+        _stays = seconds is null;
+        _timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(Math.Max(1, seconds ?? 1)) };
+        _timer.Tick += (_, _) => FadeOut();
+
+        SourceInitialized += (_, _) => NativeWindow.MakeFloating(Handle);
+        ((FrameworkElement)Content).RenderTransform = _slide;
+        Loaded += (_, _) => PlaceAndFadeIn();
+        Closed += (_, _) =>
+        {
+            _timer.Stop();
+            if (_current == this)
+                _current = null;
+        };
+        MouseEnter += (_, _) =>
+        {
+            _timer.Stop();
+            Controls.Visibility = Visibility.Visible;
+        };
+        MouseLeave += (_, _) =>
+        {
+            Controls.Visibility = Visibility.Collapsed;
+            if (!_closing && !_asking)
+                StartTimer();
+        };
+
+        Card.MouseLeftButtonDown += OnCardDown;
+        Card.MouseMove += OnCardMove;
+        Card.MouseLeftButtonUp += OnCardUp;
+        WireButton(CloseButton, FadeOut);
+        WireButton(PinButton, () =>
+        {
+            PinWindow.Open(_bitmap, _origin);
+            FadeOut();
+        });
+        WireButton(FolderButton, () =>
+        {
+            CaptureOutput.RevealInExplorer(EnsureFile());
+            FadeOut();
+        });
+        WireButton(SaveAsButton, SaveAs);
+    }
+
+    private void StartTimer()
+    {
+        if (!_stays)
+            _timer.Start();
+    }
+
+    /// <summary>Grava uma cópia onde a pessoa escolher (PNG ou JPEG); a captura na pasta fica como está.</summary>
+    private void SaveAs()
+    {
+        _asking = true;
+        _timer.Stop();
+        var dialog = new Microsoft.Win32.SaveFileDialog
+        {
+            Title = "Salvar captura como",
+            Filter = "PNG (*.png)|*.png|JPEG (*.jpg)|*.jpg",
+            FileName = _path is not null ? Path.GetFileNameWithoutExtension(_path) : $"Captura {DateTime.Now:yyyy-MM-dd HH.mm.ss}",
+            InitialDirectory = _path is not null ? Path.GetDirectoryName(_path) : EditorWindow.SaveFolder,
+            AddExtension = true,
+        };
+        bool saved;
+        try
+        {
+            saved = dialog.ShowDialog() == true;
+            if (saved)
+            {
+                var target = ImageFiles.CanSave(dialog.FileName) ? dialog.FileName : Path.ChangeExtension(dialog.FileName, ".png");
+                SafeFile.WriteAllBytes(target, ImageFiles.IsJpeg(target) ? ImageFiles.Encode(_bitmap, target) : _png);
+                Log.Info($"Miniatura salva como {target}");
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Falha ao salvar a captura pela miniatura", ex);
+            DarkMessage.Tell(this, "Não deu para salvar", ex.Message);
+            saved = false;
+        }
+        finally
+        {
+            _asking = false;
+        }
+        if (saved)
+            FadeOut();
+        else if (!IsMouseOver)
+            StartTimer();
+    }
+
+    private IntPtr Handle => new WindowInteropHelper(this).Handle;
+
+    /// <summary>Mostra a miniatura de uma captura, substituindo a anterior.</summary>
+    /// <param name="seconds">Quanto fica na tela; null = até ser usada.</param>
+    public static void ShowFor(BitmapSource bitmap, byte[] png, string? path, PixelRect origin, int? seconds, MonitorInfo monitor)
+    {
+        _current?.CloseNow();
+        _current = new ThumbnailWindow(bitmap, png, path, origin, seconds, monitor);
+        _current.Show();
+    }
+
+    private void PlaceAndFadeIn()
+    {
+        // ActualWidth está em DIPs; no monitor de destino, cada DIP vale Scale pixels.
+        var s = _monitor.Scale;
+        var width = (int)Math.Ceiling(ActualWidth * s);
+        var height = (int)Math.Ceiling(ActualHeight * s);
+        var gap = (int)Math.Round(ScreenGap * s);
+        NativeWindow.MoveTo(Handle, _monitor.WorkArea.Right - width - gap, _monitor.WorkArea.Bottom - height - gap);
+        // Entra deslizando da direita, como as notificações do Windows.
+        _slide.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(36, 0, TimeSpan.FromMilliseconds(260)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
+        BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(160)));
+        StartTimer();
+    }
+
+    private readonly TranslateTransform _slide = new();
+
+    private void OnCardDown(object sender, MouseButtonEventArgs e)
+    {
+        _pressedAt = e.GetPosition(this);
+        Card.CaptureMouse();
+        e.Handled = true;
+    }
+
+    private void OnCardMove(object sender, MouseEventArgs e)
+    {
+        if (_pressedAt is not { } start || e.LeftButton != MouseButtonState.Pressed)
+            return;
+        var moved = e.GetPosition(this) - start;
+        if (Math.Abs(moved.X) < SystemParameters.MinimumHorizontalDragDistance &&
+            Math.Abs(moved.Y) < SystemParameters.MinimumVerticalDragDistance)
+            return;
+
+        _pressedAt = null;
+        Card.ReleaseMouseCapture();
+        _timer.Stop();
+        // Só cópia: "mover" deixaria o Explorer tirar o arquivo da pasta de capturas.
+        var data = new DataObject(DataFormats.FileDrop, new[] { EnsureFile() });
+        var effect = DragDrop.DoDragDrop(Card, data, DragDropEffects.Copy);
+        Log.Info($"Miniatura arrastada ({effect})");
+        if (effect != DragDropEffects.None)
+            FadeOut();
+        else if (!IsMouseOver)
+            StartTimer();
+    }
+
+    private void OnCardUp(object sender, MouseButtonEventArgs e)
+    {
+        if (_pressedAt is null)
+            return;
+        _pressedAt = null;
+        Card.ReleaseMouseCapture();
+        e.Handled = true;
+        EditorWindow.Open(_bitmap, _path);
+        FadeOut();
+    }
+
+    /// <summary>Arrastar e abrir precisam de um arquivo; se o salvamento estiver desligado, vai para %TEMP%.</summary>
+    private string EnsureFile()
+    {
+        if (_path is not null && File.Exists(_path))
+            return _path;
+        _path = CaptureOutput.SaveFile(_png, Path.Combine(Path.GetTempPath(), "Captura"));
+        return _path;
+    }
+
+    private void FadeOut()
+    {
+        if (_closing)
+            return;
+        _closing = true;
+        _timer.Stop();
+        var fade = new DoubleAnimation(0, TimeSpan.FromMilliseconds(180));
+        fade.Completed += (_, _) => Close();
+        _slide.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(28, TimeSpan.FromMilliseconds(180)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseIn } });
+        BeginAnimation(OpacityProperty, fade);
+    }
+
+    private void CloseNow()
+    {
+        _closing = true;
+        Close();
+    }
+
+    private static void WireButton(UIElement button, Action action)
+    {
+        // Consome o clique para ele não virar arrastar/abrir no cartão.
+        button.MouseLeftButtonDown += (_, e) => e.Handled = true;
+        button.MouseLeftButtonUp += (_, e) =>
+        {
+            e.Handled = true;
+            action();
+        };
+    }
+}

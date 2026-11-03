@@ -1,0 +1,179 @@
+﻿using System.Text.Encodings.Web;
+using System.Text.Json;
+using Captura.Infrastructure;
+
+namespace Captura.Settings;
+
+/// <summary>
+/// Configurações em %LOCALAPPDATA%\Captura\settings.json. O arquivo é criado com os
+/// padrões na primeira execução e pode ser editado à mão (aceita comentários);
+/// "Recarregar configurações" na bandeja aplica sem reiniciar.
+/// </summary>
+internal sealed class AppSettings
+{
+    private static readonly JsonSerializerOptions Json = new()
+    {
+        // Grava "Ctrl+Shift+2" e acentos como são (o padrão escapa "+" como +).
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+        WriteIndented = true,
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        ReadCommentHandling = JsonCommentHandling.Skip,
+        AllowTrailingCommas = true,
+    };
+
+    public string SaveFolder { get; set; } = AppPaths.DefaultSaveFolder;
+
+    public bool SaveToFile { get; set; } = true;
+
+    public bool CopyToClipboard { get; set; } = true;
+
+    /// <summary>Segundos que a miniatura fica na tela (0 = não mostrar).</summary>
+    public int ThumbnailSeconds { get; set; } = 6;
+
+    /// <summary>A miniatura fica até ser usada (arrastada, aberta ou fechada), sem sumir sozinha.</summary>
+    public bool KeepThumbnail { get; set; }
+
+    /// <summary>Abre o editor direto depois de cada captura, em vez da miniatura.</summary>
+    public bool OpenEditorAfterCapture { get; set; }
+
+    /// <summary>
+    /// Fechar o editor de uma captura com alterações: "copy" copia a imagem editada, "copySave" copia e
+    /// salva por cima do arquivo da captura, "ask" pergunta. Imagens abertas do PC sempre perguntam.
+    /// </summary>
+    public string EditorClose { get; set; } = CloseCopy;
+
+    /// <summary>O OCR junta as linhas quebradas no meio da frase (parágrafos de PDF e slides saem corridos).</summary>
+    public bool OcrJoinLines { get; set; } = true;
+
+    /// <summary>Dicionário do OCR: "auto" (português, e inglês quando o texto é inglês), "pt" ou "en".</summary>
+    public string OcrLanguage { get; set; } = "auto";
+
+    /// <summary>A opção do OCR como o reconhecimento entende (método, não propriedade: não vai para o JSON).</summary>
+    public Recognition.OcrLanguage OcrDictionary() => OcrLanguage switch
+    {
+        "pt" => Recognition.OcrLanguage.Portuguese,
+        "en" => Recognition.OcrLanguage.English,
+        _ => Recognition.OcrLanguage.Auto,
+    };
+
+    public const string CloseCopy = "copy";
+    public const string CloseCopyAndSave = "copySave";
+    public const string CloseAsk = "ask";
+
+    /// <summary>Espera das capturas com atraso.</summary>
+    public int DelaySeconds { get; set; } = 3;
+
+    /// <summary>Só vale para a versão instalada em %LOCALAPPDATA%\Programs\Captura.</summary>
+    public bool StartWithWindows { get; set; } = true;
+
+    /// <summary>
+    /// Ação → atalhos. Ações: area, fullscreen, repeatArea, areaDelayed, fullscreenDelayed,
+    /// ocr, colorPicker, measure, pinArea, scrollCapture, activeWindow, paste (abrir a imagem copiada),
+    /// editLast (editar a última captura). Ex.: "Ctrl+Shift+1", "PrintScreen", "Alt+F9". Lista vazia = sem atalho.
+    /// </summary>
+    public Dictionary<string, string[]> Hotkeys { get; set; } = DefaultHotkeys();
+
+    public static AppSettings Load(out bool created)
+    {
+        created = false;
+        var path = AppPaths.SettingsFile;
+        if (!File.Exists(path))
+        {
+            var fresh = new AppSettings();
+            fresh.Save();
+            created = true;
+            return fresh;
+        }
+
+        try
+        {
+            var settings = Parse(File.ReadAllText(path), out var rewrite);
+            // Regrava para as opções novas (ou consertadas) aparecerem no arquivo.
+            if (rewrite)
+                settings.Save();
+            return settings;
+        }
+        catch (Exception ex)
+        {
+            // Não sobrescreve o arquivo com defeito: dá para corrigir à mão.
+            Log.Error("settings.json inválido, usando os padrões", ex);
+            return new AppSettings();
+        }
+    }
+
+    /// <summary>
+    /// Lê o JSON e conserta o que vier vazio ou fora da faixa: um "hotkeys": null editado à mão
+    /// impedia o app de abrir. Ações que surgiram depois que o arquivo foi criado entram com o atalho padrão.
+    /// </summary>
+    /// <param name="rewrite">Faltava ou foi consertada alguma opção: vale regravar o arquivo.</param>
+    internal static AppSettings Parse(string json, out bool rewrite)
+    {
+        var settings = JsonSerializer.Deserialize<AppSettings>(json, Json) ?? new AppSettings();
+        rewrite = HasMissingOptions(json);
+        var hotkeys = new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (action, keys) in settings.Hotkeys ?? [])
+        {
+            hotkeys[action] = keys?.Where(k => !string.IsNullOrWhiteSpace(k)).ToArray() ?? [];
+            rewrite |= keys is null || hotkeys[action].Length != keys.Length;
+        }
+        foreach (var (action, keys) in DefaultHotkeys())
+            rewrite |= hotkeys.TryAdd(action, keys);
+        settings.Hotkeys = hotkeys;
+        if (string.IsNullOrWhiteSpace(settings.SaveFolder))
+        {
+            settings.SaveFolder = AppPaths.DefaultSaveFolder;
+            rewrite = true;
+        }
+        settings.ThumbnailSeconds = Math.Clamp(settings.ThumbnailSeconds, 0, 60);
+        settings.DelaySeconds = Math.Clamp(settings.DelaySeconds, 1, 30);
+        if (settings.EditorClose is not (CloseCopy or CloseCopyAndSave or CloseAsk))
+        {
+            settings.EditorClose = CloseCopy;
+            rewrite = true;
+        }
+        if (settings.OcrLanguage is not ("auto" or "pt" or "en"))
+        {
+            settings.OcrLanguage = "auto";
+            rewrite = true;
+        }
+        return settings;
+    }
+
+    /// <summary>O arquivo não tem alguma das opções atuais (foi criado por uma versão anterior).</summary>
+    private static bool HasMissingOptions(string json)
+    {
+        using var document = JsonDocument.Parse(json, new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true });
+        var present = document.RootElement.EnumerateObject().Select(p => p.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return typeof(AppSettings).GetProperties().Any(p => !present.Contains(JsonNamingPolicy.CamelCase.ConvertName(p.Name)));
+    }
+
+    public void Save()
+    {
+        try
+        {
+            SafeFile.WriteAllText(AppPaths.SettingsFile, JsonSerializer.Serialize(this, Json));
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Falha ao salvar settings.json", ex);
+        }
+    }
+
+    private static Dictionary<string, string[]> DefaultHotkeys() => new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["area"] = ["PrintScreen", "Ctrl+Shift+2"],
+        ["fullscreen"] = ["Ctrl+Shift+1"],
+        ["repeatArea"] = ["Ctrl+Shift+3"],
+        ["areaDelayed"] = [],
+        ["fullscreenDelayed"] = [],
+        ["ocr"] = ["Ctrl+Shift+4"],
+        ["colorPicker"] = ["Ctrl+Shift+5"],
+        ["measure"] = ["Ctrl+Shift+6"],
+        ["pinArea"] = [],
+        ["scrollCapture"] = ["Ctrl+Shift+7"],
+        ["activeWindow"] = [],
+        // Ctrl+Shift+V seria o natural, mas em muitos programas é "colar sem formatação".
+        ["paste"] = ["Ctrl+Shift+8"],
+        ["editLast"] = ["Ctrl+Shift+9"],
+    };
+}

@@ -1,0 +1,2707 @@
+﻿using System.ComponentModel;
+using System.Globalization;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Interop;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+using Captura.Capture;
+using Captura.Infrastructure;
+using Captura.Native;
+using Captura.Output;
+using Captura.Recognition;
+using Captura.Settings;
+using Microsoft.Win32;
+
+namespace Captura.Editor;
+
+/// <summary>
+/// Editor de uma captura, no estilo do Shottr: ferramentas com atalho de uma letra, cores de
+/// 1 a 6, desfazer ilimitado, copiar, salvar e arrastar a imagem pronta para outro app. Também
+/// é o visualizador de imagens do PC: abre qualquer arquivo, percorre a pasta com ← e →, gira,
+/// espelha, redimensiona e manda para a Lixeira.
+/// </summary>
+internal partial class EditorWindow : Window
+{
+    private static readonly Dictionary<Key, EditorTool> ToolKeys = new()
+    {
+        [Key.V] = EditorTool.Select,
+        [Key.R] = EditorTool.Rectangle,
+        [Key.E] = EditorTool.Ellipse,
+        [Key.O] = EditorTool.Ellipse,
+        [Key.D] = EditorTool.Pen,
+        [Key.T] = EditorTool.Text,
+        [Key.H] = EditorTool.Highlight,
+        [Key.P] = EditorTool.Pixelate,
+        [Key.B] = EditorTool.Erase,
+        [Key.N] = EditorTool.Counter,
+        [Key.S] = EditorTool.Spotlight,
+        [Key.C] = EditorTool.Crop,
+    };
+
+    private readonly EditorDocument _document;
+    private readonly EditorCanvas _canvas;
+    private readonly DispatcherTimer _statusTimer = new() { Interval = TimeSpan.FromSeconds(3) };
+    private TextBox? _textBox;
+    private Point _textPosition;
+    private int? _textEditing;
+    private Color _textColor;
+    private double _textSize;
+    private TextLook _textLook;                          // estilo, fonte e negrito do texto sendo
+    private string _textFont = TextAnnotation.DefaultFont; // digitado e dos próximos (o último escolhido)
+    private bool _textBold = true;
+    private bool _syncingBar; // a barra está só mostrando a anotação selecionada, não mudando nada
+    private int _savedVersion; // o arquivo em Path corresponde a esta versão
+    private int _cleanVersion; // versão já salva, copiada ou arrastada: fechar não pergunta nada
+    private bool _overwriteConfirmed; // já disseram "substituir" para este arquivo
+    private int? _fileOrientation; // orientação EXIF do JPEG como foi aberto; null se o arquivo foi regravado (ou não é JPEG)
+    private int _pages = 1; // páginas do TIFF aberto: com mais de uma, o "Salvar" vira "Salvar como"
+    private double? _fitMaxZoom; // ajustando à janela (com este zoom máximo); null = zoom escolhido à mão
+    private (int Width, int Height) _shownSize; // tamanho da imagem final no último ajuste
+    private string[]? _folder; // imagens da pasta do arquivo aberto, na ordem do Explorer
+    private string? _folderDir;
+    private string? _folderRefreshedFor;
+    private string? _pendingPath; // arquivo sendo aberto em segundo plano (← e → seguidas)
+    private int _loadTicket;
+    private (string Path, Task<LoadedImage> Task)? _prefetch; // a próxima imagem, já decodificada
+    private Point? _panFrom;
+    private Vector _panOffset;
+    private bool _spaceDown;
+    private bool _draggingOut;
+    private bool _closed;
+    private (WindowState State, WindowStyle Style, ResizeMode Resize)? _beforeFullScreen;
+    private readonly DispatcherTimer _animationTimer = new();
+    private GifAnimation? _animation; // GIF animado tocando; para na primeira edição
+    private int _animationFrame;
+    private int _animationVersion;
+    private bool _infoOpen; // painel de informações (I); some na tela cheia, volta depois
+
+    private EditorWindow(ImagePixels pixels, string? path, BitmapMetadata? metadata, GifAnimation? animation = null, int pages = 1)
+    {
+        InitializeComponent();
+        _pages = pages;
+        Ui.Theme.Use(this); // menus, dicas e barras de rolagem escuros
+        _document = new EditorDocument(pixels, path, metadata);
+        _fileOrientation = JpegOrientation(path, metadata);
+        _canvas = new EditorCanvas(_document);
+        _shownSize = _document.OutputSize;
+        Stage.Children.Insert(0, _canvas);
+        Icon = LoadIcon();
+        UpdateTitle();
+        SizeToImage();
+
+        BuildSwatches();
+        BuildSizes();
+        BuildTextBar();
+        BuildToolOptions();
+        foreach (var button in Tools.Children.OfType<RadioButton>())
+        {
+            button.Checked += (_, _) =>
+            {
+                CommitText();
+                _canvas.CancelPick();
+                _canvas.Tool = Enum.Parse<EditorTool>((string)button.Tag);
+                ShowToolOptions();
+            };
+        }
+        _canvas.SelectionChanged += () =>
+        {
+            SyncBarToSelection();
+            UpdateTextBar();
+            UpdateToolOptions();
+        };
+        _canvas.AreaChanged += OnAreaChanged;
+        foreach (var button in CropOptions.Children.OfType<RadioButton>())
+            button.Checked += (_, _) => _canvas.CropRatio = ParseRatio((string)button.Tag);
+        // Captura começa na seta (como no Shottr); arquivo aberto do PC, na seleção, para um clique
+        // não desenhar nada (e arrastar mover a vista).
+        SetTool(path is null || !NeedsOverwriteConfirmation(path) ? EditorTool.Arrow : EditorTool.Select);
+
+        UndoButton.Click += (_, _) => _document.Undo();
+        RedoButton.Click += (_, _) => _document.Redo();
+        CopyButton.Click += (_, _) => Copy();
+        SaveButton.Click += (_, _) => Save();
+        TextButton.Click += (_, _) => CopyText();
+        FrameButton.Click += (_, _) => OpenFramePanel();
+        PinButton.Click += (_, _) => PinWindow.Open(Export().Image);
+        DragButton.PreviewMouseLeftButtonDown += OnDragButton;
+        OpenButton.Click += (_, _) => OpenDialog();
+        PreviousButton.Click += (_, _) => Navigate(-1);
+        NextButton.Click += (_, _) => Navigate(1);
+        RotateLeftButton.Click += (_, _) => Rotate(clockwise: false);
+        RotateRightButton.Click += (_, _) => Rotate(clockwise: true);
+        FlipButton.Click += (_, _) => Flip(horizontal: true);
+        FlipVerticalButton.Click += (_, _) => Flip(horizontal: false);
+        ResizeButton.Click += (_, _) => AskResize();
+        DeleteButton.Click += (_, _) => DeleteCurrentFile(confirm: true);
+        RevealButton.Click += (_, _) => RevealFile();
+        CopyPathButton.Click += (_, _) => CopyPath();
+        TrimButton.Click += (_, _) => TrimBorders();
+        AdjustButton.Click += (_, _) => AskAdjust();
+        InfoButton.Click += (_, _) => ToggleInfo();
+        CloseInfoButton.Click += (_, _) => ToggleInfo();
+        FullScreenButton.Click += (_, _) => ToggleFullScreen();
+        Scroller.ContextMenu = BuildImageMenu();
+        ZoomText.MouseLeftButtonUp += (_, _) =>
+        {
+            if (_fitMaxZoom is null)
+                FitToWindow(maxZoom: 1);
+            else
+                SetZoom(1);
+        };
+
+        _canvas.TextRequested += BeginText;
+        _canvas.ZoomChanged += UpdateStatus;
+        _document.Changed += OnDocumentChanged;
+        _statusTimer.Tick += (_, _) =>
+        {
+            _statusTimer.Stop();
+            UpdateStatus();
+        };
+        _animationTimer.Tick += (_, _) => StepAnimation();
+        PreviewKeyDown += OnKeyDown;
+        PreviewKeyUp += (_, e) =>
+        {
+            if (e.Key == Key.Space)
+                ReleaseSpace();
+        };
+        PreviewMouseDown += OnMouseSideButtons;
+        Scroller.PreviewMouseWheel += OnMouseWheel;
+        Scroller.PreviewMouseDown += OnPanStart;
+        Scroller.PreviewMouseMove += OnPanMove;
+        Scroller.PreviewMouseUp += (_, _) => EndPan();
+        Scroller.LostMouseCapture += (_, _) => EndPan();
+        Scroller.SizeChanged += (_, _) => Refit();
+        TopBar.SizeChanged += (_, _) => UpdateCompactBar();
+        DragEnter += OnDragOver;
+        DragOver += OnDragOver;
+        Drop += OnDrop;
+        Deactivated += (_, _) => ReleaseSpace();
+        SourceInitialized += (_, _) => UseDarkTitleBar();
+        Loaded += (_, _) =>
+        {
+            FitToWindow(maxZoom: 1);
+            _canvas.Focus();
+        };
+        Closing += OnClosing;
+        Closed += (_, _) =>
+        {
+            _closed = true;
+            _prefetch = null;
+            StopAnimation();
+            ReleaseSpace();
+            EndPan();
+        };
+        Play(animation);
+        UpdateStatus();
+    }
+
+    /// <summary>Pasta do "Salvar" quando a captura ainda não tem arquivo. O App mantém em dia com as configurações.</summary>
+    public static string SaveFolder { get; set; } = AppPaths.DefaultSaveFolder;
+
+    /// <summary>O que fechar o editor de uma captura com alterações faz (<see cref="AppSettings.EditorClose"/>).</summary>
+    public static string CloseAction { get; set; } = AppSettings.CloseCopy;
+
+    /// <summary>O OCR do editor junta as linhas quebradas no meio da frase.</summary>
+    public static bool JoinOcrLines { get; set; } = true;
+
+    /// <summary>Dicionário do OCR do editor (automático, português ou inglês).</summary>
+    public static OcrLanguage OcrLanguage { get; set; } = OcrLanguage.Auto;
+
+    /// <summary>A cor própria (a 7ª da barra), a mesma em todas as janelas; o App lembra entre as execuções.</summary>
+    public static Color? CustomColor { get; set; }
+
+    public static Action<Color>? CustomColorChanged { get; set; }
+
+    /// <summary>"Copiar"; os testes trocam (para não mexer na área de transferência de quem usa o PC).</summary>
+    internal static Action<BitmapSource, byte[]> SetClipboardImage { get; set; } = NativeClipboard.SetImage;
+
+    /// <summary>Muda sempre que alguém copia algo; os testes trocam por um contador.</summary>
+    internal static Func<uint> ClipboardVersion { get; set; } = NativeMethods.GetClipboardSequenceNumber;
+
+    internal EditorDocument Document => _document;
+
+    internal EditorCanvas Surface => _canvas;
+
+    internal TextBox? ActiveTextBox => _textBox;
+
+    internal bool HasUnsavedChanges => _document.Version != _cleanVersion;
+
+    /// <summary>Troca a Lixeira nos testes (para não mandar arquivos de teste para a Lixeira de verdade).</summary>
+    internal static Action<string> Recycle { get; set; } = ImageFiles.MoveToRecycleBin;
+
+    /// <summary>"Mostrar no Explorer"; os testes trocam (para não abrir janelas na tela).</summary>
+    internal static Action<string> Reveal { get; set; } = CaptureOutput.RevealInExplorer;
+
+    /// <summary>"Copiar caminho"; os testes trocam (para não mexer na área de transferência de quem usa o PC).</summary>
+    internal static Action<string> SetClipboardText { get; set; } = Clipboard.SetText;
+
+    internal bool IsAnimating => _animation is not null;
+
+    /// <summary>Cria sem mostrar (os testes posicionam fora da tela antes do Show).</summary>
+    internal static EditorWindow Create(BitmapSource image, string? path) => new(ImagePixels.From(image), path, null);
+
+    internal static EditorWindow Create(LoadedImage image) => new(image.Pixels, image.Path, image.Metadata, image.Animation, image.Pages);
+
+    public static void Open(BitmapSource image, string? path) => Present(Create(image, path));
+
+    /// <summary>Abre um arquivo do PC. Se ele já está aberto num editor, traz essa janela para a frente.</summary>
+    public static void OpenFile(string path)
+    {
+        var full = Path.GetFullPath(path);
+        var open = Application.Current?.Windows.OfType<EditorWindow>()
+            .FirstOrDefault(w => string.Equals(w._document.Path, full, StringComparison.OrdinalIgnoreCase));
+        if (open is not null)
+        {
+            if (open.WindowState == WindowState.Minimized)
+                open.WindowState = WindowState.Normal;
+            BringToFront(open);
+            return;
+        }
+        Present(Create(ImageFiles.Load(full)));
+    }
+
+    /// <summary>
+    /// Arquivos fora da pasta das capturas (e da temporária) são fotos e imagens do PC: o primeiro
+    /// "Salvar" por cima pede confirmação.
+    /// </summary>
+    internal static bool NeedsOverwriteConfirmation(string path) =>
+        !IsInside(path, SaveFolder) && !IsInside(path, Path.GetTempPath());
+
+    private static bool IsInside(string path, string folder)
+    {
+        var prefix = Path.GetFullPath(folder).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+        return Path.GetFullPath(path).StartsWith(prefix, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static void Present(EditorWindow window)
+    {
+        window.Show();
+        BringToFront(window);
+        var path = window._document.Path;
+        Log.Info($"Editor aberto: {window._document.Pixels.Width}x{window._document.Pixels.Height}{(path is null ? "" : $", {path}")}");
+    }
+
+    private static void BringToFront(Window window)
+    {
+        // Sem ter recebido o último clique ou tecla (ex.: aberto pela linha de comando), o Windows
+        // recusa o Activate. Passar por "sempre no topo" pelo menos traz a janela para a frente.
+        if (!window.Activate())
+        {
+            window.Topmost = true;
+            window.Topmost = false;
+        }
+    }
+
+    /// <summary>Fecha descartando as alterações, sem perguntar.</summary>
+    internal void CloseWithoutSaving()
+    {
+        _cleanVersion = _document.Version;
+        Close();
+    }
+
+    // Ferramentas, cores e tamanhos
+
+    private void SetTool(EditorTool tool)
+    {
+        var button = Tools.Children.OfType<RadioButton>().First(b => (string)b.Tag == tool.ToString());
+        button.IsChecked = true;
+    }
+
+    /// <summary>Com o recorte, a barra mostra as proporções e o "Aparar bordas" no lugar das cores e espessuras.</summary>
+    private void ShowToolOptions()
+    {
+        var crop = _canvas.Tool == EditorTool.Crop;
+        Swatches.Visibility = SizesSeparator.Visibility = Sizes.Visibility = crop ? Visibility.Collapsed : Visibility.Visible;
+        CropOptions.Visibility = crop ? Visibility.Visible : Visibility.Collapsed;
+        UpdateTextBar();
+        UpdateToolOptions();
+    }
+
+    // Opções de cada ferramenta: pontas da seta, preenchimento, pixelizar ou desfocar, número do contador
+
+    private readonly List<(RadioButton Button, ArrowEnds Ends)> _arrowOptions = [];
+    private readonly List<(RadioButton Button, ShapeFill Fill)> _fillOptions = [];
+    private RadioButton? _pixelateOption, _blurOption;
+    private System.Windows.Controls.Primitives.ToggleButton? _textOnlyOption;
+    private TextBlock? _counterNumber;
+
+    private void BuildToolOptions()
+    {
+        _syncingBar = true; // marcar as opções iniciais não é escolher nada
+        try
+        {
+            AddToolOptions();
+        }
+        finally
+        {
+            _syncingBar = false;
+        }
+    }
+
+    private void AddToolOptions()
+    {
+        RadioButton Option(Panel panel, string group, string tip, UIElement icon, Action chosen)
+        {
+            var button = new RadioButton { GroupName = group, Style = (Style)FindResource("ToolButton"), ToolTip = tip, Content = icon };
+            button.Checked += (_, _) =>
+            {
+                if (!_syncingBar)
+                    chosen();
+            };
+            panel.Children.Add(button);
+            return button;
+        }
+        System.Windows.Shapes.Path Icon(string data, bool filled = false, double opacity = 1) => new()
+        {
+            Style = (Style)FindResource("Icon"),
+            Data = Geometry.Parse(data),
+            Fill = filled ? new SolidColorBrush(Color.FromArgb((byte)(255 * opacity), 255, 255, 255)) : null,
+        };
+
+        (ArrowEnds Ends, string Tip, string Data)[] ends =
+        [
+            (ArrowEnds.One, "Uma ponta", "M4.5,15.5 L15,5 M8.5,5 L15,5 L15,11.5"),
+            (ArrowEnds.Both, "Duas pontas", "M5,15 L15,5 M9.5,5 L15,5 L15,10.5 M5,9.5 L5,15 L10.5,15"),
+            (ArrowEnds.Line, "Linha, sem ponta (L)", "M4.5,15.5 L15.5,4.5"),
+        ];
+        foreach (var (value, tip, data) in ends)
+            _arrowOptions.Add((Option(ArrowOptions, "ArrowEnds", tip, Icon(data), () => SetArrowEnds(value)), value));
+        _arrowOptions[0].Button.IsChecked = true;
+
+        (ShapeFill Fill, string Tip, double Opacity)[] fills =
+        [
+            (ShapeFill.None, "Só o contorno", 0),
+            (ShapeFill.Solid, "Cheio: tapa o que está embaixo", 1),
+            (ShapeFill.Translucent, "Translúcido: o que está embaixo aparece", 0.35),
+        ];
+        foreach (var (value, tip, opacity) in fills)
+        {
+            var icon = Icon("M3.5,5.5 L16.5,5.5 L16.5,14.5 L3.5,14.5 Z", filled: opacity > 0, opacity);
+            _fillOptions.Add((Option(FillOptions, "ShapeFill", tip, icon, () => SetFill(value)), value));
+        }
+        _fillOptions[0].Button.IsChecked = true;
+
+        _pixelateOption = Option(HideOptions, "HideMode", "Pixelizar: blocos com a média das cores (o mais seguro para esconder dados)",
+            Icon("M3,3 H8 V8 H3 Z M12,3 H17 V8 H12 Z M8,8 H12 V12 H8 Z M3,12 H8 V17 H3 Z M12,12 H17 V17 H12 Z", filled: true), () => SetHideMode(blur: false));
+        var blurIcon = new System.Windows.Shapes.Ellipse
+        {
+            Width = 16,
+            Height = 16,
+            Fill = new RadialGradientBrush(Colors.White, Color.FromArgb(0, 255, 255, 255)),
+        };
+        _blurOption = Option(HideOptions, "HideMode", "Desfocar", blurIcon, () => SetHideMode(blur: true));
+        _pixelateOption.IsChecked = true;
+        _textOnlyOption = new System.Windows.Controls.Primitives.ToggleButton
+        {
+            Style = (Style)FindResource("ToggleTool"),
+            ToolTip = "Só o texto: esconde as letras e deixa o fundo como está",
+            Content = new TextBlock { Text = "Aa", Foreground = Brushes.White, FontSize = 14, FontWeight = FontWeights.SemiBold },
+        };
+        _textOnlyOption.Checked += (_, _) => SetTextOnly(true);
+        _textOnlyOption.Unchecked += (_, _) => SetTextOnly(false);
+        HideOptions.Children.Add(_textOnlyOption);
+
+        Button Step(string glyph, string tip, int delta)
+        {
+            var button = new Button
+            {
+                Style = (Style)FindResource("BarButton"),
+                ToolTip = tip,
+                Content = new TextBlock { Style = (Style)FindResource("Glyph"), FontSize = 11, Text = glyph },
+            };
+            button.Click += (_, _) => StepCounter(delta);
+            return button;
+        }
+        CounterOptions.Children.Add(Step("", "Número um a menos", -1));
+        _counterNumber = new TextBlock
+        {
+            MinWidth = 24,
+            TextAlignment = TextAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+            FontWeight = FontWeights.SemiBold,
+            ToolTip = "O número do próximo contador (ou do selecionado)",
+        };
+        CounterOptions.Children.Add(_counterNumber);
+        CounterOptions.Children.Add(Step("", "Número um a mais", 1));
+    }
+
+    /// <summary>Que opções aparecem: as da anotação selecionada, se ela tem; senão, as da ferramenta.</summary>
+    private void UpdateToolOptions()
+    {
+        var selected = _canvas.SelectedAnnotation;
+        var tool = _canvas.Tool;
+        var arrow = selected is ArrowAnnotation or LineAnnotation || (selected is null && tool == EditorTool.Arrow);
+        var fill = selected is RectangleAnnotation or EllipseAnnotation || (selected is null && tool is EditorTool.Rectangle or EditorTool.Ellipse);
+        var hide = selected is PixelateAnnotation or BlurAnnotation || (selected is null && tool == EditorTool.Pixelate);
+        var counter = selected is CounterAnnotation || (selected is null && tool == EditorTool.Counter);
+        ArrowOptions.Visibility = arrow ? Visibility.Visible : Visibility.Collapsed;
+        FillOptions.Visibility = fill ? Visibility.Visible : Visibility.Collapsed;
+        HideOptions.Visibility = hide ? Visibility.Visible : Visibility.Collapsed;
+        CounterOptions.Visibility = counter ? Visibility.Visible : Visibility.Collapsed;
+        ToolOptions.Visibility = (arrow || fill || hide || counter) && tool != EditorTool.Crop ? Visibility.Visible : Visibility.Collapsed;
+        if (counter && _counterNumber is not null)
+            _counterNumber.Text = (selected is CounterAnnotation c ? c.Number : _canvas.NextCounterNumber).ToString(CultureInfo.InvariantCulture);
+        Dispatcher.InvokeAsync(UpdateCompactBar, DispatcherPriority.Loaded); // as opções mudam a largura da barra
+    }
+
+    private double _labelsWidth; // "Copiar" e "Salvar", medidos enquanto apareciam
+
+    /// <summary>
+    /// Janela estreita (meia tela de 2560 px, com o Windows encaixando lado a lado): "Copiar" e "Salvar"
+    /// ficam só com o ícone para a barra caber inteira; com espaço, os nomes voltam.
+    /// </summary>
+    private void UpdateCompactBar()
+    {
+        if (!IsLoaded)
+            return;
+        static double Natural(Panel panel) => panel.Children.OfType<UIElement>().Sum(c => c.DesiredSize.Width);
+        if (CopyLabel.Visibility == Visibility.Visible)
+            _labelsWidth = CopyLabel.DesiredSize.Width + SaveLabel.DesiredSize.Width;
+        var full = Natural(LeftBar) + Natural(RightBar) + (CopyLabel.Visibility == Visibility.Visible ? 0 : _labelsWidth);
+        var compact = full + TopBar.Padding.Left + TopBar.Padding.Right > TopBar.ActualWidth;
+        CopyLabel.Visibility = SaveLabel.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    internal void SetArrowEnds(ArrowEnds ends)
+    {
+        _canvas.ArrowEnds = ends;
+        SyncOption(_arrowOptions, ends);
+        // A selecionada troca de tipo: seta ↔ linha, uma ↔ duas pontas (a curva só existe na seta).
+        ChangeSelected(a => (a, ends) switch
+        {
+            (ArrowAnnotation s, ArrowEnds.Line) => new LineAnnotation(s.From, s.To, s.Color, s.Thickness),
+            (ArrowAnnotation s, _) => s with { BothEnds = ends == ArrowEnds.Both },
+            (LineAnnotation l, not ArrowEnds.Line) => new ArrowAnnotation(l.From, l.To, l.Color, l.Thickness, BothEnds: ends == ArrowEnds.Both),
+            _ => a,
+        });
+    }
+
+    internal void SetFill(ShapeFill fill)
+    {
+        _canvas.Fill = fill;
+        SyncOption(_fillOptions, fill);
+        ChangeSelected(a => a switch
+        {
+            RectangleAnnotation r => r with { Fill = fill },
+            EllipseAnnotation e => e with { Fill = fill },
+            _ => a,
+        });
+    }
+
+    internal void SetHideMode(bool blur)
+    {
+        _canvas.BlurMode = blur;
+        SyncHideOptions();
+        // A intensidade acompanha: o mesmo nível da barra no outro modo.
+        ChangeSelected(a => (a, blur) switch
+        {
+            (PixelateAnnotation p, true) => new BlurAnnotation(p.Rect, EditorPalette.BlurRadius[Nearest([.. EditorPalette.Block.Select(b => (double)b)], p.BlockSize)], p.TextOnly),
+            (BlurAnnotation b, false) => new PixelateAnnotation(b.Rect, EditorPalette.Block[Nearest([.. EditorPalette.BlurRadius.Select(r => (double)r)], b.Radius)], b.TextOnly),
+            _ => a,
+        });
+    }
+
+    internal void SetTextOnly(bool textOnly)
+    {
+        if (_syncingBar)
+            return;
+        _canvas.TextOnly = textOnly;
+        SyncHideOptions();
+        ChangeSelected(a => a switch
+        {
+            PixelateAnnotation p => p with { TextOnly = textOnly },
+            BlurAnnotation b => b with { TextOnly = textOnly },
+            _ => a,
+        });
+    }
+
+    /// <summary>+1 ou −1 no número: o do contador selecionado, ou o do próximo.</summary>
+    internal void StepCounter(int delta)
+    {
+        if (_canvas.SelectedAnnotation is CounterAnnotation counter)
+            ChangeSelected(_ => counter with { Number = Math.Clamp(counter.Number + delta, 0, 999) });
+        else
+            _canvas.NextCounter = Math.Clamp(_canvas.NextCounterNumber + delta, 0, 999);
+        UpdateToolOptions();
+    }
+
+    private void SyncOption<T>(List<(RadioButton Button, T Value)> options, T value)
+    {
+        var syncing = _syncingBar;
+        _syncingBar = true;
+        try
+        {
+            foreach (var (button, option) in options)
+                button.IsChecked = EqualityComparer<T>.Default.Equals(option, value);
+        }
+        finally
+        {
+            _syncingBar = syncing;
+        }
+    }
+
+    private void SyncHideOptions()
+    {
+        var syncing = _syncingBar;
+        _syncingBar = true;
+        try
+        {
+            _pixelateOption!.IsChecked = !_canvas.BlurMode;
+            _blurOption!.IsChecked = _canvas.BlurMode;
+            _textOnlyOption!.IsChecked = _canvas.TextOnly;
+        }
+        finally
+        {
+            _syncingBar = syncing;
+        }
+    }
+
+    // Barra do texto: estilo, fonte e negrito
+
+    private void BuildTextBar()
+    {
+        (TextLook Look, string Name)[] looks =
+        [
+            (TextLook.Outline, "Contorno: legível em qualquer fundo"),
+            (TextLook.Box, "Etiqueta: fundo na cor escolhida"),
+            (TextLook.Shadow, "Sombra"),
+            (TextLook.Plain, "Simples: só a letra"),
+        ];
+        foreach (var (look, name) in looks)
+        {
+            var button = new RadioButton
+            {
+                GroupName = "Look",
+                Style = (Style)FindResource("ToolButton"),
+                ToolTip = name,
+                IsChecked = look == _textLook,
+                Content = new Image { Source = LookIcon(look), Width = 26, Height = 22 },
+                Tag = look,
+            };
+            button.Checked += (_, _) => SetTextStyle(look: look);
+            TextLooks.Children.Add(button);
+        }
+
+        var menu = Ui.Theme.Menu();
+        foreach (var (font, label) in TextAnnotation.Fonts)
+        {
+            var item = new MenuItem { Header = new TextBlock { Text = label, FontFamily = new FontFamily(font), FontSize = 14 }, Tag = font };
+            item.Click += (_, _) => SetTextStyle(font: font);
+            menu.Items.Add(item);
+        }
+        menu.PlacementTarget = FontButton;
+        menu.Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom;
+        menu.Opened += (_, _) =>
+        {
+            foreach (var item in menu.Items.OfType<MenuItem>())
+                item.IsChecked = (string)item.Tag == _textFont;
+        };
+        FontButton.Click += (_, _) => menu.IsOpen = true;
+        BoldButton.IsChecked = _textBold;
+        BoldButton.Checked += (_, _) => SetTextStyle(bold: true);
+        BoldButton.Unchecked += (_, _) => SetTextStyle(bold: false);
+    }
+
+    /// <summary>Um "A" desenhado no estilo, para o botão mostrar como fica.</summary>
+    private static DrawingImage LookIcon(TextLook look)
+    {
+        var drawing = new DrawingGroup();
+        using (var dc = drawing.Open())
+        {
+            dc.DrawRectangle(Brushes.Transparent, null, new Rect(0, 0, 26, 22));
+            new TextAnnotation(new Point(look == TextLook.Box ? 8 : 6, -1), "A", EditorPalette.Swatches[0], 17, look).Render(dc, null!);
+        }
+        var image = new DrawingImage(drawing);
+        image.Freeze();
+        return image;
+    }
+
+    /// <summary>Muda estilo, fonte ou negrito: vale para o texto sendo digitado, ou para o texto selecionado, e para os próximos.</summary>
+    internal void SetTextStyle(TextLook? look = null, string? font = null, bool? bold = null)
+    {
+        _textLook = look ?? _textLook;
+        _textFont = font ?? _textFont;
+        _textBold = bold ?? _textBold;
+        FontLabel.Text = _textFont;
+        FontLabel.FontFamily = new FontFamily(_textFont);
+        if (_syncingBar)
+            return;
+        if (_textBox is { } box)
+            StyleTextBox(box);
+        else
+            ChangeSelected(a => a is TextAnnotation text ? text with { Look = _textLook, Font = _textFont, Bold = _textBold } : a);
+    }
+
+    /// <summary>A barra passa a mostrar o estilo deste texto (sem mudar nada).</summary>
+    private void ShowTextStyle(TextAnnotation text)
+    {
+        var syncing = _syncingBar;
+        _syncingBar = true;
+        try
+        {
+            foreach (var button in TextLooks.Children.OfType<RadioButton>())
+                button.IsChecked = (TextLook)button.Tag == text.Look;
+            BoldButton.IsChecked = text.Bold;
+            SetTextStyle(text.Look, text.Font, text.Bold);
+        }
+        finally
+        {
+            _syncingBar = syncing;
+        }
+    }
+
+    /// <summary>A barra do texto aparece com a ferramenta de texto, digitando ou com um texto selecionado.</summary>
+    private void UpdateTextBar()
+    {
+        var show = _canvas.Tool == EditorTool.Text || _textBox is not null || _canvas.SelectedAnnotation is TextAnnotation;
+        if (show == TextBar.IsVisible)
+            return;
+        TextBar.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        if (show)
+            TextBar.BeginAnimation(OpacityProperty, new System.Windows.Media.Animation.DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(140)));
+    }
+
+    /// <summary>A caixa de digitação com a cara do resultado: fonte, peso e, na etiqueta, o fundo colorido.</summary>
+    private void StyleTextBox(TextBox box)
+    {
+        box.FontFamily = new FontFamily(_textFont);
+        box.FontWeight = _textBold ? FontWeights.Bold : FontWeights.Normal;
+        box.FontSize = _textSize * _canvas.DipsPerPixel;
+        var label = _textLook == TextLook.Box;
+        var foreground = label ? TextAnnotation.ContrastOn(_textColor) : _textColor;
+        box.Foreground = new SolidColorBrush(foreground);
+        box.CaretBrush = new SolidColorBrush(foreground);
+        box.Background = label ? new SolidColorBrush(_textColor) : new SolidColorBrush(Color.FromArgb(0x30, 0, 0, 0));
+    }
+
+    /// <summary>"4:3" → 4/3; "" (livre) → null.</summary>
+    private static double? ParseRatio(string tag) =>
+        tag.Split(':') is [var width, var height] ? double.Parse(width, CultureInfo.InvariantCulture) / double.Parse(height, CultureInfo.InvariantCulture) : null;
+
+    private void SetColor(int index) => ((RadioButton)Swatches.Children[index]).IsChecked = true;
+
+    private void SetSize(int level) => ((RadioButton)Sizes.Children[Math.Clamp(level, 0, Sizes.Children.Count - 1)]).IsChecked = true;
+
+    private RadioButton? _customSwatch;
+
+    private void BuildSwatches()
+    {
+        for (var i = 0; i < EditorPalette.Swatches.Length; i++)
+        {
+            var color = EditorPalette.Swatches[i];
+            var button = new RadioButton
+            {
+                GroupName = "Color",
+                Style = (Style)FindResource("Swatch"),
+                Background = new SolidColorBrush(color),
+                ToolTip = $"Cor ({i + 1})",
+                IsChecked = i == 0,
+            };
+            button.Checked += (_, _) => UseColor(color);
+            Swatches.Children.Add(button);
+        }
+
+        // A 7ª: a cor própria, pegada da imagem (Tab) ou escolhida no painel. Clicar nela de novo abre o painel.
+        var custom = new RadioButton
+        {
+            GroupName = "Color",
+            Style = (Style)FindResource("Swatch"),
+            Background = CustomColor is { } saved ? new SolidColorBrush(saved) : Rainbow(),
+            ToolTip = "Cor própria (7) · clique para escolher: mais cores, código #RRGGBB ou pegar da imagem · Tab pega a cor que está sob o mouse",
+        };
+        var wasChecked = false;
+        custom.PreviewMouseLeftButtonDown += (_, _) => wasChecked = custom.IsChecked == true;
+        custom.Checked += (_, _) =>
+        {
+            if (CustomColor is { } color)
+                UseColor(color);
+        };
+        custom.Click += (_, _) =>
+        {
+            if (wasChecked || CustomColor is null)
+                OpenColorPanel();
+        };
+        _customSwatch = custom;
+        Swatches.Children.Add(custom);
+    }
+
+    /// <summary>A amostra da 7ª cor antes de escolherem uma: o arco-íris diz "mais cores".</summary>
+    private static LinearGradientBrush Rainbow()
+    {
+        var brush = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(1, 1) };
+        Color[] hues = [Color.FromRgb(0xE5, 0x39, 0x35), Color.FromRgb(0xFD, 0xD8, 0x35), Color.FromRgb(0x43, 0xA0, 0x47), Color.FromRgb(0x1E, 0x88, 0xE5), Color.FromRgb(0x8E, 0x24, 0xAA)];
+        for (var i = 0; i < hues.Length; i++)
+            brush.GradientStops.Add(new GradientStop(hues[i], i / (double)(hues.Length - 1)));
+        brush.Freeze();
+        return brush;
+    }
+
+    /// <summary>Uma cor da barra foi escolhida: digitando, vale para o texto; com uma anotação selecionada, para ela também.</summary>
+    private void UseColor(Color color)
+    {
+        _canvas.Color = color;
+        if (_syncingBar)
+            return;
+        if (_textBox is { } box)
+        {
+            _textColor = color;
+            StyleTextBox(box);
+        }
+        else
+        {
+            ChangeSelected(a => a.WithColor(color));
+        }
+    }
+
+    /// <summary>A 7ª cor passa a ser <paramref name="color"/>, fica escolhida e vale para a selecionada.</summary>
+    internal void SetCustomColor(Color color)
+    {
+        CustomColor = color;
+        CustomColorChanged?.Invoke(color);
+        _customSwatch!.Background = new SolidColorBrush(color);
+        if (_customSwatch.IsChecked == true)
+            UseColor(color);
+        else
+            _customSwatch.IsChecked = true;
+    }
+
+    /// <summary>Marca na barra a amostra desta cor, sem mudar nada; uma cor fora das seis aparece na 7ª.</summary>
+    private void ShowColor(Color color)
+    {
+        var syncing = _syncingBar;
+        _syncingBar = true;
+        try
+        {
+            var index = Array.IndexOf(EditorPalette.Swatches, color);
+            if (index >= 0)
+            {
+                ((RadioButton)Swatches.Children[index]).IsChecked = true;
+            }
+            else
+            {
+                CustomColor = color;
+                _customSwatch!.Background = new SolidColorBrush(color);
+                _customSwatch.IsChecked = true;
+            }
+        }
+        finally
+        {
+            _syncingBar = syncing;
+        }
+    }
+
+    /// <summary>Tab: a cor da imagem sob o mouse vira a 7ª cor (e vale para a anotação selecionada).</summary>
+    internal void PickColorUnderMouse() => PickColorAt(_canvas.ToImage(Mouse.GetPosition(_canvas)));
+
+    internal void PickColorAt(Point imagePoint)
+    {
+        var crop = _document.Crop;
+        if (!new Rect(crop.X, crop.Y, crop.Width, crop.Height).Contains(imagePoint) || _document.Pixels.ColorAt(imagePoint) is not { } color)
+        {
+            ShowStatus("Ponha o mouse sobre a imagem para pegar a cor dela (Tab)");
+            return;
+        }
+        SetCustomColor(color);
+        ShowHint($"Cor {Hex(color)} escolhida: ela fica na 7ª amostra da barra", seconds: 1.8);
+    }
+
+    private static string Hex(Color color) => $"#{color.R:X2}{color.G:X2}{color.B:X2}";
+
+    // Painel "mais cores" da 7ª amostra
+
+    private System.Windows.Controls.Primitives.Popup? _colorPanel;
+    private DateTime _colorPanelClosedAt;
+    private TextBox? _hexBox;
+
+    internal void OpenColorPanel()
+    {
+        // O clique na amostra com o painel aberto já fechou o painel: não reabre.
+        if (DateTime.UtcNow - _colorPanelClosedAt < TimeSpan.FromMilliseconds(250))
+            return;
+        _colorPanel ??= BuildColorPanel();
+        _hexBox!.Text = Hex(CustomColor ?? _canvas.Color);
+        _hexBox.BorderBrush = new SolidColorBrush(Color.FromRgb(0x45, 0x45, 0x45));
+        _colorPanel.IsOpen = true;
+    }
+
+    internal bool ColorPanelOpen => _colorPanel?.IsOpen == true;
+
+    /// <summary>O conteúdo do painel, para os testes desenharem sem abrir o popup (que iria para a tela).</summary>
+    internal FrameworkElement ColorPanelContent
+    {
+        get
+        {
+            _colorPanel ??= BuildColorPanel();
+            return (FrameworkElement)_colorPanel.Child;
+        }
+    }
+
+    private System.Windows.Controls.Primitives.Popup BuildColorPanel()
+    {
+        var content = new StackPanel { Margin = new Thickness(12, 10, 12, 12), Width = 6 * 32 };
+        content.Children.Add(new TextBlock { Text = "Mais cores", Foreground = DimBrush, FontSize = 11.5, Margin = new Thickness(2, 0, 0, 6) });
+        var popup = new System.Windows.Controls.Primitives.Popup
+        {
+            PlacementTarget = _customSwatch,
+            Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom,
+            StaysOpen = false,
+            AllowsTransparency = true,
+            PopupAnimation = System.Windows.Controls.Primitives.PopupAnimation.Fade,
+        };
+        var chips = new WrapPanel();
+        foreach (var color in EditorPalette.More)
+        {
+            var chip = new Button
+            {
+                Style = (Style)FindResource("BarButton"),
+                ToolTip = Hex(color),
+                Content = new System.Windows.Shapes.Ellipse { Width = 18, Height = 18, Fill = new SolidColorBrush(color), Stroke = new SolidColorBrush(Color.FromArgb(0x50, 0xFF, 0xFF, 0xFF)) },
+            };
+            chip.Click += (_, _) =>
+            {
+                popup.IsOpen = false;
+                SetCustomColor(color);
+            };
+            chips.Children.Add(chip);
+        }
+        content.Children.Add(chips);
+
+        var pick = new Button { Style = (Style)FindResource("ActionButton"), HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(-6, 6, 0, 0) };
+        pick.Content = new TextBlock { Text = "Pegar da imagem (Tab)", Foreground = LinkBrush };
+        pick.Click += (_, _) =>
+        {
+            popup.IsOpen = false;
+            StartColorPick();
+        };
+        content.Children.Add(pick);
+
+        var row = new DockPanel { Margin = new Thickness(0, 6, 0, 0) };
+        var use = new Button { Style = (Style)FindResource("ActionButton"), Content = "Usar", Margin = new Thickness(6, 0, 0, 0) };
+        DockPanel.SetDock(use, Dock.Right);
+        row.Children.Add(use);
+        _hexBox = new TextBox
+        {
+            Background = new SolidColorBrush(Color.FromRgb(0x1B, 0x1B, 0x1B)),
+            Foreground = Brushes.White,
+            CaretBrush = Brushes.White,
+            BorderThickness = new Thickness(1),
+            Padding = new Thickness(6, 4, 6, 4),
+            FontFamily = new FontFamily("Consolas"),
+            VerticalContentAlignment = VerticalAlignment.Center,
+            ToolTip = "Código da cor: #RRGGBB (ou #RGB)",
+        };
+        row.Children.Add(_hexBox);
+        content.Children.Add(row);
+        void Apply()
+        {
+            if (ParseHex(_hexBox.Text) is { } color)
+            {
+                popup.IsOpen = false;
+                SetCustomColor(color);
+            }
+            else
+            {
+                _hexBox.BorderBrush = new SolidColorBrush(Color.FromRgb(0xE5, 0x39, 0x35));
+            }
+        }
+        use.Click += (_, _) => Apply();
+        _hexBox.KeyDown += (_, e) =>
+        {
+            if (e.Key == Key.Enter)
+            {
+                e.Handled = true;
+                Apply();
+            }
+        };
+
+        var panel = new Border
+        {
+            Background = new SolidColorBrush(Color.FromArgb(0xF7, 0x26, 0x26, 0x26)),
+            BorderBrush = new SolidColorBrush(Color.FromRgb(0x45, 0x45, 0x45)),
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(10),
+            Margin = new Thickness(0, 4, 14, 14),
+            Child = content,
+            Effect = new System.Windows.Media.Effects.DropShadowEffect { BlurRadius = 16, ShadowDepth = 3, Direction = 270, Opacity = 0.5 },
+        };
+        // O painel abre numa janela à parte: fonte e cor não vêm do editor sozinhas.
+        System.Windows.Documents.TextElement.SetFontFamily(panel, FontFamily);
+        System.Windows.Documents.TextElement.SetFontSize(panel, FontSize);
+        System.Windows.Documents.TextElement.SetForeground(panel, Brushes.White);
+        Ui.Theme.Use(panel);
+        popup.Child = panel;
+        popup.Closed += (_, _) =>
+        {
+            _colorPanelClosedAt = DateTime.UtcNow;
+            ShowColor(_canvas.Color); // fechou sem escolher: a barra volta a marcar a cor em uso
+        };
+        return popup;
+    }
+
+    /// <summary>"#1E88E5", "1e88e5" ou "#18E" (abreviado); null se não é uma cor.</summary>
+    internal static Color? ParseHex(string text)
+    {
+        var hex = text.Trim().TrimStart('#');
+        if (hex.Length == 3)
+            hex = string.Concat(hex.Select(c => $"{c}{c}"));
+        return hex.Length == 6 && int.TryParse(hex, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var value)
+            ? Color.FromRgb((byte)(value >> 16), (byte)(value >> 8), (byte)value)
+            : null;
+    }
+
+    /// <summary>Conta-gotas pelo painel: o próximo clique na imagem escolhe a cor.</summary>
+    private void StartColorPick()
+    {
+        CommitText();
+        ShowHint("Clique na cor que quer usar  ·  Esc desiste", seconds: 0);
+        _canvas.PickPoint(point =>
+        {
+            HideHint();
+            if (point is { } picked)
+                PickColorAt(picked);
+            else
+                ShowColor(_canvas.Color);
+        });
+    }
+
+    /// <summary>Aplica uma mudança da barra (cor, tamanho, estilo) à anotação selecionada, se houver.</summary>
+    private void ChangeSelected(Func<Annotation, Annotation> change)
+    {
+        if (_canvas.Selected is not int selected || selected >= _document.Annotations.Count)
+            return;
+        var changed = change(_document.Annotations[selected]);
+        if (changed != _document.Annotations[selected])
+            _document.Replace(selected, changed);
+    }
+
+    /// <summary>Ao selecionar uma anotação, a barra passa a mostrar a cor, o tamanho e as opções dela (sem mudar nada).</summary>
+    private void SyncBarToSelection()
+    {
+        if (_canvas.SelectedAnnotation is not { } annotation)
+            return;
+        _syncingBar = true;
+        try
+        {
+            var color = annotation switch
+            {
+                ArrowAnnotation a => a.Color,
+                LineAnnotation l => l.Color,
+                RectangleAnnotation r => r.Color,
+                EllipseAnnotation e => e.Color,
+                FreehandAnnotation f => f.Color,
+                HighlightAnnotation h => h.Color,
+                TextAnnotation t => t.Color,
+                CounterAnnotation c => c.Color,
+                _ => (Color?)null,
+            };
+            if (color is { } found)
+                ShowColor(found);
+            int? level = annotation switch
+            {
+                ArrowAnnotation a => Nearest(EditorPalette.Stroke, a.Thickness),
+                LineAnnotation l => Nearest(EditorPalette.Stroke, l.Thickness),
+                RectangleAnnotation r => Nearest(EditorPalette.Stroke, r.Thickness),
+                EllipseAnnotation e => Nearest(EditorPalette.Stroke, e.Thickness),
+                FreehandAnnotation f => Nearest(EditorPalette.Stroke, f.Thickness),
+                TextAnnotation t => Nearest(EditorPalette.TextSize, t.FontSize),
+                CounterAnnotation c => Nearest(EditorPalette.CounterRadius, c.Radius),
+                PixelateAnnotation p => Nearest([.. EditorPalette.Block.Select(b => (double)b)], p.BlockSize),
+                BlurAnnotation b => Nearest([.. EditorPalette.BlurRadius.Select(r => (double)r)], b.Radius),
+                SpotlightAnnotation s => Math.Clamp(s.Level, 0, 2),
+                _ => null,
+            };
+            if (level is int size)
+                SetSize(size);
+            if (annotation is TextAnnotation text)
+                ShowTextStyle(text);
+            switch (annotation)
+            {
+                case ArrowAnnotation arrow:
+                    _canvas.ArrowEnds = arrow.BothEnds ? ArrowEnds.Both : ArrowEnds.One;
+                    SyncOption(_arrowOptions, _canvas.ArrowEnds);
+                    break;
+                case LineAnnotation:
+                    _canvas.ArrowEnds = ArrowEnds.Line;
+                    SyncOption(_arrowOptions, ArrowEnds.Line);
+                    break;
+                case RectangleAnnotation or EllipseAnnotation:
+                    _canvas.Fill = annotation is RectangleAnnotation r ? r.Fill : ((EllipseAnnotation)annotation).Fill;
+                    SyncOption(_fillOptions, _canvas.Fill);
+                    break;
+                case PixelateAnnotation or BlurAnnotation:
+                    _canvas.BlurMode = annotation is BlurAnnotation;
+                    _canvas.TextOnly = annotation is PixelateAnnotation p ? p.TextOnly : ((BlurAnnotation)annotation).TextOnly;
+                    SyncHideOptions();
+                    break;
+            }
+        }
+        finally
+        {
+            _syncingBar = false;
+        }
+    }
+
+    private static int Nearest(double[] options, double value) =>
+        Array.IndexOf(options, options.MinBy(o => Math.Abs(o - value)));
+
+    private void BuildSizes()
+    {
+        string[] names = ["Fino", "Médio", "Grosso"];
+        double[] dots = [5, 8, 12];
+        for (var i = 0; i < names.Length; i++)
+        {
+            var level = i;
+            var button = new RadioButton
+            {
+                GroupName = "Size",
+                Style = (Style)FindResource("ToolButton"),
+                ToolTip = $"{names[i]} (teclas - e +)",
+                IsChecked = i == 1,
+                Content = new System.Windows.Shapes.Ellipse { Width = dots[i], Height = dots[i], Fill = Brushes.White },
+            };
+            button.Checked += (_, _) =>
+            {
+                _canvas.SizeLevel = level;
+                if (_syncingBar)
+                    return;
+                if (_textBox is { } box)
+                {
+                    _textSize = EditorPalette.TextSize[level];
+                    StyleTextBox(box);
+                }
+                else if (_canvas.SelectedAnnotation is SpotlightAnnotation || (_canvas.SelectedAnnotation is null && _canvas.Tool == EditorTool.Spotlight))
+                {
+                    // Os holofotes escurecem juntos: o quanto escurece vale para todos.
+                    _document.Update(a => a is SpotlightAnnotation s ? s with { Level = level } : a);
+                }
+                else
+                {
+                    ChangeSelected(a => a.WithSize(level));
+                }
+            };
+            Sizes.Children.Add(button);
+        }
+    }
+
+    // Teclado e zoom
+
+    private void OnKeyDown(object sender, KeyEventArgs e) =>
+        e.Handled = HandleKeyPress(e.Key == Key.System ? e.SystemKey : e.Key, Keyboard.Modifiers);
+
+    /// <summary>Atalhos do editor; retorna false para teclas que ele não usa.</summary>
+    internal bool HandleKeyPress(Key key, ModifierKeys modifiers)
+    {
+        if (_textBox is not null)
+            return false; // digitando: as teclas são do texto
+        if (modifiers.HasFlag(ModifierKeys.Control))
+            return HandleControlKey(key, modifiers.HasFlag(ModifierKeys.Shift));
+        return modifiers == ModifierKeys.None && HandleKey(key);
+    }
+
+    private bool HandleControlKey(Key key, bool shift)
+    {
+        switch (key)
+        {
+            case Key.Z when shift:
+            case Key.Y:
+                _document.Redo();
+                return true;
+            case Key.Z:
+                _document.Undo();
+                return true;
+            case Key.C when shift:
+                CopyText();
+                return true;
+            case Key.C:
+                Copy();
+                return true;
+            case Key.D:
+                DuplicateSelected();
+                return true;
+            case Key.S when shift:
+                SaveAs();
+                return true;
+            case Key.S:
+                Save();
+                return true;
+            case Key.W:
+                Close();
+                return true;
+            case Key.O:
+                OpenDialog();
+                return true;
+            case Key.V:
+                Paste();
+                return true;
+            case Key.R:
+                Rotate(clockwise: !shift);
+                return true;
+            case Key.E:
+                AskAdjust();
+                return true;
+            case Key.D0 or Key.NumPad0:
+                FitToWindow(maxZoom: 4);
+                return true;
+            case Key.D1 or Key.NumPad1:
+                SetZoom(1);
+                return true;
+            case Key.OemPlus or Key.Add:
+                ZoomCentered(1.25);
+                return true;
+            case Key.OemMinus or Key.Subtract:
+                ZoomCentered(1 / 1.25);
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    private bool HandleKey(Key key)
+    {
+        if (ToolKeys.TryGetValue(key, out var tool))
+        {
+            SetTool(tool);
+            return true;
+        }
+        switch (key)
+        {
+            case Key.A or Key.L:
+                // Seta e linha são a mesma ferramenta: L é a seta sem ponta; A volta a ter ponta. Como as
+                // outras letras, tira a seleção antes (senão a seta recém-desenhada viraria linha).
+                _canvas.Select(null);
+                SetTool(EditorTool.Arrow);
+                if (key == Key.L)
+                    SetArrowEnds(ArrowEnds.Line);
+                else if (_canvas.ArrowEnds == ArrowEnds.Line)
+                    SetArrowEnds(ArrowEnds.One);
+                return true;
+            case >= Key.D1 and <= Key.D6:
+                SetColor(key - Key.D1);
+                return true;
+            case >= Key.NumPad1 and <= Key.NumPad6:
+                SetColor(key - Key.NumPad1);
+                return true;
+            case Key.D7 or Key.NumPad7:
+                if (CustomColor is null)
+                    OpenColorPanel();
+                else
+                    _customSwatch!.IsChecked = true;
+                return true;
+            case Key.Tab:
+                PickColorUnderMouse();
+                return true;
+            case Key.Enter when _canvas.Area is { } area:
+                CropToArea(area);
+                return true;
+            case Key.OemMinus or Key.Subtract:
+                SetSize(_canvas.SizeLevel - 1);
+                return true;
+            case Key.OemPlus or Key.Add:
+                SetSize(_canvas.SizeLevel + 1);
+                return true;
+            case Key.F:
+                SetFrame(_document.Frame is null ? _lastFrame : null);
+                return true;
+            case Key.Left or Key.PageUp:
+                Navigate(-1);
+                return true;
+            case Key.Right or Key.PageDown:
+                Navigate(1);
+                return true;
+            case Key.Home:
+                Navigate(int.MinValue);
+                return true;
+            case Key.End:
+                Navigate(int.MaxValue);
+                return true;
+            case Key.F11:
+                ToggleFullScreen();
+                return true;
+            case Key.I:
+                ToggleInfo();
+                return true;
+            case Key.Space:
+                HoldSpace();
+                return true;
+            case Key.Delete when _canvas.Selected is null:
+                DeleteCurrentFile(confirm: true);
+                return true;
+            case Key.Delete or Key.Back:
+                _canvas.DeleteSelected();
+                return true;
+            case Key.Escape:
+                if (_canvas.IsPicking)
+                    _canvas.CancelPick();
+                else if (_canvas.IsBusy)
+                    _canvas.CancelGesture();
+                else if (_canvas.Area is not null)
+                    _canvas.ClearArea();
+                else if (_canvas.Selected is not null)
+                    _canvas.Select(null);
+                else if (_beforeFullScreen is not null)
+                    ToggleFullScreen();
+                else
+                    Close();
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    private void OnMouseWheel(object sender, MouseWheelEventArgs e)
+    {
+        if (!Keyboard.Modifiers.HasFlag(ModifierKeys.Control))
+            return;
+        e.Handled = true;
+        ZoomAround(e.GetPosition(_canvas), e.Delta > 0 ? 1.25 : 1 / 1.25);
+    }
+
+    private void ZoomCentered(double factor) =>
+        ZoomAround(Scroller.TranslatePoint(new Point(Scroller.ViewportWidth / 2, Scroller.ViewportHeight / 2), _canvas), factor);
+
+    /// <summary>Muda o zoom mantendo parado o ponto da imagem que está sob <paramref name="anchor"/>.</summary>
+    private void ZoomAround(Point anchor, double factor)
+    {
+        CommitText();
+        _fitMaxZoom = null;
+        var image = _canvas.ToImage(anchor);
+        var before = _canvas.TranslatePoint(anchor, Scroller);
+        _canvas.Zoom *= factor;
+        Scroller.UpdateLayout();
+        var after = _canvas.TranslatePoint(_canvas.FromImage(image), Scroller);
+        Scroller.ScrollToHorizontalOffset(Scroller.HorizontalOffset + after.X - before.X);
+        Scroller.ScrollToVerticalOffset(Scroller.VerticalOffset + after.Y - before.Y);
+    }
+
+    private void SetZoom(double zoom)
+    {
+        CommitText();
+        _fitMaxZoom = null;
+        _canvas.Zoom = zoom;
+    }
+
+    /// <summary>Ajusta a imagem à janela e continua ajustando quando a janela ou a imagem mudam de tamanho.</summary>
+    private void FitToWindow(double maxZoom)
+    {
+        CommitText();
+        _fitMaxZoom = maxZoom;
+        _shownSize = _document.OutputSize;
+        var scale = VisualTreeHelper.GetDpi(this).DpiScaleX;
+        var width = Math.Max(1, Scroller.ViewportWidth - Stage.Margin.Left - Stage.Margin.Right);
+        var height = Math.Max(1, Scroller.ViewportHeight - Stage.Margin.Top - Stage.Margin.Bottom);
+        var output = _document.OutputSize;
+        _canvas.Zoom = Math.Min(maxZoom, Math.Min(width / (output.Width / scale), height / (output.Height / scale)));
+    }
+
+    private void Refit()
+    {
+        if (_fitMaxZoom is { } max && IsLoaded)
+            FitToWindow(max);
+    }
+
+    private void OnDocumentChanged()
+    {
+        if (_animation is not null && _document.Version != _animationVersion)
+        {
+            StopAnimation();
+            ShowStatus("Animação parada: a edição vale para o primeiro quadro (salve como PNG)");
+        }
+        UpdateStatus();
+        UpdateInfo();
+        UpdateToolOptions(); // o próximo número do contador muda a cada contador posto
+        // Girar, redimensionar ou desfazer muda o tamanho: ajustando à janela, reajusta.
+        if (_document.OutputSize != _shownSize)
+            Refit();
+    }
+
+    // Mover a vista: botão do meio, Espaço + arrasto, ou arrasto fora das anotações com a seleção
+
+    private void HoldSpace()
+    {
+        if (_spaceDown)
+            return;
+        _spaceDown = true;
+        Mouse.OverrideCursor = Cursors.Hand;
+    }
+
+    private void ReleaseSpace()
+    {
+        if (!_spaceDown)
+            return;
+        _spaceDown = false;
+        if (_panFrom is null)
+            Mouse.OverrideCursor = null;
+    }
+
+    private void OnPanStart(object sender, MouseButtonEventArgs e)
+    {
+        if (_panFrom is not null || _canvas.IsBusy)
+            return;
+        var at = e.GetPosition(Scroller);
+        if (at.X >= Scroller.ViewportWidth || at.Y >= Scroller.ViewportHeight || _textBox?.IsMouseOver == true)
+            return; // barras de rolagem e a caixa de texto ficam com o clique
+        var left = e.ChangedButton == MouseButton.Left;
+        // Com a seleção, arrastar no vazio move a vista quando há o que rolar; com a imagem toda à
+        // vista (ou com Shift), o arrasto chega ao canvas e marca um trecho.
+        var canScroll = Scroller.ScrollableWidth > 0.5 || Scroller.ScrollableHeight > 0.5;
+        var emptySpot = left && _canvas.Tool == EditorTool.Select && e.ClickCount == 1 && canScroll
+            && !Keyboard.Modifiers.HasFlag(ModifierKeys.Shift)
+            && !_canvas.HasAnnotationAt(_canvas.ToImage(e.GetPosition(_canvas)));
+        if (e.ChangedButton != MouseButton.Middle && !(left && _spaceDown) && !emptySpot)
+            return;
+        e.Handled = true;
+        CommitText();
+        _canvas.Focus();
+        if (emptySpot)
+            _canvas.Select(null);
+        _panFrom = at;
+        _panOffset = new Vector(Scroller.HorizontalOffset, Scroller.VerticalOffset);
+        Scroller.CaptureMouse();
+        Mouse.OverrideCursor = Cursors.ScrollAll;
+    }
+
+    private void OnPanMove(object sender, MouseEventArgs e)
+    {
+        if (_panFrom is not { } from)
+            return;
+        e.Handled = true;
+        var delta = e.GetPosition(Scroller) - from;
+        Scroller.ScrollToHorizontalOffset(_panOffset.X - delta.X);
+        Scroller.ScrollToVerticalOffset(_panOffset.Y - delta.Y);
+    }
+
+    private void EndPan()
+    {
+        if (_panFrom is null)
+            return;
+        _panFrom = null;
+        if (Scroller.IsMouseCaptured)
+            Scroller.ReleaseMouseCapture();
+        Mouse.OverrideCursor = _spaceDown ? Cursors.Hand : null;
+    }
+
+    private void OnMouseSideButtons(object sender, MouseButtonEventArgs e)
+    {
+        // Botões laterais do mouse (voltar/avançar) trocam de imagem.
+        if (e.ChangedButton is not (MouseButton.XButton1 or MouseButton.XButton2))
+            return;
+        e.Handled = true;
+        Navigate(e.ChangedButton == MouseButton.XButton1 ? -1 : 1);
+    }
+
+    private void ToggleFullScreen()
+    {
+        CommitText();
+        if (_beforeFullScreen is { } before)
+        {
+            _beforeFullScreen = null;
+            WindowStyle = before.Style;
+            ResizeMode = before.Resize;
+            WindowState = before.State;
+            TopBar.Visibility = BottomBar.Visibility = Visibility.Visible;
+            InfoPanel.Visibility = _infoOpen ? Visibility.Visible : Visibility.Collapsed;
+            Stage.Margin = new Thickness(24);
+        }
+        else
+        {
+            _beforeFullScreen = (WindowState, WindowStyle, ResizeMode);
+            TopBar.Visibility = BottomBar.Visibility = InfoPanel.Visibility = Visibility.Collapsed;
+            Stage.Margin = new Thickness(0);
+            // Normal antes de tirar a borda: maximizada já sem borda, a janela cobre a barra de tarefas.
+            WindowState = WindowState.Normal;
+            WindowStyle = WindowStyle.None;
+            ResizeMode = ResizeMode.NoResize;
+            WindowState = WindowState.Maximized;
+        }
+    }
+
+    // Pasta: ← e → percorrem as imagens da pasta do arquivo aberto
+
+    private string[] FolderFiles(string path, bool refresh = false)
+    {
+        var dir = Path.GetDirectoryName(path);
+        if (refresh || _folder is null || !string.Equals(dir, _folderDir, StringComparison.OrdinalIgnoreCase))
+        {
+            _folder = ImageFiles.Siblings(path);
+            _folderDir = dir;
+        }
+        return _folder;
+    }
+
+    /// <summary>As imagens da pasta e a posição de <paramref name="path"/> nela (-1 se não está).</summary>
+    private (string[] Files, int Index) Locate(string path)
+    {
+        var files = FolderFiles(path);
+        var index = Array.FindIndex(files, f => string.Equals(f, path, StringComparison.OrdinalIgnoreCase));
+        // Arquivo novo (captura salva agora, imagem copiada para a pasta): relê a pasta, uma vez por arquivo.
+        if (index < 0 && !string.Equals(_folderRefreshedFor, path, StringComparison.OrdinalIgnoreCase))
+        {
+            _folderRefreshedFor = path;
+            files = FolderFiles(path, refresh: true);
+            index = Array.FindIndex(files, f => string.Equals(f, path, StringComparison.OrdinalIgnoreCase));
+        }
+        return (files, index);
+    }
+
+    /// <summary>Vai para outra imagem da pasta: -1 anterior, 1 próxima, int.MinValue a primeira, int.MaxValue a última.</summary>
+    internal void Navigate(int step)
+    {
+        if ((_pendingPath ?? _document.Path) is not { } from || _canvas.IsBusy)
+            return;
+        CommitText();
+        var (files, index) = Locate(from);
+        if (files.Length == 0)
+            return;
+        var target = step switch
+        {
+            int.MinValue => 0,
+            int.MaxValue => files.Length - 1,
+            _ => index + step,
+        };
+        if (target < 0 || target >= files.Length)
+        {
+            ShowStatus(target < 0 ? "Esta é a primeira imagem da pasta" : "Esta é a última imagem da pasta");
+            return;
+        }
+        if (target != index && ConfirmLeave())
+            LoadFile(files[target], Math.Sign(target - index));
+    }
+
+    /// <summary>Abre outro arquivo nesta janela, decodificando fora da thread da interface.</summary>
+    internal void LoadFile(string path, int direction = 0)
+    {
+        var ticket = ++_loadTicket;
+        var version = _document.Version;
+        _pendingPath = path;
+        Request(path).ContinueWith(task => Dispatcher.BeginInvoke(() =>
+        {
+            if (ticket != _loadTicket || _closed)
+                return; // já pediram outra imagem
+            _pendingPath = null;
+            if (_document.Version != version)
+            {
+                // A pessoa anotou nesta imagem enquanto a outra carregava: trocar agora apagaria isso.
+                ShowHint($"{Path.GetFileName(path)} não abriu porque esta imagem foi editada enquanto ela carregava.");
+                return;
+            }
+            if (task.Exception is { } error)
+            {
+                var reason = error.InnerException ?? error;
+                Log.Error($"Não consegui abrir {path}", reason);
+                ShowStatus($"Não deu para abrir {Path.GetFileName(path)}: {reason.Message}");
+                return;
+            }
+            Show(task.Result);
+            if (direction != 0)
+                Prefetch(direction);
+        }), TaskScheduler.Default);
+    }
+
+    private Task<LoadedImage> Request(string path)
+    {
+        if (_prefetch is { } ready && string.Equals(ready.Path, path, StringComparison.OrdinalIgnoreCase))
+        {
+            _prefetch = null;
+            return ready.Task;
+        }
+        return Task.Run(() => ImageFiles.Load(path));
+    }
+
+    /// <summary>Decodifica de antemão a imagem seguinte no sentido em que a pessoa está indo.</summary>
+    private void Prefetch(int direction)
+    {
+        if (_document.Path is not { } current)
+            return;
+        var (files, index) = Locate(current);
+        var next = index + direction;
+        if (index < 0 || next < 0 || next >= files.Length)
+            return;
+        var path = files[next];
+        var task = Task.Run(() => ImageFiles.Load(path));
+        task.ContinueWith(t => _ = t.Exception, TaskContinuationOptions.OnlyOnFaulted); // o erro só importa se a pessoa chegar lá
+        _prefetch = (path, task);
+    }
+
+    private void Show(LoadedImage image)
+    {
+        EndText(commit: false);
+        _canvas.CancelGesture();
+        _canvas.Select(null);
+        StopAnimation();
+        _document.Load(image.Pixels, image.Path, image.Metadata);
+        _pages = image.Pages;
+        _savedVersion = _cleanVersion = _document.Version;
+        _overwriteConfirmed = false;
+        _fileOrientation = JpegOrientation(image.Path, image.Metadata);
+        _statusTimer.Stop(); // a mensagem era sobre a imagem anterior
+        UpdateTitle();
+        FitToWindow(maxZoom: 1);
+        Play(image.Animation);
+        UpdateStatus();
+        UpdateInfo();
+    }
+
+    // GIF animado: toca enquanto a imagem não é editada
+
+    private void Play(GifAnimation? animation)
+    {
+        StopAnimation();
+        if (animation is null)
+            return;
+        _animation = animation;
+        _animationFrame = 0;
+        _animationVersion = _document.Version;
+        _animationTimer.Interval = animation.Delays[0];
+        _animationTimer.Start();
+    }
+
+    /// <summary>Passa para o quadro seguinte (o timer chama; os testes também).</summary>
+    internal void StepAnimation()
+    {
+        if (_animation is not { } animation)
+            return;
+        _animationFrame = (_animationFrame + 1) % animation.Frames.Length;
+        _canvas.LiveFrame = animation.Frames[_animationFrame];
+        _animationTimer.Interval = animation.Delays[_animationFrame];
+    }
+
+    private void StopAnimation()
+    {
+        _animationTimer.Stop();
+        _animation = null;
+        _canvas.LiveFrame = null;
+    }
+
+    private void OpenDialog()
+    {
+        CommitText();
+        var dialog = new OpenFileDialog
+        {
+            Title = "Abrir imagem",
+            Filter = ImageFiles.OpenFilter,
+            InitialDirectory = _document.Path is { } path ? Path.GetDirectoryName(path) : SaveFolder,
+        };
+        if (dialog.ShowDialog(this) == true && ConfirmLeave())
+            LoadFile(dialog.FileName);
+    }
+
+    private static string? DroppedImage(IDataObject data) =>
+        data.GetDataPresent(DataFormats.FileDrop) && data.GetData(DataFormats.FileDrop) is string[] files
+            ? files.FirstOrDefault(f => ImageFiles.IsImage(f) && File.Exists(f))
+            : null;
+
+    private void OnDragOver(object sender, DragEventArgs e)
+    {
+        e.Effects = !_draggingOut && DroppedImage(e.Data) is not null ? DragDropEffects.Copy : DragDropEffects.None;
+        e.Handled = true;
+    }
+
+    private void OnDrop(object sender, DragEventArgs e)
+    {
+        if (_draggingOut || DroppedImage(e.Data) is not { } file)
+            return;
+        e.Handled = true;
+        // Depois do soltar: uma pergunta durante o arraste deixaria o Explorer travado esperando.
+        Dispatcher.BeginInvoke(() =>
+        {
+            if (ConfirmLeave())
+                LoadFile(file);
+        });
+    }
+
+    // Imagem: girar, espelhar, redimensionar, colar, Lixeira
+
+    private void Rotate(bool clockwise)
+    {
+        CommitText();
+        _canvas.CancelGesture();
+        _document.Rotate(clockwise);
+    }
+
+    private void Flip(bool horizontal)
+    {
+        CommitText();
+        _canvas.CancelGesture();
+        _document.Flip(horizontal);
+    }
+
+    private void AskResize()
+    {
+        CommitText();
+        var crop = _document.Crop;
+        if (ResizeDialog.Ask(this, crop.Width, crop.Height) is not { } size)
+            return;
+        // Acima disso a memória acaba (cada megapixel ocupa 4 MB, e o editor guarda cópias para desfazer).
+        const long MaxPixels = 150_000_000;
+        if ((long)size.Width * size.Height > MaxPixels)
+        {
+            ShowHint($"{size.Width} × {size.Height} é grande demais: o limite é de 150 megapixels.");
+            return;
+        }
+        _document.Resize(size.Width, size.Height);
+        ShowStatus($"Redimensionada para {size.Width} × {size.Height} px");
+    }
+
+    // Anotação copiada (Ctrl+C com ela selecionada; a imagem inteira também vai para a área de
+    // transferência): o Ctrl+V cola uma cópia dela enquanto ninguém copiar outra coisa. Vale entre as janelas.
+    private static (Annotation Annotation, uint Version)? _copiedAnnotation;
+    private int _pastes; // cópias já coladas desta: cada uma vai um passo mais para o lado
+
+    private void Paste()
+    {
+        if (_copiedAnnotation is { } copied && copied.Version == ClipboardVersion())
+        {
+            PasteAnnotation(copied.Annotation, ++_pastes);
+            return;
+        }
+        if (ImageFiles.FromClipboard() is { } image)
+            PasteImage(image);
+        else
+            ShowStatus("A área de transferência não tem imagem");
+    }
+
+    /// <summary>Ctrl+D: uma cópia da anotação selecionada, um pouco para o lado.</summary>
+    internal void DuplicateSelected()
+    {
+        CommitText();
+        if (_canvas.SelectedAnnotation is { } selected)
+            PasteAnnotation(selected, 1);
+        else
+            ShowStatus("Selecione uma anotação para duplicar (Ctrl+D)");
+    }
+
+    /// <summary>Põe uma cópia da anotação <paramref name="steps"/> passos para o lado e para baixo, já selecionada.</summary>
+    private void PasteAnnotation(Annotation annotation, int steps)
+    {
+        CommitText();
+        var offset = 16 / _canvas.DipsPerPixel * steps;
+        var copy = annotation.Offset(new Vector(offset, offset));
+        // Colada noutra imagem, fora do que aparece dela: vai para o meio.
+        var crop = _document.Crop;
+        var visible = new Rect(crop.X, crop.Y, crop.Width, crop.Height);
+        if (!copy.Bounds.IntersectsWith(visible))
+        {
+            var bounds = copy.Bounds;
+            copy = copy.Offset(new Point(visible.X + visible.Width / 2, visible.Y + visible.Height / 2) - new Point(bounds.X + bounds.Width / 2, bounds.Y + bounds.Height / 2));
+        }
+        _document.Add(copy);
+        if (_canvas.Tool != EditorTool.Select && copy is CounterAnnotation)
+            SetTool(EditorTool.Select); // com o contador, o próximo clique poria outro número em vez de mover
+        _canvas.Select(_document.Annotations.Count - 1);
+        ShowStatus("Cópia da anotação: arraste para posicionar");
+    }
+
+    /// <summary>Põe a imagem por cima, no meio da parte visível; reduz se ela passar de 80% do recorte.</summary>
+    internal void PasteImage(BitmapSource image)
+    {
+        CommitText();
+        var crop = _document.Crop;
+        var scale = Math.Min(1, Math.Min(crop.Width * 0.8 / image.PixelWidth, crop.Height * 0.8 / image.PixelHeight));
+        double width = Math.Max(1, Math.Round(image.PixelWidth * scale)), height = Math.Max(1, Math.Round(image.PixelHeight * scale));
+        var center = Scroller.ViewportWidth > 0
+            ? _canvas.ToImage(Scroller.TranslatePoint(new Point(Scroller.ViewportWidth / 2, Scroller.ViewportHeight / 2), _canvas))
+            : new Point(crop.X + crop.Width / 2.0, crop.Y + crop.Height / 2.0);
+        var x = Math.Clamp(Math.Round(center.X - width / 2), crop.X, Math.Max(crop.X, crop.Right - width));
+        var y = Math.Clamp(Math.Round(center.Y - height / 2), crop.Y, Math.Max(crop.Y, crop.Bottom - height));
+        _document.Add(new ImageAnnotation(new Rect(x, y, width, height), image));
+        SetTool(EditorTool.Select);
+        _canvas.Select(_document.Annotations.Count - 1);
+        ShowStatus("Imagem colada: arraste para posicionar; Delete apaga");
+    }
+
+    /// <summary>Manda o arquivo aberto para a Lixeira e mostra a imagem seguinte da pasta (ou fecha, se era a última).</summary>
+    internal void DeleteCurrentFile(bool confirm)
+    {
+        CommitText();
+        if (_document.Path is not { } path || !File.Exists(path) || _pendingPath is not null)
+        {
+            ShowStatus("A imagem não está salva em nenhum arquivo");
+            return;
+        }
+        if (confirm && DarkMessage.Ask(this, "Mover para a Lixeira?", Path.GetFileName(path), "Dá para recuperar pela Lixeira do Windows.",
+                MessageBoxResult.Cancel, destructive: true, ("Mover para a Lixeira", MessageBoxResult.Yes), ("Cancelar", MessageBoxResult.Cancel)) != MessageBoxResult.Yes)
+            return;
+        var (_, index) = Locate(path);
+        try
+        {
+            Recycle(path);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or OperationCanceledException)
+        {
+            Log.Error($"Falha ao mandar {path} para a Lixeira", ex);
+            DarkMessage.Tell(this, "Não deu para apagar", ex.Message);
+            return;
+        }
+        Log.Info($"Editor: {path} foi para a Lixeira");
+        _cleanVersion = _document.Version; // o arquivo saiu: não há o que salvar
+        _prefetch = null;
+        var files = FolderFiles(path, refresh: true);
+        if (files.Length == 0)
+            Close();
+        else
+            LoadFile(files[Math.Clamp(index, 0, files.Length - 1)]);
+    }
+
+    /// <summary>O arquivo aberto, se ele existe no disco; senão avisa na barra e retorna null.</summary>
+    private string? CurrentFile()
+    {
+        if (_document.Path is { } path && File.Exists(path))
+            return path;
+        ShowStatus("A imagem não está salva em nenhum arquivo");
+        return null;
+    }
+
+    internal void RevealFile()
+    {
+        if (CurrentFile() is { } path)
+            Reveal(path);
+    }
+
+    internal void CopyPath()
+    {
+        if (CurrentFile() is not { } path)
+            return;
+        try
+        {
+            SetClipboardText(path);
+            ShowStatus($"Caminho copiado: {path}");
+        }
+        catch (System.Runtime.InteropServices.ExternalException ex)
+        {
+            ShowStatus($"Não deu para copiar o caminho: {ex.Message}");
+        }
+    }
+
+    /// <summary>Recorta as faixas de uma cor só em volta da imagem (dentro do recorte atual).</summary>
+    internal void TrimBorders()
+    {
+        CommitText();
+        var crop = _document.Crop;
+        var trimmed = _document.Pixels.TrimBorders(crop);
+        if (trimmed.IsEmpty)
+            ShowStatus("A imagem é toda de uma cor só: não há o que aparar");
+        else if (trimmed == crop)
+            ShowStatus("Não há bordas de uma cor só para aparar");
+        else
+        {
+            _document.SetCrop(trimmed);
+            ShowStatus($"Bordas aparadas: {trimmed.Width} × {trimmed.Height} px");
+        }
+    }
+
+    /// <summary>Abre os ajustes com prévia na imagem; ao aplicar, refaz na resolução inteira.</summary>
+    private void AskAdjust()
+    {
+        CommitText();
+        _canvas.CancelGesture();
+        var animation = _animation;
+        StopAnimation(); // a prévia ocupa o lugar dos quadros do GIF
+        var settings = AdjustDialog.Ask(this, _document.Pixels, frame => _canvas.LiveFrame = frame);
+        _canvas.LiveFrame = null;
+        if (settings is null || settings.IsNeutral)
+        {
+            Play(animation);
+            return;
+        }
+        ApplyAdjustments(settings);
+    }
+
+    internal void ApplyAdjustments(Adjustments settings)
+    {
+        Mouse.OverrideCursor = Cursors.Wait;
+        try
+        {
+            _document.ReplacePixels(settings.Apply(_document.Pixels));
+        }
+        finally
+        {
+            Mouse.OverrideCursor = null;
+        }
+        ShowStatus("Ajustes aplicados (Ctrl+Z desfaz)");
+    }
+
+    // Painel de informações
+
+    internal void ToggleInfo()
+    {
+        _infoOpen = !_infoOpen;
+        InfoPanel.Visibility = _infoOpen && _beforeFullScreen is null ? Visibility.Visible : Visibility.Collapsed;
+        UpdateInfo();
+        // O painel tira (ou devolve) largura da imagem: ajustando à janela, reajusta depois do novo layout
+        // (antes a foto ficava no tamanho de antes, com barras de rolagem).
+        Dispatcher.InvokeAsync(Refit, DispatcherPriority.Loaded);
+    }
+
+    /// <summary>Refaz as linhas do painel (só se ele está aberto): arquivo, tamanho, data, câmera, exposição e local.</summary>
+    private void UpdateInfo()
+    {
+        if (!_infoOpen)
+            return;
+        InfoRows.Children.Clear();
+        var path = _document.Path;
+        var file = path is not null && File.Exists(path) ? new FileInfo(path) : null;
+        var pixels = _document.Pixels;
+        AddInfo("Arquivo", file?.Name ?? "Captura ainda não salva");
+        AddInfo("Pasta", file?.DirectoryName);
+        var megapixels = (double)pixels.Width * pixels.Height / 1_000_000;
+        AddInfo("Dimensões", $"{pixels.Width} × {pixels.Height} px" + (megapixels >= 1 ? $" ({megapixels.ToString("0.#", Portuguese)} MP)" : ""));
+        if (_pages > 1)
+            AddInfo("Páginas", $"{_pages} (o editor mostra só a primeira)");
+        if (file is not null)
+        {
+            AddInfo("Tamanho do arquivo", FormatSize(file.Length));
+            AddInfo("Formato", file.Extension.TrimStart('.').ToUpperInvariant());
+            AddInfo("Modificado em", file.LastWriteTime.ToString("d 'de' MMMM 'de' yyyy, HH:mm", Portuguese));
+        }
+        var photo = PhotoInfo.Read(_document.Metadata);
+        AddInfo("Tirada em", photo.Taken);
+        AddInfo("Câmera", photo.Camera);
+        AddInfo("Lente", photo.Lens);
+        AddInfo("Exposição", photo.Exposure);
+        if (photo.Location is not { } place)
+        {
+            if (photo.Camera is not null)
+                AddInfo("Local", "sem localização");
+            return;
+        }
+        AddInfo("Local", string.Create(CultureInfo.InvariantCulture, $"{place.Latitude:0.00000}, {place.Longitude:0.00000}"));
+        if (file is not null && ImageFiles.IsJpeg(file.FullName))
+        {
+            var remove = new Button
+            {
+                Style = (Style)FindResource("ActionButton"),
+                HorizontalAlignment = HorizontalAlignment.Left,
+                Margin = new Thickness(-8, 4, 0, 0),
+                Foreground = LinkBrush,
+                Content = "Remover localização",
+                ToolTip = "Tira do arquivo o lugar onde a foto foi tirada, sem mexer na foto",
+            };
+            remove.Click += (_, _) => RemoveLocation(confirm: true);
+            InfoRows.Children.Add(remove);
+        }
+        else
+        {
+            AddInfo(null, "Ao salvar uma cópia (Ctrl+Shift+S), ela sai sem a localização.");
+        }
+    }
+
+    private static readonly CultureInfo Portuguese = CultureInfo.GetCultureInfo("pt-BR");
+    private static readonly Brush DimBrush = (Brush)new SolidColorBrush(Color.FromArgb(0xB3, 0xFF, 0xFF, 0xFF)).GetAsFrozen();
+    private static readonly Brush LinkBrush = (Brush)new SolidColorBrush(Color.FromRgb(0x7C, 0xB4, 0xFF)).GetAsFrozen();
+
+    private void AddInfo(string? label, string? value)
+    {
+        if (value is null)
+            return;
+        if (label is not null)
+            InfoRows.Children.Add(new TextBlock { Text = label, Foreground = DimBrush, FontSize = 11, Margin = new Thickness(0, 10, 0, 1) });
+        InfoRows.Children.Add(new TextBlock
+        {
+            Text = value,
+            FontSize = label is null ? 11.5 : 12.5,
+            Foreground = label is null ? DimBrush : Brushes.White,
+            Margin = new Thickness(0, label is null ? 4 : 0, 0, 0),
+            TextWrapping = TextWrapping.Wrap,
+        });
+    }
+
+    /// <summary>Tira o GPS do JPEG aberto direto no arquivo, sem recodificar a foto.</summary>
+    internal void RemoveLocation(bool confirm)
+    {
+        if (CurrentFile() is not { } path)
+            return;
+        if (confirm && DarkMessage.Ask(this, "Remover a localização?", Path.GetFileName(path),
+                "A foto não muda; só some do arquivo o lugar onde ela foi tirada.",
+                MessageBoxResult.Cancel, ("Remover", MessageBoxResult.Yes), ("Cancelar", MessageBoxResult.Cancel)) != MessageBoxResult.Yes)
+            return;
+        try
+        {
+            if (ImageFiles.WithoutLocation(File.ReadAllBytes(path)) is not { } stripped)
+            {
+                ShowStatus("A foto não tem localização no EXIF");
+                return;
+            }
+            SafeFile.WriteAllBytes(path, stripped);
+            _document.Metadata = ImageFiles.MetadataOf(path); // salvar depois também não traz o GPS de volta
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Log.Error($"Falha ao tirar a localização de {path}", ex);
+            DarkMessage.Tell(this, "Não deu para alterar o arquivo", ex.Message);
+            return;
+        }
+        Log.Info($"Editor: localização removida de {path}");
+        UpdateInfo();
+        ShowStatus("Localização removida do arquivo");
+    }
+
+    /// <summary>Abre o lote com as imagens da pasta (a aberta já selecionada); captura sem arquivo abre a lista vazia.</summary>
+    private void OpenBatch()
+    {
+        CommitText();
+        if (_document.Path is { } path && File.Exists(path))
+            Batch.BatchWindow.Open(FolderFiles(path, refresh: true), select: Path.GetFullPath(path));
+        else
+            Batch.BatchWindow.Open([]);
+    }
+
+    /// <summary>Clique direito na imagem: o que se faz com o arquivo, como num visualizador.</summary>
+    private ContextMenu BuildImageMenu()
+    {
+        var menu = Ui.Theme.Menu();
+        MenuItem Add(string header, Action action, string? gesture = null)
+        {
+            var item = new MenuItem { Header = header, InputGestureText = gesture ?? "" };
+            item.Click += (_, _) => action();
+            menu.Items.Add(item);
+            return item;
+        }
+        var copy = Add("Copiar imagem", Copy, "Ctrl+C");
+        var copyPath = Add("Copiar caminho", CopyPath);
+        var reveal = Add("Mostrar no Explorer", RevealFile);
+        menu.Items.Add(new Separator());
+        Add("Girar para a direita", () => Rotate(clockwise: true), "Ctrl+R");
+        Add("Girar para a esquerda", () => Rotate(clockwise: false), "Ctrl+Shift+R");
+        Add("Aparar bordas", TrimBorders);
+        Add("Ajustes…", AskAdjust, "Ctrl+E");
+        Add("Informações", ToggleInfo, "I");
+        Add("Converter ou juntar em PDF…", OpenBatch);
+        menu.Items.Add(new Separator());
+        var delete = Add("Mover para a Lixeira", () => DeleteCurrentFile(confirm: true), "Delete");
+        menu.Opened += (_, _) =>
+        {
+            var onDisk = _document.Path is { } path && File.Exists(path);
+            copyPath.IsEnabled = reveal.IsEnabled = delete.IsEnabled = onDisk;
+            copy.Header = _canvas.Area is null ? "Copiar imagem" : "Copiar o trecho marcado";
+        };
+        return menu;
+    }
+
+
+    // Moldura
+
+    private FrameStyle _lastFrame = new(); // a tecla F volta com a última moldura escolhida
+    private System.Windows.Controls.Primitives.Popup? _framePanel;
+    private DateTime _framePanelClosedAt;
+    private readonly List<(RadioButton Button, Func<FrameStyle, bool> Matches)> _frameOptions = [];
+    private bool _syncingFrame;
+
+    private void SetFrame(FrameStyle? frame)
+    {
+        CommitText();
+        if (frame is not null)
+            _lastFrame = frame;
+        _document.SetFrame(frame);
+        SyncFramePanel();
+        // A margem muda o tamanho: reajusta para a imagem inteira continuar à vista.
+        Dispatcher.InvokeAsync(() => FitToWindow(maxZoom: 1), DispatcherPriority.Loaded);
+    }
+
+    /// <summary>Muda uma opção da moldura (sem moldura, liga a última usada com a mudança).</summary>
+    internal void ChangeFrame(Func<FrameStyle, FrameStyle> change)
+    {
+        if (!_syncingFrame)
+            SetFrame(change(_document.Frame ?? _lastFrame));
+    }
+
+    /// <summary>O botão da moldura liga a moldura (se estava sem) e abre o painel com as opções.</summary>
+    internal void OpenFramePanel()
+    {
+        // O clique no botão com o painel aberto já fechou o painel: não reabre.
+        if (DateTime.UtcNow - _framePanelClosedAt < TimeSpan.FromMilliseconds(250))
+            return;
+        _framePanel ??= BuildFramePanel();
+        if (_document.Frame is null)
+            SetFrame(_lastFrame);
+        SyncFramePanel();
+        _framePanel.IsOpen = true;
+    }
+
+    internal bool FramePanelOpen => _framePanel?.IsOpen == true;
+
+    /// <summary>O conteúdo do painel, para os testes desenharem sem abrir o popup (que iria para a tela).</summary>
+    internal FrameworkElement FramePanelContent
+    {
+        get
+        {
+            _framePanel ??= BuildFramePanel();
+            SyncFramePanel();
+            return (FrameworkElement)_framePanel.Child;
+        }
+    }
+
+    private System.Windows.Controls.Primitives.Popup BuildFramePanel()
+    {
+        var content = new StackPanel { Margin = new Thickness(14, 10, 14, 12) };
+        TextBlock Title(string text) => new() { Text = text, Foreground = DimBrush, FontSize = 11.5, Margin = new Thickness(2, 10, 0, 4) };
+
+        content.Children.Add(Title("Fundo"));
+        var swatches = new WrapPanel { Width = 6 * 36 };
+        for (var i = 0; i < Framing.Backgrounds.Length; i++)
+        {
+            var index = i;
+            var button = new RadioButton
+            {
+                GroupName = "FrameBackground",
+                Style = (Style)FindResource("BackdropTile"),
+                ToolTip = Framing.Backgrounds[i].Name,
+                Content = new Border
+                {
+                    Width = 28,
+                    Height = 22,
+                    CornerRadius = new CornerRadius(5),
+                    Background = Framing.Swatch(i),
+                    BorderBrush = new SolidColorBrush(Color.FromArgb(0x60, 0xFF, 0xFF, 0xFF)),
+                    BorderThickness = new Thickness(1),
+                },
+            };
+            button.Checked += (_, _) => ChangeFrame(f => f with { Background = index });
+            _frameOptions.Add((button, f => f.Background == index));
+            swatches.Children.Add(button);
+        }
+        content.Children.Add(swatches);
+        AddFrameChoice(content, Title("Margem"), Framing.MarginNames, f => f.Margin, (f, v) => f with { Margin = v });
+        AddFrameChoice(content, Title("Cantos"), Framing.CornerNames, f => f.Corners, (f, v) => f with { Corners = v });
+        AddFrameChoice(content, Title("Sombra"), Framing.ShadowNames, f => f.Shadow, (f, v) => f with { Shadow = v });
+        AddFrameChoice(content, Title("Proporção da imagem final"), Framing.RatioNames, f => f.Ratio, (f, v) => f with { Ratio = v });
+
+        var off = new Button { Style = (Style)FindResource("ActionButton"), HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(-6, 10, 0, 0) };
+        off.Content = new TextBlock { Text = "Tirar a moldura (F)", Foreground = LinkBrush };
+        content.Children.Add(off);
+
+        var panel = new Border
+        {
+            Background = new SolidColorBrush(Color.FromArgb(0xF7, 0x26, 0x26, 0x26)),
+            BorderBrush = new SolidColorBrush(Color.FromRgb(0x45, 0x45, 0x45)),
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(10),
+            Margin = new Thickness(0, 4, 14, 14),
+            Child = content,
+            Effect = new System.Windows.Media.Effects.DropShadowEffect { BlurRadius = 16, ShadowDepth = 3, Direction = 270, Opacity = 0.5 },
+        };
+        // O painel abre numa janela à parte: fonte e cor não vêm do editor sozinhas.
+        System.Windows.Documents.TextElement.SetFontFamily(panel, FontFamily);
+        System.Windows.Documents.TextElement.SetFontSize(panel, FontSize);
+        System.Windows.Documents.TextElement.SetForeground(panel, Brushes.White);
+        Ui.Theme.Use(panel);
+        var popup = new System.Windows.Controls.Primitives.Popup
+        {
+            Child = panel,
+            PlacementTarget = FrameButton,
+            Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom,
+            StaysOpen = false,
+            AllowsTransparency = true,
+            PopupAnimation = System.Windows.Controls.Primitives.PopupAnimation.Fade,
+        };
+        popup.Closed += (_, _) => _framePanelClosedAt = DateTime.UtcNow;
+        off.Click += (_, _) =>
+        {
+            popup.IsOpen = false;
+            SetFrame(null);
+        };
+        return popup;
+    }
+
+    private void AddFrameChoice(Panel content, TextBlock title, string[] names, Func<FrameStyle, int> read, Func<FrameStyle, int, FrameStyle> write)
+    {
+        content.Children.Add(title);
+        var row = new StackPanel { Orientation = Orientation.Horizontal };
+        for (var i = 0; i < names.Length; i++)
+        {
+            var value = i;
+            var button = new RadioButton
+            {
+                GroupName = "Frame" + title.Text,
+                Style = (Style)FindResource("ChoiceButton"),
+                Content = names[i],
+            };
+            button.Checked += (_, _) => ChangeFrame(f => write(f, value));
+            _frameOptions.Add((button, f => read(f) == value));
+            row.Children.Add(button);
+        }
+        content.Children.Add(row);
+    }
+
+    /// <summary>O painel marca as opções da moldura atual (ou da última usada).</summary>
+    private void SyncFramePanel()
+    {
+        if (_framePanel is null)
+            return;
+        var frame = _document.Frame ?? _lastFrame;
+        _syncingFrame = true;
+        try
+        {
+            foreach (var (button, matches) in _frameOptions)
+                button.IsChecked = matches(frame);
+        }
+        finally
+        {
+            _syncingFrame = false;
+        }
+    }
+
+    // Texto
+
+    private void BeginText(Point imagePoint, int? editing)
+    {
+        CommitText();
+        var existing = editing is int index ? _document.Annotations[index] as TextAnnotation : null;
+        _canvas.Select(null);
+        _textPosition = existing?.Position ?? imagePoint;
+        _textEditing = editing;
+        _textColor = existing?.Color ?? _canvas.Color;
+        _textSize = existing?.FontSize ?? EditorPalette.TextSize[_canvas.SizeLevel];
+        if (existing is not null)
+            ShowTextStyle(existing);
+        _canvas.HiddenIndex = editing;
+
+        var box = new TextBox
+        {
+            Text = existing?.Text ?? "",
+            BorderBrush = (Brush)FindResource("Accent"),
+            BorderThickness = new Thickness(1),
+            Padding = new Thickness(0),
+            AcceptsReturn = true,
+            MinWidth = 24,
+        };
+        StyleTextBox(box);
+        // A borda e a margem interna da caixa empurram o texto uns 3 DIPs; compensa para ele não pular ao confirmar.
+        var at = _canvas.FromImage(_textPosition);
+        Canvas.SetLeft(box, at.X - 3);
+        Canvas.SetTop(box, at.Y - 1);
+        box.PreviewKeyDown += (_, e) =>
+        {
+            if (e.Key == Key.Enter && !Keyboard.Modifiers.HasFlag(ModifierKeys.Shift))
+            {
+                e.Handled = true;
+                CommitText();
+            }
+            else if (e.Key == Key.Escape)
+            {
+                e.Handled = true;
+                EndText(commit: false);
+            }
+        };
+        box.LostKeyboardFocus += (_, _) => CommitText();
+        _textBox = box;
+        TextLayer.Children.Add(box);
+        box.Focus();
+        box.CaretIndex = box.Text.Length;
+        UpdateTextBar();
+    }
+
+    internal void CommitText() => EndText(commit: true);
+
+    private void EndText(bool commit)
+    {
+        if (_textBox is not { } box)
+            return;
+        _textBox = null; // antes de remover a caixa: a perda de foco chama de novo
+        TextLayer.Children.Remove(box);
+        _canvas.HiddenIndex = null;
+        var text = box.Text.TrimEnd();
+        if (commit)
+        {
+            var annotation = new TextAnnotation(_textPosition, text, _textColor, _textSize, _textLook, _textFont, _textBold);
+            if (_textEditing is int index)
+            {
+                if (text.Length == 0)
+                {
+                    _document.Remove(index);
+                }
+                else
+                {
+                    if (annotation != _document.Annotations[index])
+                        _document.Replace(index, annotation);
+                    _canvas.Select(index);
+                }
+            }
+            else if (text.Length > 0)
+            {
+                _document.Add(annotation);
+                _canvas.Select(_document.Annotations.Count - 1); // selecionado: a barra e a alça já valem para ele
+            }
+        }
+        UpdateTextBar();
+        _canvas.Focus();
+    }
+
+    // Copiar, salvar, arrastar
+
+    private (BitmapSource Image, byte[] Png) Export()
+    {
+        CommitText();
+        var image = EditorRenderer.Render(_document);
+        return (image, CaptureOutput.EncodePng(image));
+    }
+
+    /// <summary>Ctrl+C: a imagem editada; com um trecho marcado, só ele.</summary>
+    internal void Copy()
+    {
+        if (_canvas.Area is { } area)
+        {
+            CopyArea(area);
+            return;
+        }
+        var selected = _canvas.SelectedAnnotation;
+        if (!CopyImage())
+        {
+            ShowHint("Não deu para copiar: a área de transferência está ocupada por outro programa. Tente de novo.");
+            return;
+        }
+        // A anotação selecionada vai junto para o Ctrl+V deste editor (outros programas recebem a imagem).
+        _copiedAnnotation = selected is null ? null : (selected, ClipboardVersion());
+        _pastes = 0;
+        ShowStatus("Copiada para a área de transferência");
+        ShowHint(selected is null ? "Copiada · é só colar com Ctrl+V" : "Copiada · aqui, Ctrl+V cola uma cópia da anotação selecionada", seconds: 1.8);
+    }
+
+    /// <summary>Copia a imagem editada inteira; false se a área de transferência estava ocupada.</summary>
+    private bool CopyImage()
+    {
+        var (image, png) = Export();
+        try
+        {
+            SetClipboardImage(image, png);
+        }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or OutOfMemoryException)
+        {
+            Log.Error("Falha ao copiar a imagem do editor", ex);
+            return false;
+        }
+        _cleanVersion = _document.Version;
+        return true;
+    }
+
+    /// <summary>Copia só o trecho marcado com a seleção, com as anotações, sem recortar a imagem.</summary>
+    internal void CopyArea(Rect area)
+    {
+        var (image, _) = Export();
+        var part = OutputPart(image, area);
+        try
+        {
+            SetClipboardImage(part, CaptureOutput.EncodePng(part));
+        }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or OutOfMemoryException)
+        {
+            Log.Error("Falha ao copiar o trecho", ex);
+            ShowHint("Não deu para copiar: a área de transferência está ocupada por outro programa. Tente de novo.");
+            return;
+        }
+        _copiedAnnotation = null;
+        ShowStatus($"Trecho copiado: {part.PixelWidth} × {part.PixelHeight} px");
+        ShowHint($"Trecho copiado ({part.PixelWidth} × {part.PixelHeight}) · é só colar com Ctrl+V", seconds: 1.8);
+    }
+
+    /// <summary>Enter com um trecho marcado: recorta nele.</summary>
+    internal void CropToArea(Rect area)
+    {
+        var crop = _document.Pixels.Clamp(area).Intersect(_document.Crop);
+        if (crop.Width < 3 || crop.Height < 3)
+            return;
+        _document.SetCrop(crop);
+        ShowStatus($"Recortada no trecho: {crop.Width} × {crop.Height} px (Ctrl+Z desfaz)");
+    }
+
+    private bool _areaHint; // o aviso embaixo da imagem é o do trecho marcado
+
+    /// <summary>Marcou um trecho: o aviso diz o que dá para fazer com ele; desmarcou, o aviso sai.</summary>
+    private void OnAreaChanged()
+    {
+        if (_canvas.Area is { } area)
+        {
+            var size = _document.Pixels.Clamp(area).Intersect(_document.Crop);
+            ShowHint($"Trecho de {size.Width} × {size.Height}  ·  Ctrl+C copia só ele  ·  Enter recorta  ·  Ctrl+Shift+C lê o texto  ·  Esc desmarca", seconds: 0);
+            _areaHint = true;
+        }
+        else if (_areaHint)
+        {
+            _areaHint = false;
+            HideHint();
+        }
+    }
+
+    /// <summary>A parte da imagem final que corresponde a <paramref name="area"/> (em pixels da imagem base).</summary>
+    private BitmapSource OutputPart(BitmapSource image, Rect area)
+    {
+        // Da imagem para a saída: menos o canto do recorte, mais a margem da moldura.
+        var crop = _document.Crop;
+        var (padX, padY) = _document.FrameInset;
+        var left = Math.Clamp((int)Math.Floor(area.X - crop.X + padX), 0, image.PixelWidth - 1);
+        var top = Math.Clamp((int)Math.Floor(area.Y - crop.Y + padY), 0, image.PixelHeight - 1);
+        var right = Math.Clamp((int)Math.Ceiling(area.Right - crop.X + padX), left + 1, image.PixelWidth);
+        var bottom = Math.Clamp((int)Math.Ceiling(area.Bottom - crop.Y + padY), top + 1, image.PixelHeight);
+        var part = new CroppedBitmap(image, new Int32Rect(left, top, right - left, bottom - top));
+        part.Freeze();
+        return part;
+    }
+
+    /// <summary>
+    /// OCR de um trecho: arrastar sobre o texto copia só ele (um clique lê a imagem inteira; Esc ou o
+    /// botão de novo desistem). Com um trecho já marcado pela seleção, lê ele direto. QR codes viram o conteúdo deles.
+    /// </summary>
+    private void CopyText()
+    {
+        CommitText();
+        if (_canvas.IsPicking)
+        {
+            _canvas.CancelPick();
+            return;
+        }
+        if (_canvas.Area is { } marked)
+        {
+            CopyTextFrom(marked);
+            return;
+        }
+        ShowHint("Arraste sobre o texto que quer copiar  ·  um clique lê a imagem toda  ·  Esc desiste", seconds: 0);
+        _canvas.PickArea(area =>
+        {
+            HideHint();
+            if (area is { } picked)
+                CopyTextFrom(picked);
+        });
+    }
+
+    /// <summary>Lê o texto de <paramref name="area"/> (em pixels da imagem) na imagem editada, em segundo plano.</summary>
+    internal void CopyTextFrom(Rect area)
+    {
+        var (image, _) = Export();
+        var part = OutputPart(image, area);
+        ShowStatus("Lendo o texto…");
+        Task.Run(async () =>
+        {
+            var code = TextRecognition.ReadCode(part);
+            return (Code: code, Text: code ?? await TextRecognition.RecognizeAsync(part, JoinOcrLines, OcrLanguage));
+        }).ContinueWith(task => Dispatcher.BeginInvoke(() => ShowRecognized(task)), TaskScheduler.Default);
+    }
+
+    private void ShowRecognized(Task<(string? Code, string Text)> task)
+    {
+        if (_closed)
+            return;
+        if (task.Exception is { } error)
+        {
+            var reason = error.InnerException ?? error;
+            Log.Error("Falha no OCR do editor", reason);
+            ShowStatus("Não deu para ler o texto");
+            ShowHint($"Não deu para ler o texto: {reason.Message}");
+            return;
+        }
+        var (code, text) = task.Result;
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            ShowStatus("Nenhum texto encontrado");
+            ShowHint("Nenhum texto encontrado aí. Tente uma área maior ou com mais contraste.");
+            return;
+        }
+        SetClipboardText(text);
+        RecognizedText = text;
+        // A barra de baixo ainda dizia "Lendo o texto…" depois de terminar.
+        ShowStatus(code is not null ? "Código copiado para a área de transferência" : "Texto copiado para a área de transferência");
+        var preview = text.ReplaceLineEndings(" ");
+        ShowHint(code is not null ? $"Código copiado: {preview}" : $"Copiado ({text.Length} caracteres): {preview}");
+    }
+
+    /// <summary>O último texto lido pelo OCR (para os testes conferirem sem mexer na área de transferência).</summary>
+    internal string? RecognizedText { get; private set; }
+
+    private readonly DispatcherTimer _hintTimer = new();
+
+    /// <summary>Aviso flutuante embaixo da imagem; some depois de <paramref name="seconds"/> (0 = fica até sair).</summary>
+    private void ShowHint(string text, double seconds = 4)
+    {
+        _areaHint = false; // quem mostra o do trecho marca de novo logo depois
+        HintText.Text = text;
+        _hintTimer.Stop();
+        HintBar.Visibility = Visibility.Visible;
+        HintBar.BeginAnimation(OpacityProperty, new System.Windows.Media.Animation.DoubleAnimation(1, TimeSpan.FromMilliseconds(140)));
+        if (seconds <= 0)
+            return;
+        _hintTimer.Interval = TimeSpan.FromSeconds(seconds);
+        _hintTimer.Tick -= OnHintTimer;
+        _hintTimer.Tick += OnHintTimer;
+        _hintTimer.Start();
+    }
+
+    private void OnHintTimer(object? sender, EventArgs e) => HideHint();
+
+    private void HideHint()
+    {
+        _hintTimer.Stop();
+        if (!HintBar.IsVisible)
+            return;
+        var fade = new System.Windows.Media.Animation.DoubleAnimation(0, TimeSpan.FromMilliseconds(180));
+        fade.Completed += (_, _) =>
+        {
+            if (HintBar.Opacity == 0)
+                HintBar.Visibility = Visibility.Collapsed;
+        };
+        HintBar.BeginAnimation(OpacityProperty, fade);
+    }
+
+    private bool Save()
+    {
+        CommitText();
+        var path = _document.Path;
+        var exists = path is not null && File.Exists(path);
+        if (exists)
+        {
+            if (!ImageFiles.CanSave(path!))
+                return SaveAs(); // WebP, HEIC...: o Windows lê, mas não grava nesses formatos
+            if (_pages > 1)
+            {
+                // Gravar por cima apagaria as outras páginas: o editor só mostra a primeira.
+                ShowHint($"Este TIFF tem {_pages} páginas e o editor só mexe na primeira: salve uma cópia (o original fica intacto).", seconds: 6);
+                return SaveAs();
+            }
+            if (_document.Version == _savedVersion)
+            {
+                ShowStatus("Nenhuma alteração para salvar");
+                return true;
+            }
+            if (!_overwriteConfirmed && NeedsOverwriteConfirmation(path!))
+            {
+                var answer = DarkMessage.Ask(this, "Substituir o arquivo original?", Path.GetFileName(path!), path,
+                    MessageBoxResult.Cancel, destructive: true, ("Substituir", MessageBoxResult.Yes), ("Salvar uma cópia", MessageBoxResult.No), ("Cancelar", MessageBoxResult.Cancel));
+                if (answer == MessageBoxResult.Cancel)
+                    return false;
+                if (answer == MessageBoxResult.No)
+                    return SaveAs();
+                _overwriteConfirmed = true;
+            }
+        }
+        try
+        {
+            if (exists && LosslessJpeg(path!) is { } turned)
+            {
+                SafeFile.WriteAllBytes(path!, turned);
+                MarkSaved(lossless: true);
+                return true;
+            }
+            var image = EditorRenderer.Render(_document);
+            if (exists)
+            {
+                SafeFile.WriteAllBytes(path!, ImageFiles.Encode(image, path!, _document.Metadata));
+            }
+            else
+            {
+                _document.Path = CaptureOutput.SaveFile(CaptureOutput.EncodePng(image), SaveFolder);
+                _folder = null;
+            }
+            _fileOrientation = null; // o arquivo agora tem os pixels do editor, já de pé
+            MarkSaved();
+            return true;
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Falha ao salvar a imagem editada", ex);
+            DarkMessage.Tell(this, "Não deu para salvar", ex.Message);
+            return false;
+        }
+    }
+
+    private bool SaveAs()
+    {
+        CommitText();
+        var current = _document.Path;
+        var jpeg = current is not null && ImageFiles.IsJpeg(current);
+        var dialog = new SaveFileDialog
+        {
+            Title = "Salvar imagem como",
+            Filter = "PNG (*.png)|*.png|JPEG (*.jpg)|*.jpg",
+            FilterIndex = jpeg ? 2 : 1,
+            FileName = current is null ? $"Captura {DateTime.Now:yyyy-MM-dd HH.mm.ss}" : Path.GetFileNameWithoutExtension(current),
+            InitialDirectory = current is null ? SaveFolder : Path.GetDirectoryName(current),
+            AddExtension = true,
+        };
+        if (dialog.ShowDialog(this) != true)
+            return false;
+        // Só grava formatos que sabe codificar (um "foto.webp" digitado vira "foto.png").
+        var target = ImageFiles.CanSave(dialog.FileName) ? dialog.FileName : Path.ChangeExtension(dialog.FileName, ".png");
+        // O diálogo perguntou sobre o nome digitado; se a extensão mudou e o novo nome já existe, pergunta de novo.
+        if (!string.Equals(target, dialog.FileName, StringComparison.OrdinalIgnoreCase) && File.Exists(target)
+            && DarkMessage.Ask(this, "Substituir o arquivo?", Path.GetFileName(target),
+                "O Windows não grava nesse formato, então a imagem sai em PNG, e esse arquivo já existe.",
+                MessageBoxResult.Cancel, destructive: true, ("Substituir", MessageBoxResult.Yes), ("Cancelar", MessageBoxResult.Cancel)) != MessageBoxResult.Yes)
+            return false;
+        try
+        {
+            var image = EditorRenderer.Render(_document);
+            SafeFile.WriteAllBytes(target, ImageFiles.Encode(image, target, _document.Metadata));
+            _document.Path = target;
+            _folder = null;
+            _overwriteConfirmed = true; // o próprio diálogo já perguntou se podia substituir
+            _fileOrientation = null;
+            MarkSaved();
+            return true;
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Falha ao salvar como", ex);
+            DarkMessage.Tell(this, "Não deu para salvar", ex.Message);
+            return false;
+        }
+    }
+
+    private void MarkSaved(bool lossless = false)
+    {
+        _savedVersion = _cleanVersion = _document.Version;
+        UpdateTitle();
+        UpdateInfo();
+        ShowStatus(lossless ? $"Salva sem perder qualidade (só a orientação mudou): {_document.Path}" : $"Salva em {_document.Path}");
+        ShowHint(lossless ? "Salva sem perder qualidade" : $"Salva: {Path.GetFileName(_document.Path)}", seconds: 1.8);
+        Log.Info($"Editor: salva em {_document.Path}{(lossless ? " (só a orientação)" : "")}");
+    }
+
+    private static int? JpegOrientation(string? path, BitmapMetadata? metadata) =>
+        path is not null && ImageFiles.IsJpeg(path) ? ImageFiles.Orientation(metadata) : null;
+
+    /// <summary>
+    /// Foto JPEG que só foi girada ou espelhada: em vez de recodificar (o que perde um pouco de
+    /// qualidade a cada vez), o mesmo arquivo com outra marcação de orientação. Null se houve outra
+    /// edição ou se o arquivo não permite.
+    /// </summary>
+    private byte[]? LosslessJpeg(string path)
+    {
+        if (_fileOrientation is not int original || _document.Turn is not { } turn || !ImageFiles.IsJpeg(path))
+            return null;
+        return ImageFiles.WithOrientation(File.ReadAllBytes(path), ImageFiles.Combine(original, turn));
+    }
+
+    private void OnDragButton(object sender, MouseButtonEventArgs e)
+    {
+        e.Handled = true;
+        string file;
+        if (_document.Version == _savedVersion && _document.Path is { } path && File.Exists(path))
+        {
+            file = path; // o arquivo já é a versão atual
+        }
+        else
+        {
+            var (_, png) = Export();
+            file = CaptureOutput.SaveFile(png, Path.Combine(Path.GetTempPath(), "Captura"));
+        }
+        // Só cópia: "mover" deixaria o Explorer tirar o arquivo da pasta de capturas.
+        _draggingOut = true;
+        DragDropEffects effect;
+        try
+        {
+            effect = DragDrop.DoDragDrop(DragButton, new DataObject(DataFormats.FileDrop, new[] { file }), DragDropEffects.Copy);
+        }
+        finally
+        {
+            _draggingOut = false;
+        }
+        if (effect != DragDropEffects.None)
+        {
+            _cleanVersion = _document.Version;
+            ShowStatus("Imagem arrastada");
+        }
+    }
+
+    /// <summary>Antes de trocar de imagem ou fechar: oferece salvar as alterações. False = a pessoa desistiu.</summary>
+    private bool ConfirmLeave()
+    {
+        CommitText();
+        if (!HasUnsavedChanges)
+            return true;
+        var answer = DarkMessage.Ask(this, "Salvar as alterações?", "A imagem tem anotações ou mudanças que ainda não foram salvas.", null,
+            MessageBoxResult.Cancel, ("Salvar", MessageBoxResult.Yes), ("Não salvar", MessageBoxResult.No), ("Cancelar", MessageBoxResult.Cancel));
+        return answer == MessageBoxResult.No || (answer == MessageBoxResult.Yes && Save());
+    }
+
+    private void OnClosing(object? sender, CancelEventArgs e)
+    {
+        if (!ReadyToClose())
+            e.Cancel = true;
+    }
+
+    /// <summary>
+    /// Fechar uma captura com alterações copia a imagem editada (e salva, se configurado) em vez de
+    /// perguntar, como o Esc do Shottr. Imagens abertas do PC continuam perguntando; se a cópia ou a
+    /// gravação falhar, também pergunta (nada se perde calado).
+    /// </summary>
+    private bool ReadyToClose()
+    {
+        CommitText();
+        if (!HasUnsavedChanges)
+            return true;
+        if (IsCapture && CloseAction != AppSettings.CloseAsk && CopyImage())
+        {
+            // Se a gravação falhar, o Save já avisou: a janela fica aberta para salvar de outro jeito.
+            if (CloseAction == AppSettings.CloseCopyAndSave && !Save())
+                return false;
+            Log.Info($"Editor fechado: imagem editada copiada{(CloseAction == AppSettings.CloseCopyAndSave ? $" e salva em {_document.Path}" : "")}");
+            return true;
+        }
+        return ConfirmLeave();
+    }
+
+    /// <summary>Uma captura (ainda sem arquivo, ou na pasta das capturas ou na temporária), não uma imagem do PC.</summary>
+    internal bool IsCapture => _document.Path is not { } path || !NeedsOverwriteConfirmation(path);
+
+    // Aparência
+
+    private void UpdateStatus()
+    {
+        var crop = _document.Crop;
+        var full = _document.Pixels.Full;
+        var parts = new List<string> { crop == full ? $"{crop.Width} × {crop.Height} px" : $"{crop.Width} × {crop.Height} px (recortada de {full.Width} × {full.Height})" };
+        if (_document.Frame is not null)
+            parts.Add($"com moldura: {_document.OutputSize.Width} × {_document.OutputSize.Height} px");
+        var count = _document.Annotations.Count;
+        if (count > 0)
+            parts.Add(count == 1 ? "1 anotação" : $"{count} anotações");
+        var path = _document.Path;
+        var onDisk = path is not null && File.Exists(path);
+        if (onDisk)
+            parts.Add(FormatSize(new FileInfo(path!).Length));
+        if (_animation is not null)
+            parts.Add($"GIF animado, {_animation.Frames.Length} quadros");
+        if (HasUnsavedChanges)
+            parts.Add("alterações não salvas");
+        if (!_statusTimer.IsEnabled)
+            StatusText.Text = string.Join("  ·  ", parts);
+        ZoomText.Text = $"{_canvas.Zoom * 100:0}%";
+        UndoButton.IsEnabled = _document.CanUndo;
+        RedoButton.IsEnabled = _document.CanRedo;
+
+        var (files, index) = onDisk ? Locate(path!) : ([], -1);
+        PositionText.Text = index >= 0 ? $"{index + 1} de {files.Length}" : "";
+        PreviousButton.IsEnabled = index > 0;
+        NextButton.IsEnabled = index >= 0 && index < files.Length - 1;
+        DeleteButton.IsEnabled = RevealButton.IsEnabled = CopyPathButton.IsEnabled = onDisk;
+    }
+
+    internal static string FormatSize(long bytes) => bytes < 1024 * 1024
+        ? $"{Math.Max(1, bytes / 1024)} KB"
+        : (bytes / 1024d / 1024).ToString("0.0", CultureInfo.GetCultureInfo("pt-BR")) + " MB";
+
+    private void ShowStatus(string message)
+    {
+        _statusTimer.Stop();
+        UpdateStatus();
+        StatusText.Text = message;
+        _statusTimer.Start();
+    }
+
+    private void UpdateTitle() =>
+        Title = _document.Path is null ? $"{AppInfo.Name} — editor" : $"{Path.GetFileName(_document.Path)} — {AppInfo.Name}";
+
+    private void SizeToImage()
+    {
+        // Cabe a imagem a 100% (mais as barras), até 90% da área de trabalho do monitor do cursor.
+        var monitor = Displays.AtCursor();
+        var s = monitor.Scale;
+        Width = Math.Clamp(_document.Pixels.Width / s + 70, MinWidth, Math.Max(MinWidth, monitor.WorkArea.Width / s * 0.9));
+        Height = Math.Clamp(_document.Pixels.Height / s + 150, MinHeight, Math.Max(MinHeight, monitor.WorkArea.Height / s * 0.9));
+    }
+
+    /// <summary>Barra de título escura e da cor da barra de ferramentas: as duas viram uma faixa só.</summary>
+    private void UseDarkTitleBar() => Ui.Theme.DarkTitleBar(this, Color.FromRgb(0x25, 0x25, 0x26));
+
+    private static BitmapFrame LoadIcon() => Ui.Theme.AppIcon();
+}

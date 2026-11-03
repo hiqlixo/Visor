@@ -1,0 +1,380 @@
+﻿using System.Diagnostics;
+using System.Windows;
+using System.Windows.Threading;
+using Captura.Editor;
+using Captura.Hotkeys;
+using Captura.Infrastructure;
+using Captura.Settings;
+using Captura.Tray;
+
+namespace Captura;
+
+/// <summary>
+/// Ponto de entrada. O app vive na bandeja; ações chegam por atalho global, pelo menu
+/// da bandeja ou pela linha de comando (<c>Captura.exe area</c>, repassado à instância aberta).
+/// </summary>
+public partial class App : Application
+{
+    private SingleInstance? _instance;
+    private AppSettings _settings = new();
+    private AppState _state = new();
+    private TrayIcon? _tray;
+    private HotkeyService? _hotkeys;
+    private CaptureController? _controller;
+
+    protected override void OnStartup(StartupEventArgs e)
+    {
+        base.OnStartup(e);
+        // Comando e argumentos separados por tabulação: "edit\tC:\pasta\arquivo.png". Um arquivo
+        // sozinho ("Abrir com", arrastar para o .exe) é o mesmo que "edit arquivo". Caminhos vão
+        // completos, porque a instância aberta roda em outra pasta.
+        var command = e.Args.Length switch
+        {
+            0 => null,
+            _ when File.Exists(e.Args[0]) => $"edit\t{Path.GetFullPath(e.Args[0])}",
+            _ => string.Join('\t', e.Args.Select(a => File.Exists(a) || Directory.Exists(a) ? Path.GetFullPath(a) : a.Trim())),
+        };
+
+        _instance = new SingleInstance();
+        if (!_instance.IsFirst)
+        {
+            // Já tem um Captura aberto: entrega o comando para ele e sai.
+            Shutdown(_instance.SendToFirst(command ?? "show") ? 0 : 1);
+            return;
+        }
+
+        Log.Info($"{AppInfo.Name} {typeof(App).Assembly.GetName().Version?.ToString(3)} iniciando (pid {Environment.ProcessId}, .NET {Environment.Version}, {Environment.ProcessPath})");
+        HookUnhandledExceptions();
+
+        _settings = AppSettings.Load(out var firstRun);
+        _state = AppState.Load();
+        ApplyEditorSettings();
+        EditorWindow.CustomColor = ParseColor(_state.EditorColor);
+        EditorWindow.CustomColorChanged = color =>
+        {
+            _state.EditorColor = $"#{color.R:X2}{color.G:X2}{color.B:X2}";
+            _state.Save();
+        };
+        Output.RecentWindow.ClearedAt = _state.RecentClearedAt;
+        Output.RecentWindow.ClearedAtChanged = when =>
+        {
+            _state.RecentClearedAt = when;
+            _state.Save();
+        };
+        _tray = new TrayIcon(_settings);
+        _tray.CommandRequested += HandleCommand;
+        _controller = new CaptureController(_settings, _state, _tray);
+        _hotkeys = new HotkeyService();
+        _hotkeys.Pressed += RunAction;
+        RegisterHotkeys(alwaysWarn: firstRun);
+        ApplyAutostart();
+        if (Autostart.IsInstalledCopy)
+        {
+            FileAssociations.Register(Environment.ProcessPath!);
+            SendTo.Ensure(Environment.ProcessPath!, _state);
+        }
+
+        _instance.CommandReceived += cmd => Dispatcher.InvokeAsync(() => HandleCommand(cmd));
+        _instance.StartListening();
+
+        var startup = DateTime.Now - Process.GetCurrentProcess().StartTime;
+        Log.Info($"Pronto em {startup.TotalMilliseconds:0} ms, {Environment.WorkingSet / 1024 / 1024} MB de memória");
+
+        if (command is not null)
+            HandleCommand(command);
+        else if (firstRun)
+            _tray.ShowInfo($"O {AppInfo.Name} está na bandeja", "Ctrl+Shift+2 seleciona uma área; Ctrl+Shift+1 captura a tela inteira. Clique no ícone para ver as capturas recentes; com o botão direito, o menu.");
+        Dispatcher.InvokeAsync(WarmUp, DispatcherPriority.ApplicationIdle);
+    }
+
+    /// <summary>
+    /// A primeira janela WPF inicializa a renderização e carrega as fontes (~150 ms). Uma janela
+    /// fora da tela faz isso logo no início, e a primeira seleção abre tão rápido quanto as outras.
+    /// </summary>
+    private static void WarmUp()
+    {
+        var window = new Window
+        {
+            Width = 1,
+            Height = 1,
+            Left = -32000,
+            Top = -32000,
+            WindowStyle = WindowStyle.None,
+            ResizeMode = ResizeMode.NoResize,
+            ShowInTaskbar = false,
+            ShowActivated = false,
+            Content = new System.Windows.Controls.TextBlock { Text = AppInfo.Name, FontFamily = new System.Windows.Media.FontFamily("Segoe UI") },
+        };
+        window.ContentRendered += (_, _) => window.Close();
+        window.Show();
+    }
+
+    protected override void OnExit(ExitEventArgs e)
+    {
+        _hotkeys?.Dispose();
+        _tray?.Dispose();
+        _instance?.Dispose();
+        base.OnExit(e);
+    }
+
+    private void HandleCommand(string command)
+    {
+        Log.Info($"Comando: {command.Replace('\t', ' ')}");
+        var parts = command.Split('\t', 2);
+        var name = parts[0].Replace("-", "").ToLowerInvariant();
+        var argument = parts.Length > 1 ? parts[1] : null;
+        if (name == "full")
+            name = "fullscreen";
+        if (TryParseAction(name, out var action))
+        {
+            RunAction(action);
+            return;
+        }
+
+        switch (name)
+        {
+            case "edit" when argument is not null:
+                OpenEditor(argument);
+                break;
+            case "open":
+                AskAndOpen();
+                break;
+            case "batch":
+                Batch.BatchWindow.Open(argument?.Split('\t', StringSplitOptions.RemoveEmptyEntries) ?? []);
+                break;
+            case "folder":
+                Directory.CreateDirectory(_settings.SaveFolder);
+                OpenPath(_settings.SaveFolder);
+                break;
+            case "recent":
+                Output.RecentWindow.Open(_settings.SaveFolder);
+                break;
+            case "settings":
+                SettingsWindow.Open(_settings, new SettingsHost(ApplySettings, () => _hotkeys!.UnregisterAll(),
+                    Autostart.IsInstalledCopy, OpenInNotepad, OpenPath));
+                break;
+            case "reload":
+                ReloadSettings();
+                break;
+            case "log":
+                OpenInNotepad(AppPaths.LogFile);
+                break;
+            case "autostart":
+                _settings.StartWithWindows = !_settings.StartWithWindows;
+                _settings.Save();
+                ApplyAutostart();
+                break;
+            case "show" or "ping":
+                _tray!.ShowInfo($"O {AppInfo.Name} já está aberto", "Ele fica na bandeja, perto do relógio.");
+                break;
+            case "quit" or "exit":
+                Log.Info("Encerrando");
+                Shutdown();
+                break;
+            default:
+                Log.Warn($"Comando desconhecido: {command}");
+                break;
+        }
+    }
+
+    /// <summary>Nome de ação vindo do settings.json ou da linha de comando ("area", "repeatArea"...).</summary>
+    private static bool TryParseAction(string name, out CaptureAction action) =>
+        Enum.TryParse(name, ignoreCase: true, out action) && Enum.IsDefined(action) && char.IsLetter(name[0]);
+
+    /// <summary>Atalho, bandeja ou linha de comando: as capturas vão para o controlador; abrir imagens fica aqui.</summary>
+    private void RunAction(CaptureAction action)
+    {
+        switch (action)
+        {
+            case CaptureAction.Paste:
+                if (ImageFiles.FromClipboard() is { } image)
+                    EditorWindow.Open(image, null);
+                else
+                    _tray!.ShowInfo("Nada para abrir", "A área de transferência não tem imagem.");
+                break;
+            case CaptureAction.EditLast:
+                if (LatestCapture() is { } latest)
+                    OpenEditor(latest);
+                else
+                    _tray!.ShowInfo("Nenhuma captura ainda", $"Não há imagens em {_settings.SaveFolder}.");
+                break;
+            default:
+                _controller!.Run(action);
+                break;
+        }
+    }
+
+    /// <summary>O que o editor e o OCR dele leem das configurações (o editor não conhece o App).</summary>
+    private void ApplyEditorSettings()
+    {
+        EditorWindow.SaveFolder = _settings.SaveFolder;
+        EditorWindow.CloseAction = _settings.EditorClose;
+        EditorWindow.JoinOcrLines = _settings.OcrJoinLines;
+        EditorWindow.OcrLanguage = _settings.OcrDictionary();
+    }
+
+    private static System.Windows.Media.Color? ParseColor(string? hex)
+    {
+        try
+        {
+            return hex is { Length: 7 } && hex[0] == '#' ? (System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString(hex) : null;
+        }
+        catch (FormatException)
+        {
+            return null;
+        }
+    }
+
+    /// <param name="quiet">Sem aviso na bandeja (a janela de configurações mostra os recusados ela mesma).</param>
+    /// <returns>Os atalhos que não deu para usar.</returns>
+    private List<string> RegisterHotkeys(bool alwaysWarn, bool quiet = false)
+    {
+        var failed = new List<string>();
+        foreach (var (name, keys) in _settings.Hotkeys)
+        {
+            if (!TryParseAction(name, out var action))
+            {
+                Log.Warn($"Ação desconhecida em settings.json: {name}");
+                continue;
+            }
+            foreach (var text in keys)
+            {
+                if (!Hotkey.TryParse(text, out var hotkey))
+                {
+                    Log.Warn($"Atalho inválido em settings.json: {text}");
+                    failed.Add(text);
+                }
+                else if (!_hotkeys!.Register(hotkey, action))
+                {
+                    failed.Add(text);
+                }
+            }
+        }
+
+        // Avisa uma vez por conjunto de atalhos indisponíveis (ex.: PrtSc com o ShareX aberto), não a cada início.
+        var warning = string.Join(", ", failed);
+        if (!quiet && failed.Count > 0 && (alwaysWarn || warning != _state.HotkeyWarning))
+            _tray!.ShowError("Atalho indisponível", $"Não deu para usar: {warning}. Outro programa já usa; troque em Configurações.");
+        if (warning != _state.HotkeyWarning)
+        {
+            _state.HotkeyWarning = warning;
+            _state.Save();
+        }
+        return failed;
+    }
+
+    /// <summary>A janela de configurações mudou algo: grava e aplica tudo na hora.</summary>
+    private IReadOnlyCollection<string> ApplySettings(AppSettings settings)
+    {
+        _settings = settings;
+        settings.Save();
+        ApplyEditorSettings();
+        _controller!.Settings = settings;
+        _tray!.UpdateShortcuts(settings);
+        _hotkeys!.UnregisterAll();
+        var refused = RegisterHotkeys(alwaysWarn: false, quiet: true);
+        ApplyAutostart();
+        return refused;
+    }
+
+    private void OpenEditor(string path)
+    {
+        if (!ImageFiles.IsImage(path))
+        {
+            // O "Abrir com" do Windows oferece o Captura até para arquivos que não são imagem.
+            Log.Warn($"Não é imagem, não abri: {path}");
+            _tray!.ShowInfo($"O {AppInfo.Name} só abre imagens",
+                $"{Path.GetFileName(path)} não é uma imagem. Para escolher outro programa: clique direito no arquivo → Abrir com.");
+            return;
+        }
+        try
+        {
+            EditorWindow.OpenFile(path);
+        }
+        catch (Exception ex)
+        {
+            Log.Error($"Não consegui abrir {path} no editor", ex);
+            _tray!.ShowError("Não deu para abrir a imagem", ex.Message);
+        }
+    }
+
+    private void AskAndOpen()
+    {
+        var dialog = new Microsoft.Win32.OpenFileDialog
+        {
+            Title = $"Abrir imagem no {AppInfo.Name}",
+            Filter = ImageFiles.OpenFilter,
+            InitialDirectory = Environment.GetFolderPath(Environment.SpecialFolder.MyPictures),
+        };
+        if (dialog.ShowDialog() == true)
+            OpenEditor(dialog.FileName);
+    }
+
+    private string? LatestCapture()
+    {
+        var folder = new DirectoryInfo(_settings.SaveFolder);
+        return folder.Exists
+            ? folder.EnumerateFiles("*.png").OrderByDescending(f => f.LastWriteTimeUtc).FirstOrDefault()?.FullName
+            : null;
+    }
+
+    private void ReloadSettings()
+    {
+        SettingsWindow.CloseIfOpen();
+        _settings = AppSettings.Load(out _);
+        ApplyEditorSettings();
+        _controller!.Settings = _settings;
+        _tray!.UpdateShortcuts(_settings);
+        _hotkeys!.UnregisterAll();
+        RegisterHotkeys(alwaysWarn: true);
+        ApplyAutostart();
+        _tray.ShowInfo("Configurações recarregadas", "Atalhos, pasta e tempos atualizados.");
+    }
+
+    private void ApplyAutostart() => Autostart.Apply(_settings.StartWithWindows);
+
+    private void HookUnhandledExceptions()
+    {
+        DispatcherUnhandledException += (_, args) =>
+        {
+            Log.Error("Erro não tratado na interface", args.Exception);
+            _tray?.ShowError("Erro inesperado", args.Exception.Message);
+            args.Handled = true; // mantém o app vivo na bandeja
+        };
+        AppDomain.CurrentDomain.UnhandledException += (_, args) =>
+            Log.Error("Erro fatal", args.ExceptionObject as Exception);
+        TaskScheduler.UnobservedTaskException += (_, args) =>
+        {
+            Log.Error("Erro em tarefa de fundo", args.Exception);
+            args.SetObserved();
+        };
+    }
+
+    private static void OpenPath(string path)
+    {
+        try
+        {
+            Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
+        }
+        catch (Exception ex)
+        {
+            Log.Error($"Não consegui abrir {path}", ex);
+        }
+    }
+
+    /// <summary>
+    /// Arquivos de texto do app vão direto para o Bloco de Notas: abrir pelo tipo (.json) deixava o
+    /// Windows oferecer o próprio Captura, que só abre imagens.
+    /// </summary>
+    private static void OpenInNotepad(string path)
+    {
+        try
+        {
+            Process.Start(new ProcessStartInfo("notepad.exe", $"\"{path}\"") { UseShellExecute = true });
+        }
+        catch (Exception ex)
+        {
+            Log.Error($"Não consegui abrir {path} no Bloco de Notas", ex);
+        }
+    }
+}

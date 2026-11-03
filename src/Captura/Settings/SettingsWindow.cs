@@ -1,0 +1,384 @@
+﻿using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Media;
+using Captura.Editor;
+using Captura.Infrastructure;
+using Captura.Ui;
+
+namespace Captura.Settings;
+
+/// <summary>O que a janela de configurações pede ao App.</summary>
+/// <param name="Apply">Grava o settings.json, aplica e devolve os atalhos que o Windows recusou.</param>
+/// <param name="SuspendHotkeys">Solta os atalhos enquanto uma caixa grava um novo (senão o próprio atalho dispararia).</param>
+/// <param name="CanStartWithWindows">Só a cópia instalada inicia com o Windows.</param>
+/// <param name="OpenFile">Abre o settings.json ou o log no Bloco de Notas.</param>
+/// <param name="OpenFolder">Abre uma pasta no Explorer.</param>
+internal sealed record SettingsHost(
+    Func<AppSettings, IReadOnlyCollection<string>> Apply,
+    Action SuspendHotkeys,
+    bool CanStartWithWindows,
+    Action<string> OpenFile,
+    Action<string> OpenFolder);
+
+/// <summary>
+/// Configurações (bandeja → Configurações…), no estilo do Windows 11: cada mudança vale na hora,
+/// sem botão de salvar. O settings.json continua existindo para quem quiser editar à mão.
+/// </summary>
+internal sealed class SettingsWindow : DarkDialog
+{
+    private static readonly (string Action, string Label)[] Actions =
+    [
+        ("area", "Capturar área"),
+        ("fullscreen", "Capturar tela inteira"),
+        ("repeatArea", "Repetir a última área"),
+        ("scrollCapture", "Captura com rolagem"),
+        ("ocr", "Copiar texto da tela (OCR)"),
+        ("colorPicker", "Conta-gotas"),
+        ("measure", "Régua"),
+        ("pinArea", "Fixar área na tela"),
+        ("activeWindow", "Capturar a janela da frente"),
+        ("areaDelayed", "Área com atraso"),
+        ("fullscreenDelayed", "Tela inteira com atraso"),
+        ("paste", "Abrir a imagem copiada no editor"),
+        ("editLast", "Editar a última captura"),
+    ];
+
+    private static readonly (string Value, string Label)[] CloseChoices =
+    [
+        (AppSettings.CloseCopy, "Copiar"),
+        (AppSettings.CloseCopyAndSave, "Copiar e salvar"),
+        (AppSettings.CloseAsk, "Perguntar"),
+    ];
+
+    private static readonly (string Value, string Label)[] OcrLanguages = [("auto", "Automático"), ("pt", "Português"), ("en", "Inglês")];
+
+    private static readonly int[] ThumbnailSeconds = [3, 6, 10, 20];
+    private static readonly int[] DelaySeconds = [3, 5, 10];
+
+    /// <summary>Teclas que o editor (ou quase todo programa) já usa: como atalho global, deixariam de chegar lá.</summary>
+    private static readonly (string Keys, string Use, bool Everywhere)[] Taken =
+    [
+        ("Ctrl+C", "copiar", true), ("Ctrl+V", "colar", true), ("Ctrl+X", "recortar", true), ("Ctrl+Z", "desfazer", true),
+        ("Ctrl+A", "selecionar tudo", true), ("Ctrl+S", "salvar", true), ("Ctrl+Y", "refazer", true),
+        ("Ctrl+Shift+C", "copiar o texto (OCR) no editor", false), ("Ctrl+Shift+S", "salvar como no editor", false),
+        ("Ctrl+Shift+Z", "refazer no editor", false), ("Ctrl+E", "ajustes no editor", false), ("Ctrl+R", "girar no editor", false),
+        ("Ctrl+Shift+R", "girar para a esquerda no editor", false), ("Ctrl+O", "abrir imagem no editor", false),
+        ("Ctrl+W", "fechar o editor", false), ("Ctrl+0", "ajustar à janela no editor", false), ("Ctrl+1", "zoom 100% no editor", false),
+        ("F11", "tela cheia no editor", false),
+    ];
+
+    private const string DefaultNote = "Clique numa caixa e aperte a combinação. Delete apaga; Esc desiste. Cada ação aceita até dois atalhos.";
+
+    private static SettingsWindow? _open;
+
+    private readonly AppSettings _settings;
+    private readonly SettingsHost _host;
+    private readonly List<(string Action, HotkeyBox Box)> _boxes = [];
+    private readonly TextBlock _folder;
+    private readonly TextBlock _hotkeyNote;
+    private readonly FrameworkElement _thumbnailRow;
+    private int _lastThumbnail;
+    private string? _recordedNote; // o que aconteceu com o último atalho gravado
+
+    private SettingsWindow(AppSettings settings, SettingsHost host)
+        : base($"Configurações do {AppInfo.Name}")
+    {
+        _settings = settings;
+        _host = host;
+        _lastThumbnail = settings.ThumbnailSeconds > 0 ? settings.ThumbnailSeconds : 6;
+        SizeToContent = SizeToContent.Manual;
+        ResizeMode = ResizeMode.CanResize;
+        ShowInTaskbar = true;
+        WindowStartupLocation = WindowStartupLocation.CenterScreen;
+        Width = 720;
+        Height = Math.Min(820, SystemParameters.WorkArea.Height * 0.9);
+        MinWidth = 600;
+        MinHeight = 420;
+        Background = Theme.Window;
+        Icon = Theme.AppIcon();
+
+        var page = new StackPanel { Margin = new Thickness(28, 4, 28, 28), MaxWidth = 820 };
+
+        page.Children.Add(Section("Depois de capturar"));
+        page.Children.Add(Row("Copiar para a área de transferência", "A imagem fica pronta para colar com Ctrl+V.",
+            Switch(settings.CopyToClipboard, on => Change(s => s.CopyToClipboard = on))));
+        page.Children.Add(Row("Salvar cada captura em arquivo", "Um PNG na pasta abaixo, com a data e a hora no nome.",
+            Switch(settings.SaveToFile, on => Change(s => s.SaveToFile = on))));
+        _folder = new TextBlock { Text = settings.SaveFolder, Foreground = Theme.Dim, FontSize = 12, TextTrimming = TextTrimming.CharacterEllipsis, ToolTip = settings.SaveFolder };
+        page.Children.Add(Row("Pasta das capturas", _folder,
+            Buttons(("Mudar…", ChangeFolder), ("Abrir", () => host.OpenFolder(_settings.SaveFolder)))));
+        page.Children.Add(Row("Depois de cada captura", "A miniatura no canto da tela, o editor direto ou nada.",
+            MakeChoice(["Miniatura", "Editor", "Nada"], AfterCapture(), SetAfterCapture)));
+        // A última opção ("Até usar") não some sozinha: fica até ser arrastada, aberta ou fechada.
+        _thumbnailRow = Row("Tempo da miniatura na tela", "Com o mouse em cima, ela espera. \"Até usar\": só sai quando você arrasta, abre ou fecha.",
+            MakeChoice([.. ThumbnailSeconds.Select(s => $"{s} s"), "Até usar"],
+                settings.KeepThumbnail ? ThumbnailSeconds.Length : Nearest(ThumbnailSeconds, _lastThumbnail), i => Change(s =>
+                {
+                    s.KeepThumbnail = i == ThumbnailSeconds.Length;
+                    if (!s.KeepThumbnail)
+                    {
+                        _lastThumbnail = ThumbnailSeconds[i];
+                        s.ThumbnailSeconds = _lastThumbnail;
+                    }
+                })));
+        page.Children.Add(_thumbnailRow);
+        page.Children.Add(Row("Espera da captura com atraso", "Dá tempo de abrir um menu antes do print.",
+            MakeChoice([.. DelaySeconds.Select(s => $"{s} s")], Nearest(DelaySeconds, settings.DelaySeconds),
+                i => Change(s => s.DelaySeconds = DelaySeconds[i]))));
+        UpdateThumbnailRow();
+
+        page.Children.Add(Section("Editor e texto"));
+        var close = Array.FindIndex(CloseChoices, c => c.Value == settings.EditorClose);
+        page.Children.Add(Row("Ao fechar o editor de uma captura",
+            "Com anotações que você ainda não copiou nem salvou (Esc, Ctrl+W ou o X). Imagens abertas do PC sempre perguntam.",
+            MakeChoice([.. CloseChoices.Select(c => c.Label)], Math.Max(0, close), i => Change(s => s.EditorClose = CloseChoices[i].Value))));
+        page.Children.Add(Row("Juntar as linhas do texto copiado (OCR)",
+            "Parágrafos de PDF e slides saem corridos, e palavras partidas no fim da linha voltam inteiras. Listas e linhas curtas ficam como estão.",
+            Switch(settings.OcrJoinLines, on => Change(s => s.OcrJoinLines = on))));
+        page.Children.Add(Row("Idioma do texto (OCR)",
+            "Automático lê em português e, quando o texto é inglês, lê de novo com o dicionário do inglês. Escolha um idioma se um trecho curto sair trocado.",
+            MakeChoice([.. OcrLanguages.Select(l => l.Label)], Math.Max(0, Array.FindIndex(OcrLanguages, l => l.Value == settings.OcrLanguage)),
+                i => Change(s => s.OcrLanguage = OcrLanguages[i].Value))));
+
+        page.Children.Add(Section("Atalhos"));
+        page.Children.Add(BuildHotkeys());
+        _hotkeyNote = new TextBlock
+        {
+            Text = DefaultNote,
+            Foreground = Theme.Faint,
+            FontSize = 12,
+            TextWrapping = TextWrapping.Wrap,
+            Margin = new Thickness(2, 8, 0, 0),
+        };
+        page.Children.Add(_hotkeyNote);
+
+        page.Children.Add(Section("Sistema"));
+        var autostart = Switch(settings.StartWithWindows, on => Change(s => s.StartWithWindows = on));
+        autostart.IsEnabled = host.CanStartWithWindows;
+        page.Children.Add(Row("Iniciar com o Windows",
+            host.CanStartWithWindows ? $"O {AppInfo.Name} já fica na bandeja quando você entra no Windows." : "Só na versão instalada (tools\\publicar.ps1).",
+            autostart));
+        page.Children.Add(Row("Arquivos do app", "As configurações em texto, para editar à mão, e o registro do que o app fez.",
+            Buttons(("Configurações (JSON)", () => host.OpenFile(AppPaths.SettingsFile)), ("Log", () => host.OpenFile(AppPaths.LogFile)))));
+        var version = typeof(SettingsWindow).Assembly.GetName().Version?.ToString(3);
+        page.Children.Add(new TextBlock
+        {
+            Text = $"{AppInfo.Name} {version}  ·  dados em {AppPaths.DataDir}",
+            Foreground = Theme.Faint,
+            FontSize = 11.5,
+            Margin = new Thickness(2, 18, 0, 0),
+            TextTrimming = TextTrimming.CharacterEllipsis,
+        });
+
+        Content = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = false, Content = page };
+        Loaded += (_, _) => ShowRefused(_host.Apply(_settings));
+        Closed += (_, _) =>
+        {
+            if (_open == this)
+                _open = null;
+        };
+    }
+
+    /// <summary>Abre a janela (ou traz para a frente a que já está aberta).</summary>
+    public static void Open(AppSettings settings, SettingsHost host)
+    {
+        if (_open is { } open)
+        {
+            if (open.WindowState == WindowState.Minimized)
+                open.WindowState = WindowState.Normal;
+            open.Activate();
+            return;
+        }
+        _open = new SettingsWindow(settings, host);
+        _open.Show();
+        _open.Activate();
+    }
+
+    /// <summary>
+    /// Fecha a janela aberta: o settings.json foi relido do disco ("Recarregar"), e ela ainda mexeria
+    /// nas configurações antigas, regravando-as por cima das novas.
+    /// </summary>
+    public static void CloseIfOpen() => _open?.Close();
+
+    /// <summary>Só para os testes (fora da tela, com um App de mentira).</summary>
+    internal static SettingsWindow CreateForTest(AppSettings settings, SettingsHost host) => new(settings, host);
+
+    internal IReadOnlyList<(string Action, HotkeyBox Box)> HotkeyBoxes => _boxes;
+
+    internal string Note => _hotkeyNote.Text;
+
+    private void Change(Action<AppSettings> change)
+    {
+        change(_settings);
+        UpdateThumbnailRow();
+        ShowRefused(_host.Apply(_settings));
+    }
+
+    private int AfterCapture() => _settings.OpenEditorAfterCapture ? 1 : _settings.ThumbnailSeconds > 0 ? 0 : 2;
+
+    private void SetAfterCapture(int choice) => Change(s =>
+    {
+        s.OpenEditorAfterCapture = choice == 1;
+        s.ThumbnailSeconds = choice == 2 ? 0 : _lastThumbnail;
+    });
+
+    private void UpdateThumbnailRow() => _thumbnailRow.IsEnabled = AfterCapture() == 0;
+
+    private void ChangeFolder()
+    {
+        var dialog = new Microsoft.Win32.OpenFolderDialog
+        {
+            Title = "Pasta das capturas",
+            InitialDirectory = Directory.Exists(_settings.SaveFolder) ? _settings.SaveFolder : AppPaths.DefaultSaveFolder,
+        };
+        if (dialog.ShowDialog(this) != true)
+            return;
+        _folder.Text = dialog.FolderName;
+        _folder.ToolTip = dialog.FolderName;
+        Change(s => s.SaveFolder = dialog.FolderName);
+    }
+
+    // Atalhos
+
+    private Border BuildHotkeys()
+    {
+        var list = new StackPanel();
+        for (var i = 0; i < Actions.Length; i++)
+        {
+            var (action, label) = Actions[i];
+            var keys = _settings.Hotkeys.TryGetValue(action, out var found) ? found : [];
+            var grid = new Grid { Margin = new Thickness(16, 7, 12, 7) };
+            grid.ColumnDefinitions.Add(new ColumnDefinition());
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(170) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(170) });
+            grid.Children.Add(new TextBlock { Text = label, VerticalAlignment = VerticalAlignment.Center });
+            for (var slot = 0; slot < 2; slot++)
+            {
+                var box = new HotkeyBox(slot < keys.Length ? keys[slot] : null) { Margin = new Thickness(8, 0, 0, 0) };
+                box.RecordingStarted += _host.SuspendHotkeys;
+                box.RecordingEnded += () => ShowRefused(_host.Apply(_settings));
+                box.Recorded += OnRecorded;
+                Grid.SetColumn(box, slot + 1);
+                grid.Children.Add(box);
+                _boxes.Add((action, box));
+            }
+            if (i > 0)
+                list.Children.Add(new Border { Height = 1, Background = Theme.Line, Margin = new Thickness(16, 0, 16, 0) });
+            list.Children.Add(grid);
+        }
+        return Card(list, new Thickness(0, 0, 0, 0));
+    }
+
+    private void OnRecorded(HotkeyBox recorded)
+    {
+        var action = _boxes.First(b => b.Box == recorded).Action;
+        // O mesmo atalho em outra caixa sai de lá (um atalho, uma ação).
+        string? movedFrom = null;
+        foreach (var (other, box) in _boxes)
+        {
+            if (box != recorded && HotkeyBox.Same(box.Value, recorded.Value))
+            {
+                box.Clear();
+                movedFrom = Actions.First(a => a.Action == other).Label;
+            }
+        }
+        foreach (var (name, _) in Actions)
+            _settings.Hotkeys[name] = [.. _boxes.Where(b => b.Action == name && b.Box.Value is not null).Select(b => b.Box.Value!)];
+        var label = Actions.First(a => a.Action == action).Label;
+        _recordedNote = recorded.Value is null ? "Atalho apagado."
+            : movedFrom is not null && movedFrom != label ? $"{recorded.Value} saiu de \"{movedFrom}\" e agora é de \"{label}\"."
+            : "Pronto. O atalho já vale.";
+        // Um atalho global chega antes de qualquer programa: avisa quando ele tira uma tecla de uso comum.
+        if (recorded.Value is not null && Taken.FirstOrDefault(t => HotkeyBox.Same(t.Keys, recorded.Value)) is { Keys: not null } taken)
+        {
+            _recordedNote += taken.Everywhere
+                ? $" Atenção: {taken.Keys} serve para {taken.Use} em quase todos os programas, e eles deixam de recebê-lo."
+                : $" Atenção: {taken.Keys} também serve para {taken.Use}, que deixa de funcionar.";
+        }
+        UpdateNote();
+    }
+
+    private void ShowRefused(IReadOnlyCollection<string> refused)
+    {
+        foreach (var (_, box) in _boxes)
+            box.Refused = box.Value is not null && refused.Any(r => HotkeyBox.Same(r, box.Value));
+        UpdateNote();
+    }
+
+    /// <summary>A nota embaixo dos atalhos: o que aconteceu com o último gravado e, junto (sem apagar), o aviso dos recusados.</summary>
+    private void UpdateNote()
+    {
+        var refused = _boxes.Any(b => b.Box.Refused);
+        var parts = new List<string>();
+        if (_recordedNote is not null)
+            parts.Add(_recordedNote);
+        if (refused)
+            parts.Add("Os atalhos com borda amarela não funcionam: outro programa (como o ShareX, no PrtSc) já usa. Troque ou apague.");
+        _hotkeyNote.Text = parts.Count > 0 ? string.Join(" ", parts) : DefaultNote;
+        _hotkeyNote.Foreground = refused || _recordedNote?.Contains("Atenção") == true ? Theme.Warning
+            : _recordedNote is not null ? Theme.Dim : Theme.Faint;
+    }
+
+    // Peças da página
+
+    private static TextBlock Section(string title) => new()
+    {
+        Text = title,
+        FontSize = 14,
+        FontWeight = FontWeights.SemiBold,
+        Margin = new Thickness(2, 22, 0, 8),
+    };
+
+    private static Border Card(UIElement child, Thickness padding) => new()
+    {
+        Background = Theme.Card,
+        BorderBrush = Theme.Line,
+        BorderThickness = new Thickness(1),
+        CornerRadius = new CornerRadius(8),
+        Padding = padding,
+        Margin = new Thickness(0, 0, 0, 4),
+        Child = child,
+    };
+
+    private static Border Row(string title, string description, FrameworkElement control) =>
+        Row(title, new TextBlock { Text = description, Foreground = Theme.Dim, FontSize = 12, TextWrapping = TextWrapping.Wrap }, control);
+
+    private static Border Row(string title, TextBlock description, FrameworkElement control)
+    {
+        control.VerticalAlignment = VerticalAlignment.Center;
+        control.Margin = new Thickness(16, 0, 0, 0);
+        var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+        text.Children.Add(new TextBlock { Text = title, FontSize = 13.5 });
+        description.Margin = new Thickness(0, 2, 0, 0);
+        text.Children.Add(description);
+        var dock = new DockPanel();
+        DockPanel.SetDock(control, Dock.Right);
+        dock.Children.Add(control);
+        dock.Children.Add(text);
+        return Card(dock, new Thickness(16, 12, 16, 12));
+    }
+
+    private static ToggleButton Switch(bool on, Action<bool> changed)
+    {
+        var toggle = new ToggleButton { Style = Theme.Switch, IsChecked = on };
+        toggle.Checked += (_, _) => changed(true);
+        toggle.Unchecked += (_, _) => changed(false);
+        return toggle;
+    }
+
+    private static StackPanel Buttons(params (string Text, Action Click)[] buttons)
+    {
+        var panel = new StackPanel { Orientation = Orientation.Horizontal };
+        foreach (var (text, click) in buttons)
+        {
+            var button = MakeButton(text, click, accent: false);
+            button.Margin = new Thickness(6, 0, 0, 0);
+            panel.Children.Add(button);
+        }
+        return panel;
+    }
+
+    private static int Nearest(int[] options, int value) =>
+        Array.IndexOf(options, options.MinBy(o => Math.Abs(o - value)));
+}

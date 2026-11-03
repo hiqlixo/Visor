@@ -1,0 +1,746 @@
+using System.Globalization;
+using System.Windows;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using Captura.Capture;
+
+namespace Captura.Editor;
+
+/// <summary>
+/// Mostra a captura com as anotações e transforma o mouse em anotações. Internamente tudo
+/// está em pixels da imagem; Zoom = 1 é um pixel da imagem por pixel da tela.
+/// </summary>
+internal sealed class EditorCanvas : FrameworkElement
+{
+    private const double MinimumShape = 3;
+    private static readonly Color Accent = Color.FromRgb(0x3B, 0x82, 0xF6);
+    private static readonly Brush CheckerDark = Frozen(new SolidColorBrush(Color.FromRgb(0x2A, 0x2A, 0x2A)));
+    private static readonly Brush CheckerLight = Frozen(new SolidColorBrush(Color.FromRgb(0x3C, 0x3C, 0x3C)));
+    private static readonly Brush Dim = Frozen(new SolidColorBrush(Color.FromArgb(0x99, 0, 0, 0)));
+    private static readonly Typeface LabelFont = new("Segoe UI");
+
+    private readonly EditorDocument _document;
+    private EditorTool _tool = EditorTool.Arrow;
+    private double _zoom = 1;
+    private Point _start;
+    private bool _dragging;
+    private Annotation? _preview;
+    private Rect? _cropPreview;
+    private int? _selected;
+    private int? _hiddenIndex;
+    private Vector _move;
+    private bool _moving;               // arrastando a anotação selecionada
+    private Handle _handle;             // alça sendo arrastada
+    private Annotation? _handleStart;   // a anotação como estava quando a alça foi pega
+    private Annotation? _handlePreview; // e como fica com a alça onde está agora
+    private BitmapSource? _liveFrame;
+    private List<Point>? _stroke;       // pontos da caneta enquanto desenha
+    private bool _duplicating;          // Alt + arrastar: move uma cópia, o original fica
+    private Rect? _area;                // trecho marcado com a seleção: Ctrl+C copia só ele, Enter recorta
+    private bool _marking;              // arrastando para marcar o trecho
+
+    public EditorCanvas(EditorDocument document)
+    {
+        _document = document;
+        _document.Changed += () =>
+        {
+            if (_selected >= _document.Annotations.Count)
+                Select(null);
+            ClearArea(); // recorte, giro ou desfazer mudam o que o trecho marcava
+            InvalidateMeasure();
+            InvalidateVisual();
+        };
+        Focusable = true;
+        FocusVisualStyle = null;
+        ClipToBounds = true;
+        Cursor = Cursors.Cross;
+        UpdateScalingMode();
+    }
+
+    /// <summary>Clique com a ferramenta de texto (ou duplo clique num texto, com o índice dele).</summary>
+    public event Action<Point, int?>? TextRequested;
+
+    public event Action? ZoomChanged;
+
+    public Color Color { get; set; } = EditorPalette.Swatches[0];
+
+    public int SizeLevel { get; set; } = 1;
+
+    /// <summary>Anotação escondida enquanto é editada numa caixa de texto.</summary>
+    public int? HiddenIndex
+    {
+        get => _hiddenIndex;
+        set
+        {
+            _hiddenIndex = value;
+            InvalidateVisual();
+        }
+    }
+
+    /// <summary>Quadro de um GIF animado mostrado no lugar da imagem base (só enquanto ela não é editada).</summary>
+    public BitmapSource? LiveFrame
+    {
+        get => _liveFrame;
+        set
+        {
+            _liveFrame = value;
+            InvalidateVisual();
+        }
+    }
+
+    /// <summary>Proporção do recorte (largura ÷ altura, deitado); null = livre.</summary>
+    public double? CropRatio { get; set; }
+
+    /// <summary>Pontas da próxima seta: uma, duas ou nenhuma (linha).</summary>
+    public ArrowEnds ArrowEnds { get; set; }
+
+    /// <summary>Preenchimento dos próximos retângulos e elipses.</summary>
+    public ShapeFill Fill { get; set; }
+
+    /// <summary>A ferramenta de esconder desfoca em vez de pixelizar.</summary>
+    public bool BlurMode { get; set; }
+
+    /// <summary>Esconder só o texto: o fundo da região continua como era.</summary>
+    public bool TextOnly { get; set; }
+
+    /// <summary>Número do próximo contador escolhido na barra; null = continua a sequência.</summary>
+    public int? NextCounter { get; set; }
+
+    /// <summary>O número que o próximo clique com o contador vai pôr.</summary>
+    public int NextCounterNumber =>
+        NextCounter ?? _document.Annotations.OfType<CounterAnnotation>().Select(c => c.Number).DefaultIfEmpty(0).Max() + 1;
+
+    /// <summary>O trecho marcado com a seleção (pixels da imagem), ou null.</summary>
+    public Rect? Area => _marking ? null : _area;
+
+    /// <summary>O trecho foi marcado ou desmarcado.</summary>
+    public event Action? AreaChanged;
+
+    public EditorTool Tool
+    {
+        get => _tool;
+        set
+        {
+            _tool = value;
+            CancelGesture();
+            ClearArea();
+            if (value != EditorTool.Select)
+                Select(null);
+            Cursor = value switch
+            {
+                EditorTool.Select => Cursors.Arrow,
+                EditorTool.Text => Cursors.IBeam,
+                EditorTool.Pen => Cursors.Pen,
+                _ => Cursors.Cross,
+            };
+        }
+    }
+
+    public double Zoom
+    {
+        get => _zoom;
+        set
+        {
+            _zoom = Math.Clamp(value, 0.05, 16);
+            UpdateScalingMode();
+            InvalidateMeasure();
+            InvalidateVisual();
+            ZoomChanged?.Invoke();
+        }
+    }
+
+    public int? Selected => _selected;
+
+    /// <summary>A anotação selecionada, ou null.</summary>
+    public Annotation? SelectedAnnotation =>
+        _selected is int index && index < _document.Annotations.Count ? _document.Annotations[index] : null;
+
+    public bool IsBusy => _dragging;
+
+    /// <summary>DIPs por pixel da imagem.</summary>
+    public double DipsPerPixel => _zoom / VisualTreeHelper.GetDpi(this).DpiScaleX;
+
+    // Alcances na tela (em DIPs) convertidos para pixels da imagem, iguais em qualquer zoom.
+
+    private double HandleReach => 7 / DipsPerPixel;
+
+    private double HitTolerance => 4 / DipsPerPixel;
+
+    private double BendSnap => 6 / DipsPerPixel;
+
+    // A moldura empurra a imagem para dentro pela margem dela.
+
+    public Point ToImage(Point dip)
+    {
+        var (x, y) = _document.FrameInset;
+        return new(_document.Crop.X - x + dip.X / DipsPerPixel, _document.Crop.Y - y + dip.Y / DipsPerPixel);
+    }
+
+    public Point FromImage(Point image)
+    {
+        var (x, y) = _document.FrameInset;
+        return new((image.X - _document.Crop.X + x) * DipsPerPixel, (image.Y - _document.Crop.Y + y) * DipsPerPixel);
+    }
+
+    public void Select(int? index)
+    {
+        if (index is not null)
+            ClearArea();
+        if (_selected == index)
+            return;
+        _selected = index;
+        InvalidateVisual();
+        SelectionChanged?.Invoke();
+    }
+
+    /// <summary>Desmarca o trecho (Esc, outra ferramenta, uma edição).</summary>
+    public void ClearArea()
+    {
+        if (_area is null && !_marking)
+            return;
+        _area = null;
+        _marking = false;
+        InvalidateVisual();
+        AreaChanged?.Invoke();
+    }
+
+    /// <summary>A barra mostra a cor e o tamanho da anotação selecionada.</summary>
+    public event Action? SelectionChanged;
+
+    public void DeleteSelected()
+    {
+        if (_selected is not int index)
+            return;
+        Select(null);
+        _document.Remove(index);
+    }
+
+    public void CancelGesture()
+    {
+        if (_dragging)
+        {
+            _dragging = false;
+            ReleaseMouseCapture();
+        }
+        _preview = null;
+        _cropPreview = null;
+        _move = default;
+        _moving = false;
+        _duplicating = false;
+        _stroke = null;
+        _handle = Handle.None;
+        _handleStart = _handlePreview = null;
+        if (_marking)
+            ClearArea();
+        InvalidateVisual();
+    }
+
+    protected override Size MeasureOverride(Size availableSize) =>
+        new(_document.OutputSize.Width * DipsPerPixel, _document.OutputSize.Height * DipsPerPixel);
+
+    protected override void OnDpiChanged(DpiScale oldDpi, DpiScale newDpi)
+    {
+        InvalidateMeasure();
+        InvalidateVisual();
+    }
+
+    protected override void OnRender(DrawingContext dc)
+    {
+        var crop = _document.Crop;
+        var k = DipsPerPixel;
+        var annotations = _document.Annotations;
+        var shown = new List<Annotation>(annotations.Count + 2);
+        Annotation? selectedShape = null;
+        Annotation? copy = null;
+        for (var i = 0; i < annotations.Count; i++)
+        {
+            if (i == HiddenIndex)
+                continue;
+            var annotation = annotations[i];
+            if (i == _selected && _duplicating)
+            {
+                // Alt + arrastar: o original fica, e a cópia vai por cima de tudo, como ao colar.
+                copy = selectedShape = annotation.Offset(_move);
+            }
+            else if (i == _selected)
+            {
+                annotation = _handlePreview ?? (_move != default ? annotation.Offset(_move) : annotation);
+                selectedShape = annotation;
+            }
+            shown.Add(annotation);
+        }
+        if (copy is not null)
+            shown.Add(copy);
+        if (_preview is not null)
+            shown.Add(_preview);
+
+        // O mesmo desenho da exportação (moldura incluída), na escala da tela.
+        dc.PushTransform(new ScaleTransform(k, k));
+        if (_document.Pixels.HasAlpha && _document.Frame is null)
+            dc.DrawRectangle(Checkerboard(k), null, new Rect(0, 0, _document.OutputSize.Width, _document.OutputSize.Height));
+        EditorRenderer.Draw(dc, _document, shown, overlay =>
+        {
+            if (_cropPreview is { } cropPreview)
+                DrawCropPreview(overlay, crop, cropPreview, k);
+            if (_area is { } area)
+                DrawCropPreview(overlay, crop, area, k, marked: true);
+            if (selectedShape is not null)
+                DrawSelection(overlay, selectedShape, k);
+            if (_pick is not null)
+                DrawPick(overlay, crop, _pickArea, k);
+        }, _liveFrame);
+        dc.Pop();
+    }
+
+    protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e)
+    {
+        Focus();
+        e.Handled = true;
+        if (PointerDown(ToImage(e.GetPosition(this)), e.ClickCount, duplicate: Keyboard.Modifiers.HasFlag(ModifierKeys.Alt)))
+            CaptureMouse();
+    }
+
+    protected override void OnMouseMove(MouseEventArgs e) =>
+        PointerMove(ToImage(e.GetPosition(this)), Keyboard.Modifiers.HasFlag(ModifierKeys.Shift));
+
+    protected override void OnMouseLeftButtonUp(MouseButtonEventArgs e)
+    {
+        if (!_dragging)
+            return;
+        e.Handled = true;
+        PointerUp();
+    }
+
+    // Os gestos em si, em pixels da imagem. O mouse chama estes métodos; os testes também,
+    // sem precisar de entrada do Windows.
+
+    /// <summary>
+    /// Começa um gesto. Retorna true se ele vira um arrasto (o mouse deve ser capturado). Com
+    /// qualquer ferramenta, as alças da anotação selecionada vêm primeiro; com as de desenho, o traço
+    /// dela também (a forma recém-desenhada continua selecionada e dá para ajustar na hora).
+    /// </summary>
+    /// <param name="duplicate">Alt: arrastar a anotação leva uma cópia dela e deixa o original.</param>
+    internal bool PointerDown(Point p, int clickCount = 1, bool duplicate = false)
+    {
+        if (_pick is not null)
+        {
+            if (_pickPoint)
+            {
+                FinishPick(new Rect(p, new Size(0, 0)));
+                return false;
+            }
+            _start = p;
+            _pickArea = null;
+            _dragging = true;
+            return true;
+        }
+        if (SelectedAnnotation is { } selected && AnnotationHandles.At(selected, p, HandleReach) is var handle and not Handle.None)
+        {
+            _handle = handle;
+            _handleStart = selected;
+            _handlePreview = null;
+            _start = p;
+            _dragging = true;
+            return true;
+        }
+        if (_tool == EditorTool.Text)
+        {
+            // Clicar num texto que já existe edita esse texto.
+            if (HitTest(p) is int hit && _document.Annotations[hit] is TextAnnotation existing)
+                TextRequested?.Invoke(existing.Position, hit);
+            else
+                TextRequested?.Invoke(p, null);
+            return false;
+        }
+        if (_tool == EditorTool.Select)
+        {
+            var hit = HitTest(p);
+            Select(hit);
+            if (hit is not int index)
+            {
+                // No vazio: marca um trecho (Ctrl+C copia só ele, Enter recorta).
+                ClearArea();
+                _start = p;
+                _marking = true;
+                _dragging = true;
+                return true;
+            }
+            if (clickCount == 2 && _document.Annotations[index] is TextAnnotation text)
+            {
+                TextRequested?.Invoke(text.Position, index);
+                return false;
+            }
+            return StartMove(p, duplicate);
+        }
+        if (SelectedAnnotation is { } current && current.HitStroke(p, HitTolerance))
+            return StartMove(p, duplicate);
+        Select(null);
+        if (_tool == EditorTool.Counter)
+        {
+            // O próximo número continua a sequência (apagar o 2 não faz o próximo repetir o 3), ou
+            // segue o que foi escolhido na barra. Sem selecionar o novo: cliques seguidos, mesmo
+            // perto, continuam numerando.
+            var next = NextCounterNumber;
+            if (NextCounter is not null)
+                NextCounter = next + 1;
+            _document.Add(new CounterAnnotation(p, next, Color, EditorPalette.CounterRadius[SizeLevel]));
+            return false;
+        }
+        _start = p;
+        _move = default;
+        if (_tool == EditorTool.Pen)
+        {
+            _stroke = [p];
+            _preview = new FreehandAnnotation([p], Color, EditorPalette.Stroke[SizeLevel]);
+        }
+        _dragging = true;
+        return true;
+    }
+
+    private bool StartMove(Point p, bool duplicate)
+    {
+        _start = p;
+        _move = default;
+        _moving = true;
+        _duplicating = duplicate;
+        _dragging = true;
+        return true;
+    }
+
+    internal void PointerMove(Point p, bool shift)
+    {
+        if (!_dragging)
+        {
+            UpdateHoverCursor(p);
+            return;
+        }
+
+        if (_pick is not null)
+            _pickArea = ClampToCrop(new Rect(_start, p));
+        else if (_handle != Handle.None)
+            _handlePreview = AnnotationHandles.Drag(_handleStart!, _handle, p, shift, BendSnap);
+        else if (_moving)
+            _move = p - _start;
+        else if (_marking)
+            _area = ClampToCrop(new Rect(_start, shift ? Geometry2D.SnapSquare(_start, p) : p));
+        else if (_tool == EditorTool.Crop)
+            _cropPreview = CropArea(_start, p, shift);
+        else if (_stroke is not null)
+            Draw(p);
+        else
+            _preview = CreateShape(_start, p, shift);
+        InvalidateVisual();
+    }
+
+    /// <summary>Caneta: mais um ponto do traço (os muito próximos do anterior não contam).</summary>
+    private void Draw(Point p)
+    {
+        if ((p - _stroke![^1]).Length < 0.6 / DipsPerPixel)
+            return;
+        _stroke.Add(p);
+        _preview = new FreehandAnnotation([.. _stroke], Color, EditorPalette.Stroke[SizeLevel]);
+    }
+
+    internal void PointerUp()
+    {
+        if (!_dragging)
+            return;
+        _dragging = false;
+        if (IsMouseCaptured)
+            ReleaseMouseCapture();
+
+        if (_pick is not null)
+        {
+            // Um clique sem arrastar lê a imagem inteira (o recorte atual).
+            var crop = _document.Crop;
+            var area = _pickArea is { Width: >= MinimumShape, Height: >= MinimumShape } picked ? picked : new Rect(crop.X, crop.Y, crop.Width, crop.Height);
+            FinishPick(area);
+            return;
+        }
+        if (_marking)
+        {
+            // Um clique sem arrastar só desmarca.
+            _marking = false;
+            if (_area is not { Width: >= MinimumShape, Height: >= MinimumShape })
+                _area = null;
+            InvalidateVisual();
+            AreaChanged?.Invoke();
+            return;
+        }
+        if (_handle != Handle.None)
+        {
+            if (_selected is int index && _handlePreview is { } edited && edited != _handleStart)
+                _document.Replace(index, edited);
+            _handle = Handle.None;
+            _handleStart = _handlePreview = null;
+        }
+        else if (_moving)
+        {
+            if (_selected is int index && _move.Length > 0)
+            {
+                var moved = _document.Annotations[index].Offset(_move);
+                if (_duplicating)
+                {
+                    _document.Add(moved);
+                    Select(_document.Annotations.Count - 1); // a cópia fica selecionada; o original, no lugar
+                }
+                else
+                {
+                    _document.Replace(index, moved);
+                }
+            }
+            _moving = false;
+            _duplicating = false;
+        }
+        else if (_tool == EditorTool.Crop && _cropPreview is { } area)
+        {
+            var crop = _document.Pixels.Clamp(area).Intersect(_document.Crop);
+            if (crop.Width >= MinimumShape && crop.Height >= MinimumShape)
+                _document.SetCrop(crop);
+        }
+        else if (_preview is FreehandAnnotation stroke)
+        {
+            // Menos pontos: some o tremido do mouse, e o desenho passa curvas suaves pelos que ficam.
+            _document.Add(stroke with { Points = Geometry2D.Simplify(_stroke!, 0.5 / DipsPerPixel) });
+            Select(_document.Annotations.Count - 1);
+        }
+        else if (_preview is not null && IsBigEnough(_preview))
+        {
+            _document.Add(_preview);
+            Select(_document.Annotations.Count - 1); // já com as alças, para ajustar na hora
+        }
+        _preview = null;
+        _stroke = null;
+        _cropPreview = null;
+        _move = default;
+        InvalidateVisual();
+    }
+
+    /// <summary>O cursor diz o que o clique vai fazer: alça (redimensionar), traço da selecionada (mover) ou a ferramenta.</summary>
+    private void UpdateHoverCursor(Point p)
+    {
+        if (_pick is not null)
+        {
+            Cursor = Cursors.Cross;
+            return;
+        }
+        if (SelectedAnnotation is { } selected)
+        {
+            var handle = AnnotationHandles.At(selected, p, HandleReach);
+            if (handle != Handle.None)
+            {
+                Cursor = AnnotationHandles.CursorFor(handle);
+                return;
+            }
+            if (_tool is not (EditorTool.Select or EditorTool.Text) && selected.HitStroke(p, HitTolerance))
+            {
+                Cursor = Cursors.SizeAll;
+                return;
+            }
+        }
+        Cursor = _tool switch
+        {
+            EditorTool.Select => HitTest(p) is null ? Cursors.Arrow : Cursors.SizeAll,
+            EditorTool.Text => Cursors.IBeam,
+            _ => Cursors.Cross,
+        };
+    }
+
+    // Escolher uma área da imagem (OCR de um trecho): arrastar marca, soltar entrega, Esc desiste.
+
+    private Action<Rect?>? _pick;
+    private Rect? _pickArea;
+    private bool _pickPoint; // conta-gotas: um clique escolhe um ponto, sem arrastar
+
+    public bool IsPicking => _pick is not null;
+
+    /// <summary>Entra no modo de escolher uma área; <paramref name="done"/> recebe a área em pixels da imagem (null = desistiu).</summary>
+    public void PickArea(Action<Rect?> done) => StartPick(done, point: false);
+
+    /// <summary>Entra no modo de escolher um ponto (o conta-gotas); <paramref name="done"/> recebe o ponto, ou null.</summary>
+    public void PickPoint(Action<Point?> done) => StartPick(area => done(area?.TopLeft), point: true);
+
+    private void StartPick(Action<Rect?> done, bool point)
+    {
+        CancelPick();
+        CancelGesture();
+        Select(null);
+        ClearArea();
+        _pick = done;
+        _pickPoint = point;
+        _pickArea = null;
+        Cursor = Cursors.Cross;
+        InvalidateVisual();
+    }
+
+    public void CancelPick() => FinishPick(null);
+
+    private void FinishPick(Rect? area)
+    {
+        if (_pick is not { } done)
+            return;
+        _pick = null;
+        _pickPoint = false;
+        _pickArea = null;
+        Tool = _tool; // cursor da ferramenta de volta
+        InvalidateVisual();
+        done(area);
+    }
+
+    private Rect ClampToCrop(Rect rect)
+    {
+        var crop = _document.Crop;
+        rect.Intersect(new Rect(crop.X, crop.Y, crop.Width, crop.Height));
+        return rect.IsEmpty ? new Rect(crop.X, crop.Y, 0, 0) : rect;
+    }
+
+    protected override void OnLostMouseCapture(MouseEventArgs e)
+    {
+        base.OnLostMouseCapture(e);
+        if (_dragging)
+            CancelGesture();
+    }
+
+    /// <summary>Área do recorte sendo arrastado: livre (Shift = quadrado) ou na proporção escolhida, sem sair da imagem.</summary>
+    private Rect CropArea(Point from, Point to, bool shift)
+    {
+        if (CropRatio is not double ratio)
+            return new Rect(from, shift ? Geometry2D.SnapSquare(from, to) : to);
+        var crop = _document.Crop;
+        return Geometry2D.RatioRect(from, to, ratio, new Rect(crop.X, crop.Y, crop.Width, crop.Height));
+    }
+
+    private Annotation? CreateShape(Point from, Point to, bool shift)
+    {
+        var stroke = EditorPalette.Stroke[SizeLevel];
+        if (_tool == EditorTool.Arrow)
+        {
+            var end = shift ? Geometry2D.SnapAngle(from, to) : to;
+            return ArrowEnds == ArrowEnds.Line
+                ? new LineAnnotation(from, end, Color, stroke)
+                : new ArrowAnnotation(from, end, Color, stroke, BothEnds: ArrowEnds == ArrowEnds.Both);
+        }
+        var box = new Rect(from, shift ? Geometry2D.SnapSquare(from, to) : to);
+        return _tool switch
+        {
+            EditorTool.Rectangle => new RectangleAnnotation(box, Color, stroke, Fill),
+            EditorTool.Ellipse => new EllipseAnnotation(box, Color, stroke, Fill),
+            EditorTool.Highlight => new HighlightAnnotation(box, Color),
+            EditorTool.Pixelate => BlurMode
+                ? new BlurAnnotation(box, EditorPalette.BlurRadius[SizeLevel], TextOnly)
+                : new PixelateAnnotation(box, EditorPalette.Block[SizeLevel], TextOnly),
+            EditorTool.Erase => new EraseAnnotation(box),
+            EditorTool.Spotlight => new SpotlightAnnotation(box, SizeLevel),
+            _ => null,
+        };
+    }
+
+    private static bool IsBigEnough(Annotation annotation) => annotation switch
+    {
+        ArrowAnnotation a => (a.To - a.From).Length >= MinimumShape,
+        LineAnnotation l => (l.To - l.From).Length >= MinimumShape,
+        BoxAnnotation b => b.Rect.Width >= MinimumShape && b.Rect.Height >= MinimumShape,
+        _ => true,
+    };
+
+    /// <summary>Há uma anotação (ou alça da selecionada) sob o ponto? Fora delas, arrastar com a seleção move a vista.</summary>
+    internal bool HasAnnotationAt(Point p) =>
+        _pick is not null || HitTest(p) is not null
+        || (SelectedAnnotation is { } selected && AnnotationHandles.At(selected, p, HandleReach) != Handle.None);
+
+    /// <summary>Xadrez escuro atrás das imagens transparentes, com casas de 8 DIPs em qualquer zoom.</summary>
+    private static DrawingBrush Checkerboard(double k)
+    {
+        var drawing = new DrawingGroup();
+        using (var ctx = drawing.Open())
+        {
+            ctx.DrawRectangle(CheckerDark, null, new Rect(0, 0, 2, 2));
+            ctx.DrawRectangle(CheckerLight, null, new Rect(0, 0, 1, 1));
+            ctx.DrawRectangle(CheckerLight, null, new Rect(1, 1, 1, 1));
+        }
+        var tile = 16 / k;
+        var brush = new DrawingBrush(drawing) { TileMode = TileMode.Tile, Viewport = new Rect(0, 0, tile, tile), ViewportUnits = BrushMappingMode.Absolute };
+        brush.Freeze();
+        return brush;
+    }
+
+    /// <summary>A anotação mais acima sob o ponto (tolerância de ~4 DIPs na tela).</summary>
+    private int? HitTest(Point p)
+    {
+        var tolerance = 4 / DipsPerPixel;
+        for (var i = _document.Annotations.Count - 1; i >= 0; i--)
+        {
+            if (_document.Annotations[i].HitTest(p, tolerance))
+                return i;
+        }
+        return null;
+    }
+
+    /// <param name="marked">O trecho marcado com a seleção (borda azul tracejada), não um recorte.</param>
+    private void DrawCropPreview(DrawingContext dc, PixelRect crop, Rect area, double k, bool marked = false)
+    {
+        var full = new Rect(crop.X, crop.Y, crop.Width, crop.Height);
+        area.Intersect(full);
+        if (area.IsEmpty)
+            return;
+        // Uma figura só (em volta menos a área): quatro retângulos deixavam uma linha mais escura onde se encostavam.
+        dc.DrawGeometry(Dim, null, new CombinedGeometry(GeometryCombineMode.Exclude, new RectangleGeometry(full), new RectangleGeometry(area)));
+        dc.DrawRectangle(null, marked ? new Pen(new SolidColorBrush(Accent), 1.5 / k) { DashStyle = new DashStyle([4, 3], 0) } : new Pen(Brushes.White, 1.5 / k), area);
+
+        // O tamanho que o recorte vai ter, em cima do canto (ou por dentro, se não couber).
+        var size = _document.Pixels.Clamp(area).Intersect(crop);
+        var label = new FormattedText($"{size.Width} × {size.Height}", CultureInfo.CurrentCulture, FlowDirection.LeftToRight,
+            LabelFont, 12 / k, Brushes.White, VisualTreeHelper.GetDpi(this).PixelsPerDip);
+        var pad = 4 / k;
+        var box = new Rect(area.X, area.Y - label.Height - 3 * pad, label.Width + 2 * pad, label.Height + 2 * pad);
+        if (box.Y < full.Y)
+            box.Y = area.Y + pad;
+        dc.DrawRoundedRectangle(Dim, null, box, 3 / k, 3 / k);
+        dc.DrawText(label, new Point(box.X + pad, box.Y + pad));
+    }
+
+    /// <summary>Contorno tracejado (menos em setas e linhas) e as alças, do mesmo tamanho na tela em qualquer zoom.</summary>
+    private static void DrawSelection(DrawingContext dc, Annotation annotation, double k)
+    {
+        var accent = new SolidColorBrush(Accent);
+        if (annotation is not (ArrowAnnotation or LineAnnotation))
+        {
+            var bounds = annotation is BoxAnnotation box ? box.Rect : annotation.Bounds;
+            dc.DrawRectangle(null, new Pen(accent, 1 / k) { DashStyle = new DashStyle([4, 3], 0) }, bounds);
+        }
+        var outline = new Pen(accent, 1.5 / k);
+        var ring = new Pen(Brushes.White, 1.5 / k);
+        foreach (var (kind, at) in AnnotationHandles.Of(annotation))
+        {
+            var half = 4.5 / k;
+            if (kind == Handle.Bend)
+                dc.DrawEllipse(accent, ring, at, half, half);   // a do meio da seta: azul, para entortar
+            else if (AnnotationHandles.IsPoint(kind))
+                dc.DrawEllipse(Brushes.White, outline, at, half, half);
+            else
+                dc.DrawRoundedRectangle(Brushes.White, outline, new Rect(at.X - half, at.Y - half, 2 * half, 2 * half), 1.5 / k, 1.5 / k);
+        }
+    }
+
+    /// <summary>Área do OCR sendo marcada: o resto escurece. (No conta-gotas não há área: nada a desenhar.)</summary>
+    private static void DrawPick(DrawingContext dc, PixelRect crop, Rect? area, double k)
+    {
+        var full = new Rect(crop.X, crop.Y, crop.Width, crop.Height);
+        if (area is not { IsEmpty: false } picked || picked.Width < 1 || picked.Height < 1)
+            return;
+        var outside = new CombinedGeometry(GeometryCombineMode.Exclude, new RectangleGeometry(full), new RectangleGeometry(picked));
+        dc.DrawGeometry(Dim, null, outside);
+        dc.DrawRectangle(null, new Pen(new SolidColorBrush(Accent), 1.5 / k), picked);
+    }
+
+    private static Brush Frozen(Brush brush)
+    {
+        brush.Freeze();
+        return brush;
+    }
+
+    private void UpdateScalingMode() =>
+        // Ampliado, mostra os pixels como são; reduzido, suaviza.
+        RenderOptions.SetBitmapScalingMode(this, _zoom >= 1 ? BitmapScalingMode.NearestNeighbor : BitmapScalingMode.HighQuality);
+}

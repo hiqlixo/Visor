@@ -1,0 +1,52 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <!-- A versão do Windows no TFM libera as APIs WinRT (OCR do Windows). -->
+    <TargetFramework>net10.0-windows10.0.22621.0</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <!-- Só para o NotifyIcon da bandeja. -->
+    <UseWindowsForms>true</UseWindowsForms>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <!-- Exigido pelo LibraryImport (P/Invoke gerado em tempo de compilação). -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <!-- WFO0003 manda configurar o DPI pelo WinForms, mas quem manda aqui é o WPF; o manifest é o lugar certo. -->
+    <NoWarn>$(NoWarn);WFO0003</NoWarn>
+    <ApplicationIcon>Assets\Captura.ico</ApplicationIcon>
+    <RootNamespace>Captura</RootNamespace>
+    <AssemblyName>Captura</AssemblyName>
+    <!-- O nome que aparece (Gerenciador de Tarefas, Abrir com) é Visor; o .exe continua Captura.exe. -->
+    <Product>Visor</Product>
+    <AssemblyTitle>Visor</AssemblyTitle>
+    <Version>1.0.0</Version>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- WPF e WinForms no mesmo projeto: sem estes usings implícitos, tipos como Clipboard não ficam ambíguos. -->
+    <Using Remove="System.Windows.Forms" />
+    <Using Remove="System.Drawing" />
+    <!-- O WPF tira o System.IO dos usings implícitos (conflito com System.Windows.Shapes.Path, que não usamos). -->
+    <Using Include="System.IO" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="Assets\Captura.ico" LogicalName="Captura.ico" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Leitor de QR code, 100% gerenciado (sem DLL nativa para o Smart App Control barrar). -->
+    <PackageReference Include="ZXing.Net" Version="0.16.9" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- A projeção do Windows SDK tem ~25 MB e só carrega no OCR; pré-compilá-la só deixaria a publicação enorme. -->
+    <PublishReadyToRunExclude Include="Microsoft.Windows.SDK.NET.dll" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Captura.Tests" />
+  </ItemGroup>
+
+</Project>

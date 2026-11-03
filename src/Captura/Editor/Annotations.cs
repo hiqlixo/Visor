@@ -1,0 +1,780 @@
+using System.Globalization;
+using System.Runtime.CompilerServices;
+using System.Windows;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+
+namespace Captura.Editor;
+
+/// <summary>
+/// Uma anotação sobre a captura, em pixels da imagem original. Imutável: mover ou recolorir
+/// cria outra, e cada estado do documento é só uma lista (o desfazer fica trivial).
+/// </summary>
+internal abstract record Annotation
+{
+    public abstract Rect Bounds { get; }
+
+    public abstract Annotation Offset(Vector delta);
+
+    /// <summary>
+    /// A anotação depois de girar, espelhar ou redimensionar a imagem (<paramref name="m"/> leva
+    /// pontos da imagem antiga para a nova). Espessuras e tamanhos acompanham a escala.
+    /// </summary>
+    public abstract Annotation Map(Matrix m);
+
+    /// <summary>A mesma anotação em outra cor (as que não têm cor ficam iguais).</summary>
+    public virtual Annotation WithColor(Color color) => this;
+
+    /// <summary>A mesma anotação com a espessura (ou o tamanho) do nível 0 a 2 da barra.</summary>
+    public virtual Annotation WithSize(int level) => this;
+
+    public virtual bool HitTest(Point point, double tolerance)
+    {
+        var bounds = Bounds;
+        bounds.Inflate(tolerance, tolerance);
+        return bounds.Contains(point);
+    }
+
+    /// <summary>
+    /// Como <see cref="HitTest"/>, mas nas formas só de contorno vale só o traço: com uma ferramenta
+    /// de desenho, clicar dentro de um retângulo selecionado desenha outro em vez de mover.
+    /// </summary>
+    public virtual bool HitStroke(Point point, double tolerance) => HitTest(point, tolerance);
+
+    public abstract void Render(DrawingContext dc, ImagePixels image);
+
+    /// <summary>Quanto as medidas crescem com a transformação (média geométrica dos eixos).</summary>
+    protected static double Scale(Matrix m) => Math.Sqrt(Math.Abs(m.Determinant));
+
+    protected static SolidColorBrush Brush(Color color)
+    {
+        var brush = new SolidColorBrush(color);
+        brush.Freeze();
+        return brush;
+    }
+
+    protected static Pen Stroke(Color color, double thickness)
+    {
+        var pen = new Pen(Brush(color), thickness) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round, LineJoin = PenLineJoin.Round };
+        pen.Freeze();
+        return pen;
+    }
+}
+
+/// <summary>
+/// Seta que afina da cauda para a ponta, com a cabeça proporcional à espessura. Com
+/// <paramref name="Control"/>, vira curva (Bézier quadrática): a alça do meio da seta selecionada
+/// entorta, e a cabeça acompanha a direção da curva na ponta. Com <paramref name="BothEnds"/>, tem
+/// cabeça nas duas pontas e a haste da mesma largura do começo ao fim.
+/// </summary>
+internal sealed record ArrowAnnotation(Point From, Point To, Color Color, double Thickness, Point? Control = null, bool BothEnds = false) : Annotation
+{
+    private const int Samples = 40;
+
+    private double HeadLength => Math.Min(Length * (BothEnds ? 0.4 : 0.6), Math.Max(12, Thickness * 4));
+
+    private double HeadHalfWidth => HeadLength * 0.55;
+
+    /// <summary>Comprimento ao longo da curva (reta, sem ponto de controle).</summary>
+    private double Length
+    {
+        get
+        {
+            if (Control is null)
+                return (To - From).Length;
+            var points = Curve();
+            var length = 0.0;
+            for (var i = 1; i < points.Length; i++)
+                length += (points[i] - points[i - 1]).Length;
+            return length;
+        }
+    }
+
+    /// <summary>O ponto do meio da seta: onde fica a alça que entorta.</summary>
+    public Point Middle => Control is { } c ? Geometry2D.Bezier(From, c, To, 0.5) : From + (To - From) / 2;
+
+    /// <summary>A seta entortada para a curva passar por <paramref name="middle"/>; perto da reta, volta a ser reta.</summary>
+    public ArrowAnnotation BentThrough(Point middle, double snap)
+    {
+        var straight = From + (To - From) / 2;
+        if (Geometry2D.DistanceToSegment(middle, From, To) <= snap || (middle - straight).Length <= snap)
+            return this with { Control = null };
+        // B(½) = ¼·P0 + ½·P1 + ¼·P2, então P1 = 2·M − (P0 + P2)/2.
+        return this with { Control = new Point(2 * middle.X - (From.X + To.X) / 2, 2 * middle.Y - (From.Y + To.Y) / 2) };
+    }
+
+    public override Rect Bounds
+    {
+        get
+        {
+            var bounds = new Rect(From, To);
+            if (Control is not null)
+            {
+                foreach (var point in Curve())
+                    bounds.Union(point);
+            }
+            bounds.Inflate(HeadHalfWidth, HeadHalfWidth);
+            return bounds;
+        }
+    }
+
+    public override Annotation Offset(Vector delta) =>
+        this with { From = From + delta, To = To + delta, Control = Control + delta };
+
+    public override Annotation Map(Matrix m) => this with
+    {
+        From = m.Transform(From),
+        To = m.Transform(To),
+        Control = Control is { } c ? m.Transform(c) : null,
+        Thickness = Thickness * Scale(m),
+    };
+
+    public override Annotation WithColor(Color color) => this with { Color = color };
+
+    public override Annotation WithSize(int level) => this with { Thickness = EditorPalette.Stroke[level] };
+
+    public override bool HitTest(Point point, double tolerance)
+    {
+        var reach = Math.Max(Thickness, HeadHalfWidth * 0.6) + tolerance;
+        if (Control is null)
+            return Geometry2D.DistanceToSegment(point, From, To) <= reach;
+        var points = Curve();
+        for (var i = 1; i < points.Length; i++)
+        {
+            if (Geometry2D.DistanceToSegment(point, points[i - 1], points[i]) <= reach)
+                return true;
+        }
+        return false;
+    }
+
+    public override void Render(DrawingContext dc, ImagePixels image)
+    {
+        if (Length < 1)
+            return;
+        var geometry = Control is null ? Straight() : Curved();
+        geometry.Freeze();
+        // O contorno fino da mesma cor arredonda os cantos da cabeça.
+        dc.DrawGeometry(Brush(Color), Stroke(Color, Math.Max(1, Thickness * 0.3)), geometry);
+    }
+
+    private StreamGeometry Straight()
+    {
+        var vector = To - From;
+        var along = vector / vector.Length;
+        var across = new Vector(-along.Y, along.X);
+        var headBase = To - along * HeadLength;
+        double tail = Thickness * 0.3, neck = Thickness * 0.6;
+
+        var geometry = new StreamGeometry();
+        using var ctx = geometry.Open();
+        if (BothEnds)
+        {
+            // Da ponta de trás, contornando as duas cabeças, com a haste reta entre elas.
+            var startBase = From + along * HeadLength;
+            ctx.BeginFigure(From, isFilled: true, isClosed: true);
+            ctx.PolyLineTo(
+            [
+                startBase + across * HeadHalfWidth, startBase + across * neck, headBase + across * neck, headBase + across * HeadHalfWidth, To,
+                headBase - across * HeadHalfWidth, headBase - across * neck, startBase - across * neck, startBase - across * HeadHalfWidth,
+            ], isStroked: true, isSmoothJoin: true);
+            return geometry;
+        }
+        ctx.BeginFigure(From + across * tail, isFilled: true, isClosed: true);
+        ctx.PolyLineTo(
+        [
+            headBase + across * neck, headBase + across * HeadHalfWidth, To,
+            headBase - across * HeadHalfWidth, headBase - across * neck, From - across * tail,
+        ], isStroked: true, isSmoothJoin: true);
+        return geometry;
+    }
+
+    /// <summary>
+    /// A haste segue a curva, afinando da cauda até o pescoço (ou da mesma largura, com duas pontas);
+    /// cada cabeça aponta na direção da curva na ponta dela.
+    /// </summary>
+    private StreamGeometry Curved()
+    {
+        var points = Curve();
+        var head = HeadLength;
+        var last = points.Length - 1;
+        while (last > 1 && (points[last] - To).Length < head)
+            last--;
+        var first = 0;
+        if (BothEnds)
+        {
+            while (first < last - 1 && (points[first] - From).Length < head)
+                first++;
+        }
+        var headBase = points[last];
+        var along = To - headBase;
+        along.Normalize();
+        var across = new Vector(-along.Y, along.X);
+        double tail = Thickness * 0.3, neck = Thickness * 0.6;
+
+        var left = new List<Point>(last - first + 1);
+        var right = new List<Point>(last - first + 1);
+        var startNormal = default(Vector);
+        for (var i = first; i <= last; i++)
+        {
+            var tangent = points[Math.Min(i + 1, last)] - points[Math.Max(i - 1, first)];
+            if (i == last)
+                tangent = along;
+            else if (i == first && BothEnds)
+                tangent = points[first] - From;
+            tangent.Normalize();
+            var normal = new Vector(-tangent.Y, tangent.X);
+            if (i == first)
+                startNormal = normal;
+            var width = BothEnds ? neck : tail + (neck - tail) * i / Math.Max(1, last);
+            left.Add(points[i] + normal * width);
+            right.Add(points[i] - normal * width);
+        }
+        right.Reverse();
+
+        var geometry = new StreamGeometry();
+        using var ctx = geometry.Open();
+        if (BothEnds)
+        {
+            var startBase = points[first];
+            ctx.BeginFigure(From, isFilled: true, isClosed: true);
+            ctx.PolyLineTo([startBase + startNormal * HeadHalfWidth, .. left, headBase + across * HeadHalfWidth, To,
+                headBase - across * HeadHalfWidth, .. right, startBase - startNormal * HeadHalfWidth], isStroked: true, isSmoothJoin: true);
+            return geometry;
+        }
+        ctx.BeginFigure(left[0], isFilled: true, isClosed: true);
+        ctx.PolyLineTo([.. left.Skip(1), headBase + across * HeadHalfWidth, To, headBase - across * HeadHalfWidth, .. right], isStroked: true, isSmoothJoin: true);
+        return geometry;
+    }
+
+    private Point[] Curve()
+    {
+        var control = Control ?? From + (To - From) / 2;
+        var points = new Point[Samples + 1];
+        for (var i = 0; i <= Samples; i++)
+            points[i] = Geometry2D.Bezier(From, control, To, i / (double)Samples);
+        return points;
+    }
+}
+
+internal sealed record LineAnnotation(Point From, Point To, Color Color, double Thickness) : Annotation
+{
+    public override Rect Bounds
+    {
+        get
+        {
+            var bounds = new Rect(From, To);
+            bounds.Inflate(Thickness / 2, Thickness / 2);
+            return bounds;
+        }
+    }
+
+    public override Annotation Offset(Vector delta) => this with { From = From + delta, To = To + delta };
+
+    public override Annotation Map(Matrix m) => this with { From = m.Transform(From), To = m.Transform(To), Thickness = Thickness * Scale(m) };
+
+    public override Annotation WithColor(Color color) => this with { Color = color };
+
+    public override Annotation WithSize(int level) => this with { Thickness = EditorPalette.Stroke[level] };
+
+    public override bool HitTest(Point point, double tolerance) =>
+        Geometry2D.DistanceToSegment(point, From, To) <= Thickness / 2 + tolerance;
+
+    public override void Render(DrawingContext dc, ImagePixels image) => dc.DrawLine(Stroke(Color, Thickness), From, To);
+}
+
+/// <summary>Anotações definidas por um retângulo.</summary>
+internal abstract record BoxAnnotation(Rect Rect) : Annotation
+{
+    public override Rect Bounds => Rect;
+
+    public override Annotation Offset(Vector delta)
+    {
+        var moved = Rect;
+        moved.Offset(delta);
+        return this with { Rect = moved };
+    }
+
+    public override Annotation Map(Matrix m) => this with { Rect = MapRect(Rect, m) };
+
+    /// <summary>
+    /// Só a borda: com uma ferramenta de desenho, começar outro marca-texto (ou pixelização) dentro do
+    /// que acabou de ser feito desenha um novo, em vez de arrastar o anterior.
+    /// </summary>
+    public override bool HitStroke(Point point, double tolerance)
+    {
+        var outer = Rect;
+        outer.Inflate(tolerance, tolerance);
+        var inner = Rect;
+        inner.Inflate(-tolerance, -tolerance);
+        return outer.Contains(point) && (inner.IsEmpty || !inner.Contains(point));
+    }
+
+    /// <summary>Giros de 90°, espelhos e escalas levam retângulo em retângulo.</summary>
+    protected static Rect MapRect(Rect rect, Matrix m)
+    {
+        rect.Transform(m);
+        return rect;
+    }
+}
+
+/// <summary>Como o retângulo e a elipse são preenchidos por dentro.</summary>
+internal enum ShapeFill
+{
+    /// <summary>Só o contorno.</summary>
+    None,
+
+    /// <summary>Cheio, na cor do contorno (tapa o que está embaixo).</summary>
+    Solid,
+
+    /// <summary>Contorno e um véu translúcido da mesma cor.</summary>
+    Translucent,
+}
+
+internal sealed record RectangleAnnotation(Rect Rect, Color Color, double Thickness, ShapeFill Fill = ShapeFill.None) : BoxAnnotation(Rect)
+{
+    public override Rect Bounds
+    {
+        get
+        {
+            var bounds = Rect;
+            bounds.Inflate(Thickness / 2, Thickness / 2);
+            return bounds;
+        }
+    }
+
+    public override Annotation Map(Matrix m) => this with { Rect = MapRect(Rect, m), Thickness = Thickness * Scale(m) };
+
+    public override Annotation WithColor(Color color) => this with { Color = color };
+
+    public override Annotation WithSize(int level) => this with { Thickness = EditorPalette.Stroke[level] };
+
+    public override bool HitStroke(Point point, double tolerance)
+    {
+        var outer = Rect;
+        outer.Inflate(Thickness / 2 + tolerance, Thickness / 2 + tolerance);
+        var inner = Rect;
+        inner.Inflate(-(Thickness / 2 + tolerance), -(Thickness / 2 + tolerance));
+        return outer.Contains(point) && (inner.IsEmpty || !inner.Contains(point));
+    }
+
+    public override void Render(DrawingContext dc, ImagePixels image) =>
+        dc.DrawRoundedRectangle(Inside(Color, Fill), Stroke(Color, Thickness), Rect, Thickness * 0.8, Thickness * 0.8);
+
+    /// <summary>O pincel de dentro da forma (null = vazia).</summary>
+    public static Brush? Inside(Color color, ShapeFill fill) => fill switch
+    {
+        ShapeFill.Solid => Brush(color),
+        ShapeFill.Translucent => Brush(Color.FromArgb(0x50, color.R, color.G, color.B)),
+        _ => null,
+    };
+}
+
+internal sealed record EllipseAnnotation(Rect Rect, Color Color, double Thickness, ShapeFill Fill = ShapeFill.None) : BoxAnnotation(Rect)
+{
+    public override Rect Bounds
+    {
+        get
+        {
+            var bounds = Rect;
+            bounds.Inflate(Thickness / 2, Thickness / 2);
+            return bounds;
+        }
+    }
+
+    public override Annotation Map(Matrix m) => this with { Rect = MapRect(Rect, m), Thickness = Thickness * Scale(m) };
+
+    public override Annotation WithColor(Color color) => this with { Color = color };
+
+    public override Annotation WithSize(int level) => this with { Thickness = EditorPalette.Stroke[level] };
+
+    public override bool HitStroke(Point point, double tolerance)
+    {
+        // Distância aproximada até a elipse: o ponto em coordenadas normalizadas (círculo de raio 1).
+        double rx = Math.Max(1, Rect.Width / 2), ry = Math.Max(1, Rect.Height / 2);
+        var dx = (point.X - (Rect.X + rx)) / rx;
+        var dy = (point.Y - (Rect.Y + ry)) / ry;
+        var off = Math.Abs(Math.Sqrt(dx * dx + dy * dy) - 1) * Math.Min(rx, ry);
+        return off <= Thickness / 2 + tolerance;
+    }
+
+    public override void Render(DrawingContext dc, ImagePixels image)
+    {
+        var center = new Point(Rect.X + Rect.Width / 2, Rect.Y + Rect.Height / 2);
+        dc.DrawEllipse(RectangleAnnotation.Inside(Color, Fill), Stroke(Color, Thickness), center, Rect.Width / 2, Rect.Height / 2);
+    }
+}
+
+/// <summary>Marca-texto: retângulo translúcido por cima do conteúdo.</summary>
+internal sealed record HighlightAnnotation(Rect Rect, Color Color) : BoxAnnotation(Rect)
+{
+    public override Annotation WithColor(Color color) => this with { Color = color };
+
+    public override void Render(DrawingContext dc, ImagePixels image) =>
+        dc.DrawRectangle(Brush(Color.FromArgb(0x60, Color.R, Color.G, Color.B)), null, Rect);
+}
+
+/// <summary>
+/// Pixelização da imagem original na região (as anotações por baixo ficam cobertas). Usa a
+/// média de cada bloco, o que não dá para desfazer olhando a imagem: serve para esconder dados.
+/// Com <paramref name="TextOnly"/>, só os blocos com letras (o que não é a cor do fundo) mudam.
+/// </summary>
+internal sealed record PixelateAnnotation(Rect Rect, int BlockSize, bool TextOnly = false) : BoxAnnotation(Rect)
+{
+    private static readonly ConditionalWeakTable<PixelateAnnotation, PixelsCache> Cache = new();
+
+    public override Annotation Map(Matrix m) =>
+        this with { Rect = MapRect(Rect, m), BlockSize = Math.Max(2, (int)Math.Round(BlockSize * Scale(m))) };
+
+    public override Annotation WithSize(int level) => this with { BlockSize = EditorPalette.Block[level] };
+
+    public override void Render(DrawingContext dc, ImagePixels image)
+    {
+        var region = image.Clamp(Rect);
+        if (region.IsEmpty)
+            return;
+        dc.DrawImage(PixelsCache.For(Cache, this, image, () => image.Pixelate(region, BlockSize, TextOnly)), new Rect(region.X, region.Y, region.Width, region.Height));
+    }
+}
+
+/// <summary>
+/// Desfoque da imagem original na região (as bordas se misturam com o que está em volta). Com
+/// <paramref name="TextOnly"/>, só as letras e o que mais se destaca do fundo ficam borrados; o fundo continua nítido.
+/// </summary>
+internal sealed record BlurAnnotation(Rect Rect, int Radius, bool TextOnly = false) : BoxAnnotation(Rect)
+{
+    private static readonly ConditionalWeakTable<BlurAnnotation, PixelsCache> Cache = new();
+
+    public override Annotation Map(Matrix m) =>
+        this with { Rect = MapRect(Rect, m), Radius = Math.Max(1, (int)Math.Round(Radius * Scale(m))) };
+
+    public override Annotation WithSize(int level) => this with { Radius = EditorPalette.BlurRadius[level] };
+
+    public override void Render(DrawingContext dc, ImagePixels image)
+    {
+        var region = image.Clamp(Rect);
+        if (region.IsEmpty)
+            return;
+        dc.DrawImage(PixelsCache.For(Cache, this, image, () => image.Blur(region, Radius, TextOnly)), new Rect(region.X, region.Y, region.Width, region.Height));
+    }
+}
+
+/// <summary>Borracha inteligente: cobre a região com o fundo em volta dela (ver <see cref="Eraser"/>).</summary>
+internal sealed record EraseAnnotation(Rect Rect) : BoxAnnotation(Rect)
+{
+    private static readonly ConditionalWeakTable<EraseAnnotation, PixelsCache> Cache = new();
+
+    public override void Render(DrawingContext dc, ImagePixels image)
+    {
+        var region = image.Clamp(Rect);
+        if (region.IsEmpty)
+            return;
+        dc.DrawImage(PixelsCache.For(Cache, this, image, () => image.Erase(region)), new Rect(region.X, region.Y, region.Width, region.Height));
+    }
+}
+
+/// <summary>
+/// O resultado da pixelização ou da borracha, lembrando de qual imagem base saiu: depois de um ajuste
+/// (brilho, contraste) a base muda e a anotação continua a mesma, então o cálculo precisa ser refeito
+/// (antes ficavam as cores de antes do ajuste).
+/// </summary>
+internal sealed record PixelsCache(ImagePixels Source, BitmapSource Bitmap)
+{
+    public static BitmapSource For<T>(ConditionalWeakTable<T, PixelsCache> cache, T key, ImagePixels image, Func<BitmapSource> compute)
+        where T : class
+    {
+        if (cache.TryGetValue(key, out var cached) && cached.Source == image)
+            return cached.Bitmap;
+        var bitmap = compute();
+        cache.AddOrUpdate(key, new PixelsCache(image, bitmap));
+        return bitmap;
+    }
+}
+
+/// <summary>Imagem colada com Ctrl+V por cima da base; move e apaga como as outras anotações.</summary>
+internal sealed record ImageAnnotation(Rect Rect, BitmapSource Image) : BoxAnnotation(Rect)
+{
+    public override Annotation Map(Matrix m)
+    {
+        // O retângulo cuida da posição e da escala; giro e espelho também viram o conteúdo.
+        var orientation = new Matrix(Math.Sign(m.M11), Math.Sign(m.M12), Math.Sign(m.M21), Math.Sign(m.M22), 0, 0);
+        var image = Image;
+        if (!orientation.IsIdentity)
+        {
+            var turned = new TransformedBitmap(Image, new MatrixTransform(orientation));
+            turned.Freeze();
+            image = turned;
+        }
+        return this with { Rect = MapRect(Rect, m), Image = image };
+    }
+
+    public override void Render(DrawingContext dc, ImagePixels image) => dc.DrawImage(Image, Rect);
+}
+
+/// <summary>Círculo numerado (1, 2, 3…) para indicar passos.</summary>
+internal sealed record CounterAnnotation(Point Center, int Number, Color Color, double Radius) : Annotation
+{
+    private static readonly Typeface Face = new(TextAnnotation.Family, FontStyles.Normal, FontWeights.Bold, FontStretches.Normal);
+
+    public override Rect Bounds => new(Center.X - Radius, Center.Y - Radius, 2 * Radius, 2 * Radius);
+
+    public override Annotation Offset(Vector delta) => this with { Center = Center + delta };
+
+    public override Annotation Map(Matrix m) => this with { Center = m.Transform(Center), Radius = Radius * Scale(m) };
+
+    public override Annotation WithColor(Color color) => this with { Color = color };
+
+    public override Annotation WithSize(int level) => this with { Radius = EditorPalette.CounterRadius[level] };
+
+    public override bool HitTest(Point point, double tolerance) => (point - Center).Length <= Radius + tolerance;
+
+    public override void Render(DrawingContext dc, ImagePixels image)
+    {
+        dc.DrawEllipse(Brush(Color), Stroke(Colors.White, Math.Max(1.5, Radius / 8)), Center, Radius, Radius);
+        var number = new FormattedText(Number.ToString(CultureInfo.InvariantCulture), CultureInfo.InvariantCulture,
+            FlowDirection.LeftToRight, Face, Radius * (Number < 10 ? 1.2 : 0.95), Brush(TextAnnotation.ContrastOn(Color)), 1.0);
+        dc.DrawText(number, new Point(Center.X - number.Width / 2, Center.Y - number.Height / 2));
+    }
+}
+
+/// <summary>
+/// Holofote: escurece tudo fora do retângulo, mais ou menos conforme <paramref name="Level"/> (0 a 2,
+/// os tamanhos da barra). Não desenha nada sozinho; todos os holofotes entram juntos em
+/// <see cref="Spotlights.Render"/>, para que dois deles não se escureçam.
+/// </summary>
+internal sealed record SpotlightAnnotation(Rect Rect, int Level = 1) : BoxAnnotation(Rect)
+{
+    public override Annotation WithSize(int level) => this with { Level = level };
+
+    public override void Render(DrawingContext dc, ImagePixels image)
+    {
+    }
+}
+
+internal static class Spotlights
+{
+    private static readonly Brush[] Dims = [FrozenDim(0x55), FrozenDim(0x8C), FrozenDim(0xC4)];
+
+    /// <summary>Escurece <paramref name="area"/> menos a união dos holofotes (cantos arredondados), no nível do mais forte.</summary>
+    public static void Render(DrawingContext dc, IEnumerable<Annotation> annotations, Rect area)
+    {
+        Geometry? holes = null;
+        var level = 0;
+        foreach (var spotlight in annotations.OfType<SpotlightAnnotation>())
+        {
+            var hole = new RectangleGeometry(spotlight.Rect, 6, 6);
+            holes = holes is null ? hole : Geometry.Combine(holes, hole, GeometryCombineMode.Union, null);
+            level = Math.Max(level, spotlight.Level);
+        }
+        if (holes is not null)
+            dc.DrawGeometry(Dims[Math.Clamp(level, 0, Dims.Length - 1)], null, new CombinedGeometry(GeometryCombineMode.Exclude, new RectangleGeometry(area), holes));
+    }
+
+    private static SolidColorBrush FrozenDim(byte alpha)
+    {
+        var brush = new SolidColorBrush(Color.FromArgb(alpha, 0, 0, 0));
+        brush.Freeze();
+        return brush;
+    }
+}
+
+/// <summary>Traço à mão livre (caneta). Os pontos já vêm simplificados; o desenho passa curvas suaves por eles.</summary>
+internal sealed record FreehandAnnotation(Point[] Points, Color Color, double Thickness) : Annotation
+{
+    public override Rect Bounds
+    {
+        get
+        {
+            var bounds = new Rect(Points[0], Points[0]);
+            foreach (var point in Points)
+                bounds.Union(point);
+            bounds.Inflate(Thickness / 2, Thickness / 2);
+            return bounds;
+        }
+    }
+
+    public override Annotation Offset(Vector delta) => this with { Points = [.. Points.Select(p => p + delta)] };
+
+    public override Annotation Map(Matrix m) => this with { Points = [.. Points.Select(m.Transform)], Thickness = Thickness * Scale(m) };
+
+    public override Annotation WithColor(Color color) => this with { Color = color };
+
+    public override Annotation WithSize(int level) => this with { Thickness = EditorPalette.Stroke[level] };
+
+    public override bool HitTest(Point point, double tolerance)
+    {
+        var reach = Thickness / 2 + tolerance;
+        if (Points.Length == 1)
+            return (point - Points[0]).Length <= reach;
+        for (var i = 1; i < Points.Length; i++)
+        {
+            if (Geometry2D.DistanceToSegment(point, Points[i - 1], Points[i]) <= reach)
+                return true;
+        }
+        return false;
+    }
+
+    public override void Render(DrawingContext dc, ImagePixels image)
+    {
+        if (Points.Length == 1)
+        {
+            dc.DrawEllipse(Brush(Color), null, Points[0], Thickness / 2, Thickness / 2); // um clique é um ponto
+            return;
+        }
+        var geometry = new StreamGeometry();
+        using (var ctx = geometry.Open())
+        {
+            ctx.BeginFigure(Points[0], isFilled: false, isClosed: false);
+            // Curvas pelos pontos médios entre os pontos do mouse: sem quinas onde ele mudou de direção.
+            for (var i = 1; i < Points.Length - 1; i++)
+                ctx.QuadraticBezierTo(Points[i], Points[i] + (Points[i + 1] - Points[i]) / 2, isStroked: true, isSmoothJoin: true);
+            ctx.LineTo(Points[^1], isStroked: true, isSmoothJoin: true);
+        }
+        geometry.Freeze();
+        dc.DrawGeometry(null, Stroke(Color, Thickness), geometry);
+    }
+}
+
+/// <summary>Como o texto aparece sobre a imagem.</summary>
+internal enum TextLook
+{
+    /// <summary>Contorno de contraste (branco em letra escura, escuro em letra clara): legível em qualquer fundo.</summary>
+    Outline,
+
+    /// <summary>Etiqueta: fundo arredondado na cor escolhida e a letra em contraste.</summary>
+    Box,
+
+    /// <summary>Sombra suave embaixo e à direita.</summary>
+    Shadow,
+
+    /// <summary>Só a letra, sem nada em volta.</summary>
+    Plain,
+}
+
+/// <summary>Texto com estilo (contorno, etiqueta, sombra ou simples), fonte e negrito escolhidos na barra do texto.</summary>
+internal sealed record TextAnnotation(
+    Point Position,
+    string Text,
+    Color Color,
+    double FontSize,
+    TextLook Look = TextLook.Outline,
+    string Font = TextAnnotation.DefaultFont,
+    bool Bold = true) : Annotation
+{
+    public const string DefaultFont = "Segoe UI";
+
+    /// <summary>As fontes da barra do texto (todas vêm com o Windows).</summary>
+    public static readonly (string Name, string Label)[] Fonts =
+    [
+        ("Segoe UI", "Segoe UI"),
+        ("Georgia", "Georgia · com serifa"),
+        ("Consolas", "Consolas · de código"),
+        ("Segoe Print", "Segoe Print · à mão"),
+        ("Impact", "Impact · de destaque"),
+    ];
+
+    public static readonly FontFamily Family = new(DefaultFont);
+    private static readonly Dictionary<(string, bool), Typeface> Faces = [];
+
+    private double Halo => Math.Max(2, FontSize / 7);
+
+    /// <summary>Folga da etiqueta em volta do texto.</summary>
+    private Vector Padding => new(FontSize * 0.4, FontSize * 0.14);
+
+    public override Rect Bounds
+    {
+        get
+        {
+            var bounds = TextRect(Format());
+            switch (Look)
+            {
+                case TextLook.Outline:
+                    bounds.Inflate(Halo, Halo);
+                    break;
+                case TextLook.Box:
+                    bounds.Inflate(Padding.X, Padding.Y);
+                    break;
+                case TextLook.Shadow:
+                    bounds.Width += ShadowOffset.X * 2;
+                    bounds.Height += ShadowOffset.Y * 2;
+                    break;
+            }
+            return bounds;
+        }
+    }
+
+    private Vector ShadowOffset => new(Math.Max(1, FontSize * 0.05), Math.Max(1.5, FontSize * 0.07));
+
+    public override Annotation Offset(Vector delta) => this with { Position = Position + delta };
+
+    public override Annotation Map(Matrix m)
+    {
+        // O texto continua na horizontal: quem acompanha a imagem é o centro dele.
+        var text = Format();
+        var size = new Vector(text.WidthIncludingTrailingWhitespace, text.Height);
+        var center = m.Transform(Position + size / 2);
+        var scale = Scale(m);
+        return this with { Position = center - size * scale / 2, FontSize = FontSize * scale };
+    }
+
+    public override Annotation WithColor(Color color) => this with { Color = color };
+
+    public override Annotation WithSize(int level) => this with { FontSize = EditorPalette.TextSize[level] };
+
+    public override void Render(DrawingContext dc, ImagePixels image)
+    {
+        var text = Format();
+        var geometry = text.BuildGeometry(Position);
+        switch (Look)
+        {
+            case TextLook.Box:
+                var box = TextRect(text);
+                box.Inflate(Padding.X, Padding.Y);
+                var radius = FontSize * 0.28;
+                dc.DrawRoundedRectangle(Brush(Color), null, box, radius, radius);
+                dc.DrawGeometry(Brush(ContrastOn(Color)), null, geometry);
+                break;
+            case TextLook.Shadow:
+                // Duas cópias deslocadas e translúcidas fazem uma sombra macia sem efeito de desfoque
+                // (que sairia diferente na tela e no arquivo).
+                dc.PushTransform(new TranslateTransform(ShadowOffset.X * 1.6, ShadowOffset.Y * 1.6));
+                dc.DrawGeometry(Brush(Color.FromArgb(0x30, 0, 0, 0)), null, geometry);
+                dc.Pop();
+                dc.PushTransform(new TranslateTransform(ShadowOffset.X, ShadowOffset.Y));
+                dc.DrawGeometry(Brush(Color.FromArgb(0x70, 0, 0, 0)), null, geometry);
+                dc.Pop();
+                dc.DrawGeometry(Brush(Color), null, geometry);
+                break;
+            case TextLook.Plain:
+                dc.DrawGeometry(Brush(Color), null, geometry);
+                break;
+            default:
+                dc.DrawGeometry(null, Stroke(ContrastOn(Color), Halo * 2), geometry);
+                dc.DrawGeometry(Brush(Color), null, geometry);
+                break;
+        }
+    }
+
+    /// <summary>Branco sobre cores escuras, quase preto sobre cores claras.</summary>
+    public static Color ContrastOn(Color color) =>
+        0.299 * color.R + 0.587 * color.G + 0.114 * color.B < 140 ? Colors.White : Color.FromRgb(0x1A, 0x1A, 0x1A);
+
+    /// <summary>A fonte e o peso como o WPF usa (para a caixa de digitação ficar igual ao resultado).</summary>
+    public static Typeface FaceOf(string font, bool bold)
+    {
+        lock (Faces)
+        {
+            if (!Faces.TryGetValue((font, bold), out var face))
+            {
+                face = new Typeface(new FontFamily(font), FontStyles.Normal, bold ? FontWeights.Bold : FontWeights.Normal, FontStretches.Normal);
+                Faces[(font, bold)] = face;
+            }
+            return face;
+        }
+    }
+
+    private Rect TextRect(FormattedText text) =>
+        new(Position, new Size(Math.Max(1, text.WidthIncludingTrailingWhitespace), text.Height));
+
+    private FormattedText Format() =>
+        new(Text, CultureInfo.CurrentCulture, FlowDirection.LeftToRight, FaceOf(Font, Bold), FontSize, Brushes.Black, 1.0);
+}
