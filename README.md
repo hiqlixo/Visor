@@ -46,6 +46,10 @@ Captura de tela, editor e visualizador de imagens para o Windows 11, inspirado n
 
 - Abre qualquer imagem do PC (PNG, JPEG, GIF animado, WebP, HEIC, AVIF, JPEG XL) e percorre a pasta com ← e →.
 - Gira JPEG sem perder qualidade; ajustes (automático, brilho, contraste, modo Documento); informações da foto e remover a localização.
+- Cada formato tem o próprio ícone, que o Windows mostra nos arquivos dos tipos em que o Visor é o app padrão (Configurações → Aplicativos → Aplicativos padrão → Visor):
+
+![Os ícones de PNG, JPG, GIF, WebP, HEIC, HEIF, AVIF, JPEG XL, BMP, TIFF e ICO](docs/imagens/icones.png)
+
 - Converte várias imagens de uma vez e junta em PDF (também pelo "Enviar para" do Explorer):
 
 ![Converter ou juntar várias imagens em PDF](docs/imagens/lote.png)

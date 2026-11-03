@@ -60,7 +60,31 @@ public class ReadmeImages
             TrayMenu();
             Viewer();
             BatchPage();
+            TypeIcons();
         });
+    }
+
+    // Os ícones de cada tipo de imagem (Assets\Tipos), lado a lado e com fundo transparente
+
+    private static void TypeIcons()
+    {
+        var folder = Path.Combine(RepositoryRoot(), "src", "Captura", "Assets", "Tipos");
+        var types = Infrastructure.FileAssociations.Types;
+        const int size = 96, gap = 14;
+        var visual = new DrawingVisual();
+        RenderOptions.SetBitmapScalingMode(visual, BitmapScalingMode.HighQuality);
+        using (var dc = visual.RenderOpen())
+        {
+            for (var i = 0; i < types.Length; i++)
+            {
+                using var stream = File.OpenRead(Path.Combine(folder, $"{types[i].Id}.ico"));
+                var decoder = new IconBitmapDecoder(stream, BitmapCreateOptions.None, BitmapCacheOption.OnLoad);
+                dc.DrawImage(decoder.Frames.MaxBy(f => f.PixelWidth)!, new Rect(i * (size + gap), 0, size, size));
+            }
+        }
+        var target = new RenderTargetBitmap(types.Length * (size + gap) - gap, size, 96, 96, PixelFormats.Pbgra32);
+        target.Render(visual);
+        SavePng(target, "icones.png");
     }
 
     // Editor: anota um print (seta que entorta, retângulo, etiqueta, contador, desfoque só do texto)
