@@ -25,6 +25,15 @@ internal sealed class AppSettings
 
     public bool SaveToFile { get; set; } = true;
 
+    /// <summary>
+    /// Formato dos arquivos das capturas: "png" (sem perda, texto nítido; o padrão) ou "jpg" (bem menor,
+    /// melhor para fotos, jogos e vídeos). A área de transferência sempre recebe PNG.
+    /// </summary>
+    public string CaptureFormat { get; set; } = FormatPng;
+
+    /// <summary>A extensão dos arquivos das capturas (método, não propriedade: não vai para o JSON).</summary>
+    public string CaptureExtension() => CaptureFormat == FormatJpeg ? ".jpg" : ".png";
+
     public bool CopyToClipboard { get; set; } = true;
 
     /// <summary>Segundos que a miniatura fica na tela (0 = não mostrar).</summary>
@@ -59,6 +68,8 @@ internal sealed class AppSettings
     public const string CloseCopy = "copy";
     public const string CloseCopyAndSave = "copySave";
     public const string CloseAsk = "ask";
+    public const string FormatPng = "png";
+    public const string FormatJpeg = "jpg";
 
     /// <summary>Espera das capturas com atraso.</summary>
     public int DelaySeconds { get; set; } = 3;
@@ -134,6 +145,13 @@ internal sealed class AppSettings
         if (settings.OcrLanguage is not ("auto" or "pt" or "en"))
         {
             settings.OcrLanguage = "auto";
+            rewrite = true;
+        }
+        // Aceita "JPEG", "jpeg" e "PNG" escritos à mão; o resto vira PNG.
+        var format = settings.CaptureFormat?.Trim().ToLowerInvariant() is "jpg" or "jpeg" ? FormatJpeg : FormatPng;
+        if (format != settings.CaptureFormat)
+        {
+            settings.CaptureFormat = format;
             rewrite = true;
         }
         return settings;

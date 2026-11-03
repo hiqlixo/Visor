@@ -89,7 +89,7 @@ public class ReadmeImages
             }
 
             Frame(new Point(560, 720), 900);
-            Drag(new Point(470, 690), new Point(420, 544), 7);                 // seta até a linha do estágio 1
+            Drag(new Point(470, 690), new Point(420, 544), 7);                 // seta até a linha da hospedagem
             var arrow = (ArrowAnnotation)window.Document.Annotations[0];
             Drag(arrow.Middle, arrow.Middle + new Vector(42, 4), 5);           // entorta pelo meio
             Frame(arrow.Middle + new Vector(42, 4), 500);
@@ -100,10 +100,10 @@ public class ReadmeImages
 
             window.HandleKeyPress(Key.T, ModifierKeys.None);
             window.SetTextStyle(look: TextLook.Box);
-            var label = new Point(300, 700);
+            var label = new Point(340, 700);
             canvas.PointerDown(label);
             EditorWindowTests.Pump();
-            var words = "O caso é estágio 1";
+            var words = "O maior gasto";
             for (var i = 1; i <= words.Length; i += 3)
             {
                 window.ActiveTextBox!.Text = words[..Math.Min(words.Length, i)];
@@ -123,14 +123,14 @@ public class ReadmeImages
                 Frame(spot, 350);
             }
 
-            // Esconder: desfoque só das letras do nome e do prontuário (o cartão continua nítido).
+            // Esconder: desfoque só das letras do nome e do código da reserva (o cartão continua nítido).
             window.HandleKeyPress(Key.P, ModifierKeys.None);
             window.SetHideMode(blur: true);
             window.SetTextOnly(true);
-            Drag(new Point(780, 240), new Point(1150, 296), 7);
+            Drag(new Point(780, 240), new Point(1150, 302), 7);               // até a perna do "g" de "Código"
             window.HandleKeyPress(Key.Escape, ModifierKeys.None);
             EditorWindowTests.Pump();
-            Frame(new Point(1150, 296), 2200);
+            Frame(new Point(1150, 302), 2200);
 
             SaveGif(frames, "anotar.gif");
             SavePng(Framed(Render(window), "Visor — editor", EditorCaption), "editor.png");
@@ -189,7 +189,7 @@ public class ReadmeImages
         }
     }
 
-    // A imagem final com moldura (o que vai para o WhatsApp ou para a aula)
+    // A imagem final com moldura (o que vai para o grupo da viagem)
 
     private static void FramedOutput()
     {
@@ -199,7 +199,7 @@ public class ReadmeImages
             var document = window.Document;
             document.Add(new RectangleAnnotation(new Rect(74, 492, 576, 44), EditorPalette.Swatches[0], 5));
             document.Add(new ArrowAnnotation(new Point(470, 640), new Point(420, 544), EditorPalette.Swatches[0], 5, new Point(500, 580)));
-            document.Add(new TextAnnotation(new Point(300, 640), "O caso é estágio 1", EditorPalette.Swatches[0], 22, TextLook.Box));
+            document.Add(new TextAnnotation(new Point(340, 640), "O maior gasto", EditorPalette.Swatches[0], 22, TextLook.Box));
             document.SetCrop(new PixelRect(60, 290, 610, 400));
             document.SetFrame(new FrameStyle(Background: 0, Margin: 1, Corners: 2, Shadow: 2));
             SavePng(EditorRenderer.Render(document), "moldura.png");
@@ -280,7 +280,7 @@ public class ReadmeImages
         var host = new SettingsHost(_ => [], () => { }, true, _ => { }, _ => { });
         var settings = new AppSettings { SaveFolder = Path.Combine(DemoFolder, "Capturas") };
         var window = SettingsWindow.CreateForTest(settings, host);
-        Offscreen(window, 720, 820);
+        Offscreen(window, 720, 905);
         try
         {
             EditorWindowTests.Pump();
@@ -350,16 +350,16 @@ public class ReadmeImages
 
     private static void BatchPage()
     {
-        var folder = Path.Combine(DemoFolder, "Aulas");
+        var folder = Path.Combine(DemoFolder, "Viagem");
         if (Directory.Exists(folder))
             Directory.Delete(folder, recursive: true);
         Directory.CreateDirectory(folder);
         (string Name, BitmapSource Image)[] files =
         [
-            ("Aula 1 - quadro.jpg", Photo(1600, 1200, evening: true)),
-            ("Aula 1 - slide 4.png", Slide()),
-            ("Aula 1 - slide 9.png", Chart()),
-            ("Resumo da diretriz.png", Page()),
+            ("Lisboa - pôr do sol.jpg", Photo(1600, 1200, evening: true)),
+            ("Roteiro - slide 1.png", Slide()),
+            ("Preço da passagem.png", Chart()),
+            ("Orçamento da viagem.png", Page()),
         ];
         var paths = new List<string>();
         foreach (var (name, image) in files)
@@ -387,27 +387,31 @@ public class ReadmeImages
 
     // Os "prints" de exemplo
 
-    /// <summary>Uma página de estudo aberta no navegador, 1280×800: título, parágrafo, tabela, um caso fictício e um gráfico.</summary>
+    /// <summary>
+    /// Uma página aberta no navegador, 1280×800: o roteiro de uma viagem, com parágrafo, a tabela do
+    /// orçamento, a reserva do hotel (os dados que o editor desfoca) e um gráfico.
+    /// </summary>
     internal static BitmapSource Page() => Draw(1280, 800, dc =>
     {
         dc.DrawRectangle(Fill(0xDE, 0xE1, 0xE6), null, new Rect(0, 0, 1280, 80));
         dc.DrawRoundedRectangle(Brushes.White, null, new Rect(10, 8, 300, 34), 8, 8);
-        Text(dc, "Hipertensão arterial — resumo", 13, Regular, Fill(0x20, 0x21, 0x24), 26, 16);
+        Text(dc, "Lisboa em 5 dias — roteiro", 13, Regular, Fill(0x20, 0x21, 0x24), 26, 16);
         Text(dc, "+", 18, Regular, Fill(0x5F, 0x63, 0x68), 324, 11);
         dc.DrawRoundedRectangle(Brushes.White, null, new Rect(10, 48, 1260, 26), 13, 13);
-        Text(dc, "exemplo.com.br/resumos/hipertensao-arterial", 12.5, Regular, Fill(0x5F, 0x63, 0x68), 30, 52);
+        Text(dc, "exemplo.com.br/viagens/lisboa-em-5-dias", 12.5, Regular, Fill(0x5F, 0x63, 0x68), 30, 52);
         dc.DrawRectangle(Brushes.White, null, new Rect(0, 80, 1280, 720));
 
-        Text(dc, "Hipertensão arterial: resumo para revisão", 30, Bold, Fill(0x11, 0x18, 0x27), 78, 104);
-        Text(dc, "Diretriz Brasileira de Hipertensão Arterial · 2020", 14, Regular, Fill(0x6B, 0x72, 0x80), 80, 148);
-        Paragraph(dc, "A hipertensão arterial é definida por pressão sistólica maior ou igual a 140 mmHg e/ou diastólica maior ou igual a 90 mmHg, medidas com a técnica correta, em pelo menos duas ocasiões diferentes e sem medicação anti-hipertensiva.",
+        Text(dc, "Lisboa em 5 dias: roteiro e orçamento", 30, Bold, Fill(0x11, 0x18, 0x27), 78, 104);
+        Text(dc, "Planejamento da viagem · março de 2027", 14, Regular, Fill(0x6B, 0x72, 0x80), 80, 148);
+        Paragraph(dc, "Cinco dias em Lisboa, em março: hotel perto da Baixa, um dia inteiro em Sintra e o resto do tempo para andar a pé por Alfama, Chiado e Belém, deixando o bonde 28 para os dias de chuva e as subidas mais puxadas.",
             16, 80, 188, 640, Fill(0x37, 0x41, 0x51));
 
-        Text(dc, "Classificação da pressão arterial no consultório", 16, Semibold, Fill(0x11, 0x18, 0x27), 80, 300);
+        // As contas fecham: 18 + 25 + 60 + 95 + 20 = 218 por dia, e cinco diárias no hotel.
+        Text(dc, "Orçamento por dia, para duas pessoas", 16, Semibold, Fill(0x11, 0x18, 0x27), 80, 300);
         string[][] rows =
         [
-            ["Classificação", "PAS (mmHg)", "PAD (mmHg)"], ["Ótima", "< 120", "< 80"], ["Normal", "120–129", "80–84"],
-            ["Pré-hipertensão", "130–139", "85–89"], ["HA estágio 1", "140–159", "90–99"], ["HA estágio 2", "160–179", "100–109"], ["HA estágio 3", "≥ 180", "≥ 110"],
+            ["Item", "Por dia", "Em 5 dias"], ["Transporte", "€ 18", "€ 90"], ["Passeios", "€ 25", "€ 125"],
+            ["Alimentação", "€ 60", "€ 300"], ["Hospedagem", "€ 95", "€ 475"], ["Compras", "€ 20", "€ 100"], ["Total", "€ 218", "€ 1.090"],
         ];
         double[] columns = [96, 344, 494];
         for (var i = 0; i < rows.Length; i++)
@@ -417,36 +421,38 @@ public class ReadmeImages
                 dc.DrawRectangle(i == 0 ? Fill(0xF1, 0xF5, 0xF9) : Fill(0xFA, 0xFB, 0xFC), null, new Rect(80, top, 562, 40));
             dc.DrawRectangle(Fill(0xE5, 0xE7, 0xEB), null, new Rect(80, top + 39, 562, 1));
             for (var c = 0; c < 3; c++)
-                Text(dc, rows[i][c], 15, i == 0 ? Semibold : Regular, Fill(0x1F, 0x29, 0x37), columns[c], top + 10);
+                Text(dc, rows[i][c], 15, i == 0 || i == rows.Length - 1 ? Semibold : Regular, Fill(0x1F, 0x29, 0x37), columns[c], top + 10);
         }
 
+        // 10/03/2027 é uma quarta-feira: cinco noites, de quarta a segunda de manhã.
         dc.DrawRoundedRectangle(Fill(0xF8, 0xFA, 0xFC), new Pen(Fill(0xE2, 0xE8, 0xF0), 1), new Rect(760, 188, 440, 210), 12, 12);
-        Text(dc, "Caso clínico (fictício)", 16, Semibold, Fill(0x11, 0x18, 0x27), 784, 206);
-        Text(dc, "Paciente: Ana Beatriz Lima, 54 anos", 15, Regular, Fill(0x37, 0x41, 0x51), 784, 246);
-        Text(dc, "Prontuário: 0042-7781", 15, Regular, Fill(0x37, 0x41, 0x51), 784, 278);
-        Text(dc, "PA no consultório: 152/96 mmHg", 15, Regular, Fill(0x37, 0x41, 0x51), 784, 316);
-        Text(dc, "MRPA: média de 146/92 mmHg", 15, Regular, Fill(0x37, 0x41, 0x51), 784, 348);
+        Text(dc, "Reserva do hotel", 16, Semibold, Fill(0x11, 0x18, 0x27), 784, 206);
+        Text(dc, "Hóspede: Marina Duarte Alves", 15, Regular, Fill(0x37, 0x41, 0x51), 784, 246);
+        Text(dc, "Código da reserva: 4F7K-2291", 15, Regular, Fill(0x37, 0x41, 0x51), 784, 278);
+        Text(dc, "Entrada 10/03 · saída 15/03", 15, Regular, Fill(0x37, 0x41, 0x51), 784, 316);
+        Text(dc, "Quarto duplo, com café da manhã", 15, Regular, Fill(0x37, 0x41, 0x51), 784, 348);
 
-        Text(dc, "Pressão sistólica em casa, 7 dias (mmHg)", 14, Semibold, Fill(0x11, 0x18, 0x27), 760, 440);
-        int[] values = [148, 144, 151, 139, 146, 142, 149];
-        string[] days = ["S", "T", "Q", "Q", "S", "S", "D"];
+        // Os cinco dias somam os € 1.090 da tabela; a linha é a média, € 218.
+        Text(dc, "Gasto previsto por dia (€)", 14, Semibold, Fill(0x11, 0x18, 0x27), 760, 440);
+        int[] values = [212, 246, 198, 231, 203];
+        string[] days = ["Qua", "Qui", "Sex", "Sáb", "Dom"];
         for (var i = 0; i < values.Length; i++)
         {
-            var height = (values[i] - 100) * 4.2;
-            dc.DrawRoundedRectangle(Fill(0x3B, 0x82, 0xF6), null, new Rect(776 + i * 58, 712 - height, 36, height), 5, 5);
-            Text(dc, days[i], 13, Regular, Fill(0x6B, 0x72, 0x80), 789 + i * 58, 720);
+            var height = (values[i] - 150) * 2.3;
+            dc.DrawRoundedRectangle(Fill(0x3B, 0x82, 0xF6), null, new Rect(776 + i * 82, 712 - height, 44, height), 5, 5);
+            Text(dc, days[i], 13, Regular, Fill(0x6B, 0x72, 0x80), 786 + i * 82, 720);
         }
-        var limit = 712 - (130 - 100) * 4.2;
+        var limit = 712 - (218 - 150) * 2.3;
         dc.DrawLine(new Pen(Fill(0xE5, 0x39, 0x35), 1.5) { DashStyle = DashStyles.Dash }, new Point(766, limit), new Point(1190, limit));
-        Text(dc, "130", 12, Semibold, Fill(0xE5, 0x39, 0x35), 1194, limit - 9);
+        Text(dc, "218", 12, Semibold, Fill(0xE5, 0x39, 0x35), 1194, limit - 9);
     });
 
     private static BitmapSource Slide() => Draw(1280, 720, dc =>
     {
         dc.DrawRectangle(new LinearGradientBrush(Color.FromRgb(0x0F, 0x17, 0x2A), Color.FromRgb(0x1E, 0x3A, 0x8A), 30), null, new Rect(0, 0, 1280, 720));
-        Text(dc, "Fisiologia renal", 58, Bold, Brushes.White, 90, 90);
-        Text(dc, "Aula 4 · revisão para a prova", 22, Regular, Fill(0x93, 0xC5, 0xFD), 94, 178);
-        string[] bullets = ["Filtração glomerular normal: cerca de 125 mL/min", "Túbulo proximal: reabsorve cerca de 65% do sódio filtrado", "Alça de Henle: multiplicação por contracorrente", "Ducto coletor: ADH regula a reabsorção de água"];
+        Text(dc, "Lisboa: o que não perder", 58, Bold, Brushes.White, 90, 90);
+        Text(dc, "Roteiro da viagem · março de 2027", 22, Regular, Fill(0x93, 0xC5, 0xFD), 94, 178);
+        string[] bullets = ["Torre de Belém e Mosteiro dos Jerónimos", "Bonde 28 subindo pela Alfama", "Pôr do sol no Miradouro da Senhora do Monte", "Um dia inteiro em Sintra"];
         for (var i = 0; i < bullets.Length; i++)
         {
             dc.DrawEllipse(Fill(0x60, 0xA5, 0xFA), null, new Point(108, 290 + i * 76), 7, 7);
@@ -457,16 +463,16 @@ public class ReadmeImages
     private static BitmapSource Chart() => Draw(1200, 760, dc =>
     {
         dc.DrawRectangle(Brushes.White, null, new Rect(0, 0, 1200, 760));
-        Text(dc, "Glicemia capilar ao longo do dia (mg/dL)", 26, Semibold, Fill(0x11, 0x18, 0x27), 70, 50);
+        Text(dc, "Preço da passagem São Paulo–Lisboa (R$)", 26, Semibold, Fill(0x11, 0x18, 0x27), 70, 50);
         for (var i = 0; i <= 4; i++)
         {
             var y = 640 - i * 120;
             dc.DrawRectangle(Fill(0xE5, 0xE7, 0xEB), null, new Rect(110, y, 1020, 1));
-            Text(dc, (70 + i * 40).ToString(CultureInfo.InvariantCulture), 15, Regular, Fill(0x6B, 0x72, 0x80), 60, y - 10);
+            Text(dc, (3000 + i * 500).ToString("N0", CultureInfo.GetCultureInfo("pt-BR")), 15, Regular, Fill(0x6B, 0x72, 0x80), 50, y - 10);
         }
-        int[] values = [96, 168, 124, 182, 131, 205, 118];
-        string[] labels = ["Jejum", "Café", "Antes almoço", "Almoço", "Antes jantar", "Jantar", "Madrugada"];
-        var points = values.Select((v, i) => new Point(150 + i * 160, 640 - (v - 70) * 3.0)).ToArray();
+        int[] values = [4180, 3950, 4420, 3780, 3640, 4050, 3420];
+        string[] labels = ["4/10", "9/10", "14/10", "19/10", "24/10", "29/10", "3/11"];
+        var points = values.Select((v, i) => new Point(150 + i * 160, 640 - (v - 3000) * 0.24)).ToArray();
         var line = new StreamGeometry();
         using (var ctx = line.Open())
         {
@@ -477,31 +483,36 @@ public class ReadmeImages
         for (var i = 0; i < points.Length; i++)
         {
             dc.DrawEllipse(Brushes.White, new Pen(Fill(0x8B, 0x5C, 0xF6), 3), points[i], 7, 7);
-            Text(dc, labels[i], 14, Regular, Fill(0x6B, 0x72, 0x80), points[i].X - 34, 660);
+            Text(dc, labels[i], 14, Regular, Fill(0x6B, 0x72, 0x80), points[i].X - 16, 660);
         }
     });
 
     private static BitmapSource Schedule() => Draw(1280, 760, dc =>
     {
         dc.DrawRectangle(Fill(0xF8, 0xFA, 0xFC), null, new Rect(0, 0, 1280, 760));
-        Text(dc, "Cronograma de revisão · novembro", 28, Bold, Fill(0x11, 0x18, 0x27), 60, 40);
-        string[] days = ["Seg", "Ter", "Qua", "Qui", "Sex"];
-        (string Subject, Color Color)[] blocks =
+        Text(dc, "Roteiro · 10 a 14 de março", 28, Bold, Fill(0x11, 0x18, 0x27), 60, 40);
+        string[] days = ["Qua 10", "Qui 11", "Sex 12", "Sáb 13", "Dom 14"];
+        string[][] plans =
         [
-            ("Clínica médica", Color.FromRgb(0x3B, 0x82, 0xF6)), ("Cirurgia", Color.FromRgb(0xF9, 0x73, 0x16)), ("Pediatria", Color.FromRgb(0x10, 0xB9, 0x81)),
-            ("Ginecologia e obstetrícia", Color.FromRgb(0xEC, 0x48, 0x99)), ("Preventiva", Color.FromRgb(0x8B, 0x5C, 0xF6)),
+            ["Chegada e check-in", "Baixa e Praça do Comércio", "Jantar no Bairro Alto"],
+            ["Torre de Belém", "Mosteiro dos Jerónimos", "Miradouro da Senhora do Monte"],
+            ["Sintra: Palácio da Pena", "Quinta da Regaleira", "Volta de trem"],
+            ["Bonde 28 e Alfama", "Castelo de São Jorge", "Fado em Alfama"],
+            ["Mercado da Ribeira", "Compras no Chiado", "Arrumar as malas"],
         ];
+        (string Name, Color Color)[] periods =
+            [("Manhã", Color.FromRgb(0x3B, 0x82, 0xF6)), ("Tarde", Color.FromRgb(0xF9, 0x73, 0x16)), ("Noite", Color.FromRgb(0x8B, 0x5C, 0xF6))];
         for (var d = 0; d < days.Length; d++)
         {
             Text(dc, days[d], 18, Semibold, Fill(0x37, 0x41, 0x51), 80 + d * 236, 110);
             for (var b = 0; b < 3; b++)
             {
-                var (subject, color) = blocks[(d + b * 2) % blocks.Length];
+                var (period, color) = periods[b];
                 var box = new Rect(64 + d * 236, 150 + b * 190, 220, 172);
                 dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromArgb(0x26, color.R, color.G, color.B)), null, box, 12, 12);
                 dc.DrawRoundedRectangle(new SolidColorBrush(color), null, new Rect(box.X, box.Y, 6, box.Height), 3, 3);
-                Paragraph(dc, subject, 18, box.X + 22, box.Y + 18, 180, Fill(0x11, 0x18, 0x27));
-                Text(dc, $"{40 + b * 15} questões", 15, Regular, Fill(0x6B, 0x72, 0x80), box.X + 22, box.Y + 120);
+                Paragraph(dc, plans[d][b], 18, box.X + 22, box.Y + 18, 180, Fill(0x11, 0x18, 0x27));
+                Text(dc, period, 15, Regular, Fill(0x6B, 0x72, 0x80), box.X + 22, box.Y + 120);
             }
         }
     });

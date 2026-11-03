@@ -193,7 +193,7 @@ public partial class App : Application
                     _tray!.ShowInfo("Nada para abrir", "A área de transferência não tem imagem.");
                 break;
             case CaptureAction.EditLast:
-                if (LatestCapture() is { } latest)
+                if (Output.CaptureOutput.Latest(_settings.SaveFolder) is { } latest)
                     OpenEditor(latest);
                 else
                     _tray!.ShowInfo("Nenhuma captura ainda", $"Não há imagens em {_settings.SaveFolder}.");
@@ -204,9 +204,10 @@ public partial class App : Application
         }
     }
 
-    /// <summary>O que o editor e o OCR dele leem das configurações (o editor não conhece o App).</summary>
+    /// <summary>O que o editor, o OCR dele e a miniatura leem das configurações (eles não conhecem o App).</summary>
     private void ApplyEditorSettings()
     {
+        Output.CaptureOutput.Extension = _settings.CaptureExtension();
         EditorWindow.SaveFolder = _settings.SaveFolder;
         EditorWindow.CloseAction = _settings.EditorClose;
         EditorWindow.JoinOcrLines = _settings.OcrJoinLines;
@@ -308,14 +309,6 @@ public partial class App : Application
         };
         if (dialog.ShowDialog() == true)
             OpenEditor(dialog.FileName);
-    }
-
-    private string? LatestCapture()
-    {
-        var folder = new DirectoryInfo(_settings.SaveFolder);
-        return folder.Exists
-            ? folder.EnumerateFiles("*.png").OrderByDescending(f => f.LastWriteTimeUtc).FirstOrDefault()?.FullName
-            : null;
     }
 
     private void ReloadSettings()

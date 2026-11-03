@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Windows.Media.Imaging;
+using Captura.Editor;
 using Captura.Infrastructure;
 
 namespace Captura.Output;
@@ -7,6 +8,12 @@ namespace Captura.Output;
 /// <summary>Destinos de uma captura em arquivo. A área de transferência fica em <see cref="NativeClipboard"/>.</summary>
 internal static class CaptureOutput
 {
+    /// <summary>
+    /// Formato dos arquivos das capturas (".png" ou ".jpg"), das configurações: vale para as capturas salvas
+    /// e para o arquivo que vai quando se arrasta a miniatura ou o editor. A área de transferência sempre leva PNG.
+    /// </summary>
+    public static string Extension { get; set; } = ".png";
+
     public static byte[] EncodePng(BitmapSource bitmap)
     {
         var encoder = new PngBitmapEncoder();
@@ -16,15 +23,30 @@ internal static class CaptureOutput
         return stream.ToArray();
     }
 
-    public static string SaveFile(byte[] png, string folder)
+    /// <summary>
+    /// Grava a captura na pasta, com a data e a hora no nome, no formato de <see cref="Extension"/> (ou no de
+    /// <paramref name="extension"/>). Com o <paramref name="png"/> já codificado, o PNG não é refeito.
+    /// </summary>
+    public static string SaveFile(BitmapSource bitmap, string folder, byte[]? png = null, string? extension = null)
     {
+        extension ??= Extension;
+        var data = extension == ".jpg" ? ImageFiles.Encode(bitmap, "captura.jpg") : png ?? EncodePng(bitmap);
         Directory.CreateDirectory(folder);
         var name = $"Captura {DateTime.Now:yyyy-MM-dd HH.mm.ss}";
-        var path = Path.Combine(folder, name + ".png");
+        var path = Path.Combine(folder, name + extension);
         for (var i = 2; File.Exists(path); i++)
-            path = Path.Combine(folder, $"{name} ({i}).png");
-        File.WriteAllBytes(path, png);
+            path = Path.Combine(folder, $"{name} ({i}){extension}");
+        File.WriteAllBytes(path, data);
         return path;
+    }
+
+    /// <summary>A imagem mais nova da pasta, em qualquer formato ("Editar a última captura").</summary>
+    public static string? Latest(string folder)
+    {
+        var directory = new DirectoryInfo(folder);
+        return directory.Exists
+            ? directory.EnumerateFiles().Where(f => ImageFiles.IsImage(f.FullName)).OrderByDescending(f => f.LastWriteTimeUtc).FirstOrDefault()?.FullName
+            : null;
     }
 
     /// <summary>Abre a pasta no Explorer com o arquivo selecionado.</summary>

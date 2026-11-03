@@ -2488,7 +2488,7 @@ internal partial class EditorWindow : Window
             }
             else
             {
-                _document.Path = CaptureOutput.SaveFile(CaptureOutput.EncodePng(image), SaveFolder);
+                _document.Path = CaptureOutput.SaveFile(image, SaveFolder);
                 _folder = null;
             }
             _fileOrientation = null; // o arquivo agora tem os pixels do editor, já de pé
@@ -2507,7 +2507,7 @@ internal partial class EditorWindow : Window
     {
         CommitText();
         var current = _document.Path;
-        var jpeg = current is not null && ImageFiles.IsJpeg(current);
+        var jpeg = current is not null ? ImageFiles.IsJpeg(current) : CaptureOutput.Extension == ".jpg";
         var dialog = new SaveFileDialog
         {
             Title = "Salvar imagem como",
@@ -2581,8 +2581,8 @@ internal partial class EditorWindow : Window
         }
         else
         {
-            var (_, png) = Export();
-            file = CaptureOutput.SaveFile(png, Path.Combine(Path.GetTempPath(), "Captura"));
+            var (image, png) = Export();
+            file = CaptureOutput.SaveFile(image, Path.Combine(Path.GetTempPath(), "Captura"), png);
         }
         // Só cópia: "mover" deixaria o Explorer tirar o arquivo da pasta de capturas.
         _draggingOut = true;

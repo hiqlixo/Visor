@@ -79,6 +79,14 @@ public class SettingsTests
                 Assert.False(settings.CopyToClipboard);
                 Assert.Equal(before + 1, applied);
 
+                // Formato do arquivo: PNG vem marcado; JPEG grava na hora.
+                var formats = FindAll<System.Windows.Controls.RadioButton>(window).Where(r => r.Content is "PNG" or "JPEG").ToList();
+                Assert.Equal(["PNG", "JPEG"], formats.Select(r => (string)r.Content));
+                Assert.True(formats[0].IsChecked);
+                formats[1].IsChecked = true;
+                Assert.Equal(AppSettings.FormatJpeg, settings.CaptureFormat);
+                Assert.Equal(before + 2, applied);
+
                 // Apaga o PrtSc e grava Ctrl+Shift+4 no lugar dele: o OCR perde esse atalho.
                 area[0].StartRecording();
                 Assert.Equal(1, suspended);

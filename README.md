@@ -2,7 +2,7 @@
 
 Captura de tela, editor e visualizador de imagens para o Windows 11, inspirado no Shottr do macOS. App pessoal, escrito em C# + WPF no .NET 10, que fica na bandeja perto do relógio.
 
-![O editor do Visor com um print anotado: seta curva, retângulo, etiqueta, contadores e o nome do paciente desfocado](docs/imagens/editor.png)
+![O editor do Visor com um print anotado: seta curva, retângulo, etiqueta, contadores e os dados da reserva desfocados](docs/imagens/editor.png)
 
 ## Capturar
 
@@ -59,7 +59,7 @@ Captura de tela, editor e visualizador de imagens para o Windows 11, inspirado n
   </tr>
 </table>
 
-Tudo muda na hora, sem botão de salvar: o que acontece depois de cada captura, a pasta, os atalhos (gravados apertando a combinação), o que fechar o editor faz, o idioma do OCR e iniciar com o Windows.
+Tudo muda na hora, sem botão de salvar: o que acontece depois de cada captura, a pasta e o formato do arquivo (PNG, o padrão, ou JPEG, bem menor), os atalhos (gravados apertando a combinação), o que fechar o editor faz, o idioma do OCR e iniciar com o Windows.
 
 ## Instalar e atualizar
 
@@ -101,7 +101,7 @@ Por dentro o projeto continua se chamando **Captura** (pastas, `Captura.exe`, na
 | `tools` | Publicar e gerar o ícone |
 | `docs/imagens` | As imagens deste README |
 
-As páginas, o caso clínico e as fotos das imagens são de exemplo, desenhados pelo próprio gerador.
+O roteiro, a reserva e as fotos das imagens são de exemplo, desenhados pelo próprio gerador.
 
 ## Licença
 

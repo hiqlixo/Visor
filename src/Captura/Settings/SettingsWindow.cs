@@ -53,6 +53,8 @@ internal sealed class SettingsWindow : DarkDialog
 
     private static readonly (string Value, string Label)[] OcrLanguages = [("auto", "Automático"), ("pt", "Português"), ("en", "Inglês")];
 
+    private static readonly (string Value, string Label)[] FileFormats = [(AppSettings.FormatPng, "PNG"), (AppSettings.FormatJpeg, "JPEG")];
+
     private static readonly int[] ThumbnailSeconds = [3, 6, 10, 20];
     private static readonly int[] DelaySeconds = [3, 5, 10];
 
@@ -103,11 +105,15 @@ internal sealed class SettingsWindow : DarkDialog
         page.Children.Add(Section("Depois de capturar"));
         page.Children.Add(Row("Copiar para a área de transferência", "A imagem fica pronta para colar com Ctrl+V.",
             Switch(settings.CopyToClipboard, on => Change(s => s.CopyToClipboard = on))));
-        page.Children.Add(Row("Salvar cada captura em arquivo", "Um PNG na pasta abaixo, com a data e a hora no nome.",
+        page.Children.Add(Row("Salvar cada captura em arquivo", "Na pasta abaixo, com a data e a hora no nome.",
             Switch(settings.SaveToFile, on => Change(s => s.SaveToFile = on))));
         _folder = new TextBlock { Text = settings.SaveFolder, Foreground = Theme.Dim, FontSize = 12, TextTrimming = TextTrimming.CharacterEllipsis, ToolTip = settings.SaveFolder };
         page.Children.Add(Row("Pasta das capturas", _folder,
             Buttons(("Mudar…", ChangeFolder), ("Abrir", () => host.OpenFolder(_settings.SaveFolder)))));
+        page.Children.Add(Row("Formato do arquivo",
+            "PNG deixa letras e linhas nítidas. JPEG fica bem menor, bom para fotos, jogos e vídeos, mas borra um pouco o texto. Copiar sempre leva a imagem sem perda.",
+            MakeChoice([.. FileFormats.Select(f => f.Label)], Math.Max(0, Array.FindIndex(FileFormats, f => f.Value == settings.CaptureFormat)),
+                i => Change(s => s.CaptureFormat = FileFormats[i].Value))));
         page.Children.Add(Row("Depois de cada captura", "A miniatura no canto da tela, o editor direto ou nada.",
             MakeChoice(["Miniatura", "Editor", "Nada"], AfterCapture(), SetAfterCapture)));
         // A última opção ("Até usar") não some sozinha: fica até ser arrastada, aberta ou fechada.
