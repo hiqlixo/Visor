@@ -55,6 +55,8 @@ internal sealed class SettingsWindow : DarkDialog
 
     private static readonly (string Value, string Label)[] FileFormats = [(AppSettings.FormatPng, "PNG"), (AppSettings.FormatJpeg, "JPEG")];
 
+    private static readonly int[] JpegQualities = [70, 80, 90, 100];
+
     private static readonly int[] ThumbnailSeconds = [3, 6, 10, 20];
     private static readonly int[] DelaySeconds = [3, 5, 10];
 
@@ -80,6 +82,7 @@ internal sealed class SettingsWindow : DarkDialog
     private readonly TextBlock _folder;
     private readonly TextBlock _hotkeyNote;
     private readonly FrameworkElement _thumbnailRow;
+    private readonly FrameworkElement _qualityRow;
     private int _lastThumbnail;
     private string? _recordedNote; // o que aconteceu com o último atalho gravado
 
@@ -114,6 +117,11 @@ internal sealed class SettingsWindow : DarkDialog
             "PNG deixa letras e linhas nítidas. JPEG fica bem menor, bom para fotos, jogos e vídeos, mas borra um pouco o texto. Copiar sempre leva a imagem sem perda.",
             MakeChoice([.. FileFormats.Select(f => f.Label)], Math.Max(0, Array.FindIndex(FileFormats, f => f.Value == settings.CaptureFormat)),
                 i => Change(s => s.CaptureFormat = FileFormats[i].Value))));
+        // Só vale com JPEG; com PNG fica apagada, como o tempo da miniatura quando ela está desligada.
+        _qualityRow = Row("Qualidade do JPEG", "Mais alta deixa a imagem mais nítida e o arquivo maior. 90 é um bom equilíbrio.",
+            MakeChoice([.. JpegQualities.Select(q => $"{q}")], Nearest(JpegQualities, settings.JpegQuality),
+                i => Change(s => s.JpegQuality = JpegQualities[i])));
+        page.Children.Add(_qualityRow);
         page.Children.Add(Row("Depois de cada captura", "A miniatura no canto da tela, o editor direto ou nada.",
             MakeChoice(["Miniatura", "Editor", "Nada"], AfterCapture(), SetAfterCapture)));
         // A última opção ("Até usar") não some sozinha: fica até ser arrastada, aberta ou fechada.
@@ -133,6 +141,7 @@ internal sealed class SettingsWindow : DarkDialog
             MakeChoice([.. DelaySeconds.Select(s => $"{s} s")], Nearest(DelaySeconds, settings.DelaySeconds),
                 i => Change(s => s.DelaySeconds = DelaySeconds[i]))));
         UpdateThumbnailRow();
+        UpdateQualityRow();
 
         page.Children.Add(Section("Editor e texto"));
         var close = Array.FindIndex(CloseChoices, c => c.Value == settings.EditorClose);
@@ -218,6 +227,7 @@ internal sealed class SettingsWindow : DarkDialog
     {
         change(_settings);
         UpdateThumbnailRow();
+        UpdateQualityRow();
         ShowRefused(_host.Apply(_settings));
     }
 
@@ -230,6 +240,8 @@ internal sealed class SettingsWindow : DarkDialog
     });
 
     private void UpdateThumbnailRow() => _thumbnailRow.IsEnabled = AfterCapture() == 0;
+
+    private void UpdateQualityRow() => _qualityRow.IsEnabled = _settings.CaptureFormat == AppSettings.FormatJpeg;
 
     private void ChangeFolder()
     {

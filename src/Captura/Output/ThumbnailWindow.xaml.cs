@@ -125,7 +125,7 @@ internal partial class ThumbnailWindow : Window
             if (saved)
             {
                 var target = ImageFiles.CanSave(dialog.FileName) ? dialog.FileName : Path.ChangeExtension(dialog.FileName, ".png");
-                SafeFile.WriteAllBytes(target, ImageFiles.IsJpeg(target) ? ImageFiles.Encode(_bitmap, target) : _png);
+                SafeFile.WriteAllBytes(target, ImageFiles.IsJpeg(target) ? ImageFiles.Encode(_bitmap, target, quality: CaptureOutput.JpegQuality) : _png);
                 Log.Info($"Miniatura salva como {target}");
             }
         }

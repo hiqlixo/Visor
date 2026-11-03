@@ -280,7 +280,7 @@ public class ReadmeImages
         var host = new SettingsHost(_ => [], () => { }, true, _ => { }, _ => { });
         var settings = new AppSettings { SaveFolder = Path.Combine(DemoFolder, "Capturas") };
         var window = SettingsWindow.CreateForTest(settings, host);
-        Offscreen(window, 720, 905);
+        Offscreen(window, 720, 990);
         try
         {
             EditorWindowTests.Pump();
@@ -331,6 +331,7 @@ public class ReadmeImages
         metadata.SetQuery("/app1/ifd/gps/{ushort=4}", new[] { Rational(43, 1), Rational(12, 1), Rational(3000, 100) });
         var file = Path.Combine(folder, "IMG_2041.jpg");
         File.WriteAllBytes(file, EncodeJpeg(Photo(2400, 1600), metadata));
+        File.SetLastWriteTime(file, new DateTime(2026, 10, 12, 18, 5, 0)); // "Modificado em" fixo: a imagem não muda a cada geração
         File.WriteAllBytes(Path.Combine(folder, "IMG_2042.jpg"), EncodeJpeg(Photo(2400, 1600, evening: true), new BitmapMetadata("jpg")));
 
         var window = Prepare(EditorWindow.Create(ImageFiles.Load(file)), 1360, 900);

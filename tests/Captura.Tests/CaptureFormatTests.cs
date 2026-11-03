@@ -59,6 +59,24 @@ public class CaptureFormatTests
     }
 
     [Fact]
+    public void TheJpegQualityStaysInRangeAndChangesTheFile()
+    {
+        Assert.Equal(90, new AppSettings().JpegQuality);
+        Assert.Equal(100, AppSettings.Parse("""{ "jpegQuality": 150 }""", out _).JpegQuality);
+        Assert.Equal(10, AppSettings.Parse("""{ "jpegQuality": 0 }""", out _).JpegQuality);
+        Sta.Run(() =>
+        {
+            var folder = Path.Combine(Folder, "qualidade");
+            if (Directory.Exists(folder))
+                Directory.Delete(folder, recursive: true);
+            var image = EditorWindowTests.SampleImage();
+            var low = new FileInfo(CaptureOutput.SaveFile(image, folder, extension: ".jpg", quality: 70)).Length;
+            var high = new FileInfo(CaptureOutput.SaveFile(image, folder, extension: ".jpg", quality: 100)).Length;
+            Assert.True(high > low, $"qualidade 100: {high} bytes; 70: {low} bytes");
+        });
+    }
+
+    [Fact]
     public void TheEditorSavesANewCaptureInTheChosenFormat()
     {
         Sta.Run(() =>

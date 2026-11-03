@@ -22,7 +22,8 @@ internal sealed class OverlaySurface : FrameworkElement
     private static readonly Brush DimStrong = Frozen(Color.FromArgb(0x80, 0, 0, 0));
     private static readonly Brush Shadow = Frozen(Color.FromArgb(0xA0, 0, 0, 0));
     private static readonly Brush Accent = Frozen(Color.FromRgb(0x3B, 0x82, 0xF6));
-    private static readonly Brush Guide = Frozen(Color.FromArgb(0x60, 0xFF, 0xFF, 0xFF));
+    private static readonly Brush Guide = Frozen(Color.FromArgb(0xE6, 0xFF, 0xFF, 0xFF));
+    private static readonly Brush GuideShadow = Frozen(Color.FromArgb(0x70, 0, 0, 0));
     private static readonly Brush GridLine = Frozen(Color.FromArgb(0x38, 0, 0, 0));
     private static readonly Brush PillBackground = Frozen(Color.FromArgb(0xE6, 0x1F, 0x1F, 0x1F));
     private static readonly Brush TextDim = Frozen(Color.FromArgb(0xB8, 0xFF, 0xFF, 0xFF));
@@ -280,8 +281,14 @@ internal sealed class OverlaySurface : FrameworkElement
         dc.DrawRectangle(brush, null, new Rect(f.Right, f.Y, w - f.Right, f.Height));
     }
 
+    /// <summary>
+    /// A cruz que atravessa o monitor: linha clara de 1 px sobre um contorno escuro de 3 px, como a da
+    /// régua. Só branca, sumia em páginas brancas.
+    /// </summary>
     private void DrawGuides(DrawingContext dc, (int X, int Y) c)
     {
+        dc.DrawRectangle(GuideShadow, null, new Rect(c.X - 1, 0, 3, _local.Height));
+        dc.DrawRectangle(GuideShadow, null, new Rect(0, c.Y - 1, _local.Width, 3));
         dc.DrawRectangle(Guide, null, new Rect(c.X, 0, 1, _local.Height));
         dc.DrawRectangle(Guide, null, new Rect(0, c.Y, _local.Width, 1));
     }

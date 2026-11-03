@@ -59,7 +59,7 @@ Captura de tela, editor e visualizador de imagens para o Windows 11, inspirado n
   </tr>
 </table>
 
-Tudo muda na hora, sem botão de salvar: o que acontece depois de cada captura, a pasta e o formato do arquivo (PNG, o padrão, ou JPEG, bem menor), os atalhos (gravados apertando a combinação), o que fechar o editor faz, o idioma do OCR e iniciar com o Windows.
+Tudo muda na hora, sem botão de salvar: o que acontece depois de cada captura, a pasta e o formato do arquivo (PNG, o padrão, ou JPEG, bem menor, com a qualidade escolhida), os atalhos (gravados apertando a combinação), o que fechar o editor faz, o idioma do OCR e iniciar com o Windows.
 
 ## Instalar e atualizar
 

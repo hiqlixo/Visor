@@ -12,6 +12,8 @@ Lembrete: se outro programa já usa o PrtSc, os atalhos do Visor são Ctrl+Shift
 
 - [ ] **Capturas recentes (como no ShareX):** clique com o botão esquerdo no ícone da bandeja. Abre perto do relógio a janela com as últimas capturas, separadas por dia. Clique numa para abrir no editor; arraste uma para o WhatsApp; clique direito para copiar, fixar na tela ou mandar para a Lixeira. Com a janela aberta, tire uma captura: ela aparece sozinha. O botão direito no ícone continua abrindo o menu.
 - [ ] **Formato do arquivo:** em Configurações → "Formato do arquivo", escolha JPEG e tire uma captura: o arquivo na pasta sai .jpg e bem menor, e colar (Ctrl+V) continua nítido. Arrastar a miniatura leva o .jpg. Volte para PNG se preferir.
+- [ ] **Qualidade do JPEG:** com JPEG escolhido, a linha "Qualidade do JPEG" acende (com PNG fica apagada). Compare uma captura em 70 e outra em 100: a de 100 fica mais nítida e maior.
+- [ ] **Cruz da seleção:** Ctrl+Shift+2 sobre uma página branca: a cruz que acompanha o mouse aparece (linha clara com contorno escuro), e também sobre um fundo escuro.
 - [ ] **Limpar as recentes:** o botão **Limpar** tem "Limpar a lista" (os arquivos continuam na pasta e só as capturas novas aparecem; "Mostrar todas de novo" desfaz) e "Mover as capturas da lista para a Lixeira…" (pergunta antes).
 
 - [ ] **Fechar copiando:** anote uma captura e feche com Esc (ou o X). Não pergunta mais nada: a imagem anotada já está copiada (cole com Ctrl+V no WhatsApp). Em Configurações → "Ao fechar o editor de uma captura" dá para trocar por "Copiar e salvar" ou "Perguntar". Fotos abertas do PC continuam perguntando.

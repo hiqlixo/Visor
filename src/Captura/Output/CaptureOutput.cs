@@ -14,6 +14,9 @@ internal static class CaptureOutput
     /// </summary>
     public static string Extension { get; set; } = ".png";
 
+    /// <summary>Qualidade dos JPEG das capturas (das configurações). Fotos abertas do PC continuam com a do editor.</summary>
+    public static int JpegQuality { get; set; } = 90;
+
     public static byte[] EncodePng(BitmapSource bitmap)
     {
         var encoder = new PngBitmapEncoder();
@@ -24,13 +27,13 @@ internal static class CaptureOutput
     }
 
     /// <summary>
-    /// Grava a captura na pasta, com a data e a hora no nome, no formato de <see cref="Extension"/> (ou no de
-    /// <paramref name="extension"/>). Com o <paramref name="png"/> já codificado, o PNG não é refeito.
+    /// Grava a captura na pasta, com a data e a hora no nome, no formato de <see cref="Extension"/> e com a
+    /// qualidade de <see cref="JpegQuality"/> (ou as passadas). Com o <paramref name="png"/> já codificado, o PNG não é refeito.
     /// </summary>
-    public static string SaveFile(BitmapSource bitmap, string folder, byte[]? png = null, string? extension = null)
+    public static string SaveFile(BitmapSource bitmap, string folder, byte[]? png = null, string? extension = null, int? quality = null)
     {
         extension ??= Extension;
-        var data = extension == ".jpg" ? ImageFiles.Encode(bitmap, "captura.jpg") : png ?? EncodePng(bitmap);
+        var data = extension == ".jpg" ? ImageFiles.Encode(bitmap, "captura.jpg", quality: quality ?? JpegQuality) : png ?? EncodePng(bitmap);
         Directory.CreateDirectory(folder);
         var name = $"Captura {DateTime.Now:yyyy-MM-dd HH.mm.ss}";
         var path = Path.Combine(folder, name + extension);

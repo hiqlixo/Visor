@@ -2484,7 +2484,7 @@ internal partial class EditorWindow : Window
             var image = EditorRenderer.Render(_document);
             if (exists)
             {
-                SafeFile.WriteAllBytes(path!, ImageFiles.Encode(image, path!, _document.Metadata));
+                SafeFile.WriteAllBytes(path!, ImageFiles.Encode(image, path!, _document.Metadata, JpegQuality()));
             }
             else
             {
@@ -2530,7 +2530,7 @@ internal partial class EditorWindow : Window
         try
         {
             var image = EditorRenderer.Render(_document);
-            SafeFile.WriteAllBytes(target, ImageFiles.Encode(image, target, _document.Metadata));
+            SafeFile.WriteAllBytes(target, ImageFiles.Encode(image, target, _document.Metadata, JpegQuality()));
             _document.Path = target;
             _folder = null;
             _overwriteConfirmed = true; // o próprio diálogo já perguntou se podia substituir
@@ -2642,6 +2642,9 @@ internal partial class EditorWindow : Window
 
     /// <summary>Uma captura (ainda sem arquivo, ou na pasta das capturas ou na temporária), não uma imagem do PC.</summary>
     internal bool IsCapture => _document.Path is not { } path || !NeedsOverwriteConfirmation(path);
+
+    /// <summary>Capturas saem com a qualidade das configurações; fotos do PC, com 92 (o padrão do editor).</summary>
+    private int JpegQuality() => IsCapture ? CaptureOutput.JpegQuality : 92;
 
     // Aparência
 

@@ -208,6 +208,7 @@ public partial class App : Application
     private void ApplyEditorSettings()
     {
         Output.CaptureOutput.Extension = _settings.CaptureExtension();
+        Output.CaptureOutput.JpegQuality = _settings.JpegQuality;
         EditorWindow.SaveFolder = _settings.SaveFolder;
         EditorWindow.CloseAction = _settings.EditorClose;
         EditorWindow.JoinOcrLines = _settings.OcrJoinLines;

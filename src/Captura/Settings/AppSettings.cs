@@ -34,6 +34,9 @@ internal sealed class AppSettings
     /// <summary>A extensão dos arquivos das capturas (método, não propriedade: não vai para o JSON).</summary>
     public string CaptureExtension() => CaptureFormat == FormatJpeg ? ".jpg" : ".png";
 
+    /// <summary>Qualidade dos JPEG das capturas, de 10 a 100 (a janela de configurações oferece 70, 80, 90 e 100).</summary>
+    public int JpegQuality { get; set; } = 90;
+
     public bool CopyToClipboard { get; set; } = true;
 
     /// <summary>Segundos que a miniatura fica na tela (0 = não mostrar).</summary>
@@ -137,6 +140,7 @@ internal sealed class AppSettings
         }
         settings.ThumbnailSeconds = Math.Clamp(settings.ThumbnailSeconds, 0, 60);
         settings.DelaySeconds = Math.Clamp(settings.DelaySeconds, 1, 30);
+        settings.JpegQuality = Math.Clamp(settings.JpegQuality, 10, 100);
         if (settings.EditorClose is not (CloseCopy or CloseCopyAndSave or CloseAsk))
         {
             settings.EditorClose = CloseCopy;

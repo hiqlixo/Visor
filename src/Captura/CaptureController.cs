@@ -305,7 +305,7 @@ internal sealed class CaptureController(AppSettings settings, AppState state, Tr
         {
             try
             {
-                path = await Task.Run(() => CaptureOutput.SaveFile(bitmap, settings.SaveFolder, png, settings.CaptureExtension()));
+                path = await Task.Run(() => CaptureOutput.SaveFile(bitmap, settings.SaveFolder, png, settings.CaptureExtension(), settings.JpegQuality));
             }
             catch (Exception ex)
             {
