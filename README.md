@@ -17,10 +17,10 @@ Captura de tela, editor e visualizador de imagens para o Windows 11, inspirado n
 
 ## Depois de capturar
 
-![Capturas recentes, separadas por dia](docs/imagens/recentes.png)
+![Capturas recentes, separadas por dia, com as funções do menu ao lado](docs/imagens/recentes.png)
 
 - Miniatura no canto: arraste para o WhatsApp ou o Chrome, clique para abrir no editor, fixe na tela ou salve onde quiser.
-- **Capturas recentes:** clique esquerdo no ícone da bandeja (o direito abre o menu). Clique abre no editor, arrastar solta em outro app, e o botão Limpar esvazia a lista sem apagar nada.
+- **Capturas recentes:** clique esquerdo no ícone da bandeja (o direito abre o menu). Clique abre no editor, arrastar solta em outro app, e o botão Limpar esvazia a lista sem apagar nada. Ao lado ficam as funções do menu, como no ShareX: escolher uma captura tira a janela da frente, e ela volta quando a captura termina.
 - Ctrl+Shift+8 abre a imagem copiada no editor; Ctrl+Shift+9, a última captura.
 
 ## Editor

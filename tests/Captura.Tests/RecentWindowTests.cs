@@ -176,6 +176,71 @@ public class RecentWindowTests
         });
     }
 
+    [Fact]
+    public void TheSideMenuRunsTheFunctionsAndComesBackAfterACapture()
+    {
+        Sta.Run(() =>
+        {
+            var folder = FreshFolder("recentes-menu");
+            File.WriteAllBytes(Path.Combine(folder, "Captura.png"), CaptureOutput.EncodePng(Solid(120, 80, Colors.SteelBlue)));
+            var ran = new List<string>();
+            var capture = new TaskCompletionSource();
+            var (originalRun, originalShortcut) = (RecentWindow.RunCommand, RecentWindow.Shortcut);
+            RecentWindow.RunCommand = command =>
+            {
+                ran.Add(command);
+                return command == "area" ? capture.Task : Task.CompletedTask;
+            };
+            RecentWindow.Shortcut = action => action == "area" ? "PrtSc, Ctrl+Shift+2" : null;
+            var window = RecentWindow.CreateForTest(folder);
+            window.Left = -20000;
+            window.Top = -20000;
+            window.ShowActivated = false;
+            window.ShowInTaskbar = false;
+            window.Show();
+            try
+            {
+                EditorWindowTests.Pump();
+                var buttons = SettingsTests.FindAll<System.Windows.Controls.Button>(window).Where(b => b.Tag is string).ToList();
+                var tags = buttons.Select(b => (string)b.Tag).ToList();
+                // As da lista, na ordem do menu da bandeja; as configurações ficam presas embaixo.
+                Assert.Equal(
+                    ["area", "fullscreen", "repeatArea", "scrollCapture", "areaDelayed", "fullscreenDelayed", "ocr", "colorPicker", "measure", "pinArea", "open", "paste", "editLast", "batch"],
+                    tags.Where(t => t != "settings"));
+                Assert.Contains("settings", tags);
+                System.Windows.Controls.Button Find(string command) => buttons.Single(b => (string)b.Tag == command);
+                string Texts(DependencyObject root) => string.Join(" | ", SettingsTests.FindAll<System.Windows.Controls.TextBlock>(root).Select(t => t.Text));
+                Assert.Contains("PrtSc, Ctrl+Shift+2", Texts(Find("area")));
+                Assert.Contains("Área em 3 s", Texts(Find("areaDelayed")));
+                EditorWindowTests.SaveWindow(window, "recentes-menu.png");
+
+                // Uma função que não é captura roda na hora, e a janela fica.
+                Click(Find("batch"));
+                Assert.Equal(["batch"], ran);
+                Assert.True(window.IsVisible);
+
+                // Uma captura: a janela sai da tela antes e só volta quando a captura termina.
+                Click(Find("area"));
+                Assert.False(window.IsVisible);
+                WaitFor(() => ran.Count == 2);
+                Assert.Equal(["batch", "area"], ran);
+                EditorWindowTests.Pump();
+                Assert.False(window.IsVisible);
+                capture.SetResult();
+                WaitFor(() => window.IsVisible);
+            }
+            finally
+            {
+                RecentWindow.RunCommand = originalRun;
+                RecentWindow.Shortcut = originalShortcut;
+                window.Close();
+            }
+        });
+    }
+
+    private static void Click(System.Windows.Controls.Button button) =>
+        button.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+
     private static void WaitFor(Func<bool> condition)
     {
         var clock = System.Diagnostics.Stopwatch.StartNew();

@@ -71,63 +71,51 @@ internal sealed class TrayIcon : IDisposable
         menu.HandleCreated += (_, _) => Ui.Theme.RoundCorners(menu.Handle);
         var items = new Dictionary<string, ToolStripMenuItem>();
 
-        ToolStripMenuItem Item(ToolStripItemCollection target, string text, string command, char glyph, bool capture = false)
+        void Item(ToolStripItemCollection target, MenuCommand command)
         {
-            var item = new ToolStripMenuItem(text, Glyph(glyph, menu.ImageScalingSize.Width)) { Padding = new Padding(0, 5, 0, 5) };
+            var item = new ToolStripMenuItem(command.Label, Glyph(command.Glyph, menu.ImageScalingSize.Width)) { Padding = new Padding(0, 5, 0, 5) };
             item.Click += async (_, _) =>
             {
                 // Espera o menu sumir da tela antes de congelar a imagem.
-                if (capture)
+                if (command.Capture)
                     await Task.Delay(250);
-                run(command);
+                run(command.Command);
             };
             target.Add(item);
-            items[command] = item;
-            return item;
+            items[command.Command] = item;
         }
 
         var all = menu.Items;
-        Item(all, "Capturar área", "area", '', capture: true);
-        Item(all, "Capturar tela inteira", "fullscreen", '', capture: true);
-        Item(all, "Repetir última área", "repeatArea", '', capture: true);
-        Item(all, "Captura com rolagem", "scrollCapture", '', capture: true);
-        var delayed = new ToolStripMenuItem("Com atraso", Glyph('', menu.ImageScalingSize.Width)) { Padding = new Padding(0, 5, 0, 5) };
+        foreach (var command in MenuCommands.Captures)
+            Item(all, command);
+        var delayed = new ToolStripMenuItem("Com atraso", Glyph(MenuCommands.DelayedGlyph, menu.ImageScalingSize.Width)) { Padding = new Padding(0, 5, 0, 5) };
         delayed.DropDown.Renderer = menu.Renderer;
         delayed.DropDown.Padding = new Padding(4);
         delayed.DropDown.HandleCreated += (_, _) => Ui.Theme.RoundCorners(delayed.DropDown.Handle);
         all.Add(delayed);
-        Item(delayed.DropDownItems, "Área", "areaDelayed", '', capture: true);
-        Item(delayed.DropDownItems, "Tela inteira", "fullscreenDelayed", '', capture: true);
+        foreach (var command in MenuCommands.Delayed)
+            Item(delayed.DropDownItems, command);
         all.Add(new ToolStripSeparator());
-        Item(all, "Copiar texto da tela (OCR)", "ocr", '', capture: true);
-        Item(all, "Conta-gotas", "colorPicker", '', capture: true);
-        Item(all, "Régua", "measure", '', capture: true);
-        Item(all, "Fixar área na tela", "pinArea", '', capture: true);
+        foreach (var command in MenuCommands.Tools)
+            Item(all, command);
         all.Add(new ToolStripSeparator());
-        Item(all, "Abrir imagem…", "open", '');
-        Item(all, "Abrir imagem copiada", "paste", '');
-        Item(all, "Editar última captura", "editLast", '');
-        Item(all, "Converter ou juntar em PDF…", "batch", '');
-        Item(all, "Capturas recentes", "recent", '');
-        Item(all, "Pasta das capturas", "folder", '');
+        foreach (var command in MenuCommands.Images)
+            Item(all, command);
+        Item(all, MenuCommands.Recent);
+        Item(all, MenuCommands.Folder);
         all.Add(new ToolStripSeparator());
-        Item(all, "Configurações…", "settings", '');
-        Item(all, "Sair", "quit", '');
+        Item(all, MenuCommands.Settings);
+        Item(all, MenuCommands.Quit);
         return (menu, items);
     }
 
     internal static void UpdateShortcuts(Dictionary<string, ToolStripMenuItem> items, AppSettings settings)
     {
         foreach (var (command, item) in items)
-            item.ShortcutKeyDisplayString = Describe(settings, command);
-        items["areaDelayed"].Text = $"Área em {settings.DelaySeconds} s";
-        items["fullscreenDelayed"].Text = $"Tela inteira em {settings.DelaySeconds} s";
+            item.ShortcutKeyDisplayString = MenuCommands.Shortcut(settings, command);
+        foreach (var command in MenuCommands.Delayed)
+            items[command.Command].Text = MenuCommands.DelayedLabel(command, settings.DelaySeconds);
     }
-
-    private static string? Describe(AppSettings settings, string action) =>
-        settings.Hotkeys.TryGetValue(action, out var keys) && keys.Length > 0
-            ? string.Join(", ", keys).Replace("PrintScreen", "PrtSc", StringComparison.OrdinalIgnoreCase)
-            : null;
 
     /// <summary>Um ícone da fonte Segoe Fluent Icons desenhado em branco.</summary>
     private static Bitmap Glyph(char glyph, int size)

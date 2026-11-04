@@ -67,7 +67,7 @@ internal sealed class OverlaySurface : FrameworkElement
 
     private bool IsClick => Math.Abs(_end.X - _start.X) < DragThreshold && Math.Abs(_end.Y - _start.Y) < DragThreshold;
 
-    private static bool ShiftDown => Keyboard.IsKeyDown(Key.LeftShift) || Keyboard.IsKeyDown(Key.RightShift);
+    private bool ShiftDown => !_session.Detached && (Keyboard.IsKeyDown(Key.LeftShift) || Keyboard.IsKeyDown(Key.RightShift));
 
     private PixelRect Selection => SelectionMath.FromPixels(_start.X, _start.Y, _end.X, _end.Y, ShiftDown).Intersect(_local);
 

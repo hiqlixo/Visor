@@ -16,6 +16,7 @@ Lembrete: se outro programa já usa o PrtSc, os atalhos do Visor são Ctrl+Shift
 - [ ] **Formato do arquivo:** em Configurações → "Formato do arquivo", escolha JPEG e tire uma captura: o arquivo na pasta sai .jpg e bem menor, e colar (Ctrl+V) continua nítido. Arrastar a miniatura leva o .jpg. Volte para PNG se preferir.
 - [ ] **Qualidade do JPEG:** com JPEG escolhido, a linha "Qualidade do JPEG" acende (com PNG fica apagada). Compare uma captura em 70 e outra em 100: a de 100 fica mais nítida e maior.
 - [ ] **Cruz da seleção:** Ctrl+Shift+2 sobre uma página branca: a cruz que acompanha o mouse aparece (linha clara com contorno escuro), e também sobre um fundo escuro.
+- [ ] **Funções ao lado das recentes:** na janela das capturas recentes, a lateral tem as funções do menu com os atalhos. "Capturar área" tira a janela da frente e ela volta depois da captura (com a captura nova na lista); com o editor depois da captura, ela volta atrás do editor. "Converter ou juntar em PDF…" abre a janela e as recentes ficam.
 - [ ] **Limpar as recentes:** o botão **Limpar** tem "Limpar a lista" (os arquivos continuam na pasta e só as capturas novas aparecem; "Mostrar todas de novo" desfaz) e "Mover as capturas da lista para a Lixeira…" (pergunta antes).
 
 - [ ] **Fechar copiando:** anote uma captura e feche com Esc (ou o X). Não pergunta mais nada: a imagem anotada já está copiada (cole com Ctrl+V no WhatsApp). Em Configurações → "Ao fechar o editor de uma captura" dá para trocar por "Copiar e salvar" ou "Perguntar". Fotos abertas do PC continuam perguntando.

@@ -66,6 +66,8 @@ public partial class App : Application
             _state.RecentClearedAt = when;
             _state.Save();
         };
+        Output.RecentWindow.RunCommand = RunFromWindow;
+        Output.RecentWindow.Shortcut = action => MenuCommands.Shortcut(_settings, action);
         _tray = new TrayIcon(_settings);
         _tray.CommandRequested += HandleCommand;
         _controller = new CaptureController(_settings, _state, _tray);
@@ -237,6 +239,18 @@ public partial class App : Application
         SendTo.Remove(exe);
     }
 
+    /// <summary>
+    /// A lateral das capturas recentes. As capturas vão para o controlador e a janela espera elas
+    /// terminarem para voltar (como no ShareX); o resto é o mesmo comando da bandeja.
+    /// </summary>
+    private Task RunFromWindow(string command)
+    {
+        if (TryParseAction(command, out var action) && action is not (CaptureAction.Paste or CaptureAction.EditLast))
+            return _controller!.RunAsync(action);
+        HandleCommand(command);
+        return Task.CompletedTask;
+    }
+
     /// <summary>Nome de ação vindo do settings.json ou da linha de comando ("area", "repeatArea"...).</summary>
     private static bool TryParseAction(string name, out CaptureAction action) =>
         Enum.TryParse(name, ignoreCase: true, out action) && Enum.IsDefined(action) && char.IsLetter(name[0]);
@@ -269,6 +283,7 @@ public partial class App : Application
     {
         Output.CaptureOutput.Extension = _settings.CaptureExtension();
         Output.CaptureOutput.JpegQuality = _settings.JpegQuality;
+        Output.RecentWindow.DelaySeconds = _settings.DelaySeconds;
         EditorWindow.SaveFolder = _settings.SaveFolder;
         EditorWindow.CloseAction = _settings.EditorClose;
         EditorWindow.JoinOcrLines = _settings.OcrJoinLines;

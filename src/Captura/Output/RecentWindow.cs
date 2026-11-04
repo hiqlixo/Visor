@@ -11,6 +11,7 @@ using Captura.Capture;
 using Captura.Editor;
 using Captura.Infrastructure;
 using Captura.Native;
+using Captura.Tray;
 using Captura.Ui;
 
 namespace Captura.Output;
@@ -19,21 +20,51 @@ namespace Captura.Output;
 /// Capturas recentes (clique esquerdo no ícone da bandeja, como no ShareX): as imagens mais novas da
 /// pasta das capturas em miniaturas, agrupadas por dia. Clique abre no editor; arrastar solta o arquivo
 /// em outro app; o clique direito copia, fixa na tela, mostra no Explorer ou manda para a Lixeira. A
-/// lista se atualiza sozinha quando uma captura nova entra na pasta.
+/// lista se atualiza sozinha quando uma captura nova entra na pasta. À esquerda ficam as funções do
+/// menu da bandeja, também como no ShareX.
 /// </summary>
 internal sealed class RecentWindow : DarkDialog
 {
     private const int Limit = 60;          // as mais novas; o resto fica no Explorer
     private const int ThumbPixels = 360;   // lado maior da miniatura decodificada (nítida também a 150%)
     private const double TileWidth = 176;
+    private const double SidebarWidth = 300;
     private static readonly CultureInfo Portuguese = CultureInfo.GetCultureInfo("pt-BR");
     private static readonly Brush TileBrush = Frozen(Color.FromRgb(0x2B, 0x2B, 0x2B));
     private static readonly Brush TileHover = Frozen(Color.FromRgb(0x35, 0x35, 0x35));
     private static readonly Brush PictureBrush = Frozen(Color.FromRgb(0x1B, 0x1B, 0x1B));
+    private static readonly Brush SidebarBrush = Frozen(Color.FromRgb(0x1C, 0x1C, 0x1C));
+    private static readonly Brush SidebarLine = Frozen(Color.FromRgb(0x2E, 0x2E, 0x2E));
+    private static readonly FontFamily IconFont = new("Segoe Fluent Icons");
+
+    // Um por thread: o modelo pertence à thread que o criou (os testes abrem janelas em várias).
+    [ThreadStatic]
+    private static ControlTemplate? _sideTemplate;
+
+    /// <summary>Botão da lateral: sem fundo, com a linha clareando sob o mouse (como os menus do Windows 11).</summary>
+    private static ControlTemplate SideTemplate => _sideTemplate ??= Theme.Parse<ControlTemplate>("""
+        <ControlTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" TargetType="Button">
+            <Border Name="Box" Background="Transparent" CornerRadius="5" Padding="{TemplateBinding Padding}">
+                <ContentPresenter HorizontalAlignment="Stretch" VerticalAlignment="Center" />
+            </Border>
+            <ControlTemplate.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter TargetName="Box" Property="Background" Value="#1FFFFFFF" />
+                </Trigger>
+                <Trigger Property="IsKeyboardFocused" Value="True">
+                    <Setter TargetName="Box" Property="Background" Value="#1FFFFFFF" />
+                </Trigger>
+                <Trigger Property="IsPressed" Value="True">
+                    <Setter TargetName="Box" Property="Background" Value="#14FFFFFF" />
+                </Trigger>
+            </ControlTemplate.Triggers>
+        </ControlTemplate>
+        """);
 
     private static RecentWindow? _open;
 
     private readonly string _folder;
+    private readonly bool _nearTray;
     private readonly StackPanel _days = new();
     private readonly TextBlock _summary;
     private readonly TextBlock _note;
@@ -56,13 +87,14 @@ internal sealed class RecentWindow : DarkDialog
         : base($"Capturas recentes — {AppInfo.Name}")
     {
         _folder = folder;
+        _nearTray = nearTray;
         SizeToContent = SizeToContent.Manual;
         ResizeMode = ResizeMode.CanResize;
         ShowInTaskbar = true;
         WindowStartupLocation = WindowStartupLocation.Manual;
-        Width = 4 * (TileWidth + 10) + 60;
-        Height = 600;
-        MinWidth = 2 * (TileWidth + 10) + 60;
+        Width = SidebarWidth + 4 * (TileWidth + 10) + 60;
+        Height = 640; // a lateral inteira cabe sem rolar
+        MinWidth = SidebarWidth + 2 * (TileWidth + 10) + 60;
         MinHeight = 320;
         Background = Theme.Window;
         Icon = Theme.AppIcon();
@@ -105,7 +137,12 @@ internal sealed class RecentWindow : DarkDialog
         dock.Children.Add(header);
         dock.Children.Add(_note);
         dock.Children.Add(new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = false, Content = body });
-        Content = dock;
+        var layout = new DockPanel();
+        var sidebar = BuildSidebar();
+        DockPanel.SetDock(sidebar, Dock.Left);
+        layout.Children.Add(sidebar);
+        layout.Children.Add(dock);
+        Content = layout;
 
         _menu = BuildMenu();
         _refresh.Tick += (_, _) =>
@@ -173,6 +210,8 @@ internal sealed class RecentWindow : DarkDialog
     {
         if (_open is { } open && string.Equals(open._folder, folder, StringComparison.OrdinalIgnoreCase))
         {
+            if (!open.IsVisible)
+                open.Show(); // escondida durante uma captura pedida pela lateral
             if (open.WindowState == WindowState.Minimized)
                 open.WindowState = WindowState.Normal;
             open.Refresh();
@@ -198,6 +237,15 @@ internal sealed class RecentWindow : DarkDialog
     public static DateTime? ClearedAt { get; set; }
 
     public static Action<DateTime?>? ClearedAtChanged { get; set; }
+
+    /// <summary>Roda uma função da lateral e termina quando ela termina (a captura inteira). O App põe; os testes trocam.</summary>
+    internal static Func<string, Task>? RunCommand { get; set; }
+
+    /// <summary>Os atalhos de uma ação como o menu da bandeja mostra ("PrtSc, Ctrl+Shift+2"). O App põe.</summary>
+    internal static Func<string, string?> Shortcut { get; set; } = _ => null;
+
+    /// <summary>A espera das capturas com atraso, para o nome delas ("Área em 3 s").</summary>
+    internal static int DelaySeconds { get; set; } = 3;
 
     /// <summary>As imagens mostradas, da mais nova para a mais velha.</summary>
     internal IReadOnlyList<string> Files => _files;
@@ -230,6 +278,135 @@ internal sealed class RecentWindow : DarkDialog
             Height = height / s;
         var gap = (int)Math.Round(12 * s);
         NativeWindow.MoveTo(new WindowInteropHelper(this).Handle, monitor.WorkArea.Right - width - gap, monitor.WorkArea.Bottom - height - gap);
+    }
+
+    // As funções à esquerda: as mesmas do menu da bandeja
+
+    /// <summary>A lateral: capturas, ferramentas e imagens, nos grupos do menu da bandeja, e as configurações embaixo.</summary>
+    private Border BuildSidebar()
+    {
+        var list = new StackPanel { Margin = new Thickness(10, 8, 10, 8) };
+        void Heading(string text) => list.Children.Add(new TextBlock
+        {
+            Text = text,
+            Foreground = Theme.Dim,
+            FontSize = 12,
+            Margin = new Thickness(10, list.Children.Count == 0 ? 6 : 14, 0, 4),
+        });
+        Heading("Capturar");
+        foreach (var command in MenuCommands.Captures)
+            list.Children.Add(SideButton(command, command.Label, command.Glyph));
+        foreach (var command in MenuCommands.Delayed)
+            list.Children.Add(SideButton(command, MenuCommands.DelayedLabel(command, DelaySeconds), MenuCommands.DelayedGlyph));
+        Heading("Ferramentas");
+        foreach (var command in MenuCommands.Tools)
+            list.Children.Add(SideButton(command, command.Label, command.Glyph));
+        Heading("Imagens");
+        foreach (var command in MenuCommands.Images)
+            list.Children.Add(SideButton(command, command.Label, command.Glyph));
+
+        var settings = SideButton(MenuCommands.Settings, MenuCommands.Settings.Label, MenuCommands.Settings.Glyph);
+        settings.Margin = new Thickness(10, 4, 10, 10);
+        var panel = new DockPanel();
+        DockPanel.SetDock(settings, Dock.Bottom);
+        panel.Children.Add(settings);
+        panel.Children.Add(new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = false, Content = list });
+        return new Border
+        {
+            Width = SidebarWidth,
+            Background = SidebarBrush,
+            BorderBrush = SidebarLine,
+            BorderThickness = new Thickness(0, 0, 1, 0),
+            Child = panel,
+        };
+    }
+
+    /// <summary>Uma função da lateral: o ícone, o nome e, à direita, os atalhos dela.</summary>
+    private Button SideButton(MenuCommand command, string label, char glyph)
+    {
+        var row = new DockPanel();
+        var icon = new TextBlock { Text = glyph.ToString(), FontFamily = IconFont, FontSize = 15, Width = 28, VerticalAlignment = VerticalAlignment.Center };
+        DockPanel.SetDock(icon, Dock.Left);
+        row.Children.Add(icon);
+        if (Shortcut(command.Command) is { } keys)
+        {
+            var shortcut = new TextBlock { Text = keys, Foreground = Theme.Dim, FontSize = 11.5, Margin = new Thickness(10, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+            DockPanel.SetDock(shortcut, Dock.Right);
+            row.Children.Add(shortcut);
+        }
+        row.Children.Add(new TextBlock { Text = label, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center });
+        var button = new Button
+        {
+            Content = row,
+            Template = SideTemplate,
+            Foreground = Brushes.White,
+            Padding = new Thickness(10, 5, 10, 5),
+            HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            Cursor = Cursors.Hand,
+            Tag = command.Command,
+        };
+        button.Click += (_, _) => RunFromSidebar(command);
+        return button;
+    }
+
+    /// <summary>
+    /// Uma função da lateral. Nas capturas, como no ShareX: a janela sai da tela antes de a imagem congelar
+    /// (senão entraria na captura) e volta quando a captura termina.
+    /// </summary>
+    internal async void RunFromSidebar(MenuCommand command)
+    {
+        if (RunCommand is not { } run)
+            return;
+        try
+        {
+            if (!command.Capture)
+            {
+                await run(command.Command);
+                return;
+            }
+            Hide();
+            try
+            {
+                await Task.Delay(250);
+                await run(command.Command);
+            }
+            finally
+            {
+                if (!_closed)
+                    ShowAgain();
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.Error($"Falha ao rodar {command.Command} pela janela das recentes", ex);
+        }
+    }
+
+    /// <summary>
+    /// Volta depois de uma captura. Se ela abriu uma janela do Visor (o editor, uma imagem fixada), fica logo
+    /// atrás dela; senão, vem para a frente. A dos testes (fora da tela) nunca toma o foco.
+    /// </summary>
+    private void ShowAgain()
+    {
+        var foreground = NativeMethods.GetForegroundWindow();
+        NativeMethods.GetWindowThreadProcessId(foreground, out var process);
+        var ours = process == (uint)Environment.ProcessId;
+        if (!_nearTray || ours)
+        {
+            var activated = ShowActivated;
+            ShowActivated = false;
+            Show();
+            ShowActivated = activated;
+            if (ours)
+                NativeMethods.SetWindowPos(new WindowInteropHelper(this).Handle, foreground, 0, 0, 0, 0,
+                    NativeMethods.SwpNoMove | NativeMethods.SwpNoSize | NativeMethods.SwpNoActivate);
+        }
+        else
+        {
+            Show();
+            BringToFront(this);
+        }
+        Refresh();
     }
 
     /// <summary>Relê a pasta e refaz a lista; miniaturas já decodificadas (do mesmo arquivo e data) são reaproveitadas.</summary>

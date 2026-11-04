@@ -57,7 +57,13 @@ internal sealed class SelectionSession
 
     /// <summary>Sessão sem janelas, para os testes desenharem uma <see cref="OverlaySurface"/> direto num bitmap.</summary>
     internal static SelectionSession CreateDetached(ScreenSnapshot snapshot, SelectionMode mode) =>
-        new(snapshot, Stopwatch.StartNew(), mode, null);
+        new(snapshot, Stopwatch.StartNew(), mode, null) { Detached = true };
+
+    /// <summary>
+    /// Sem janelas (testes e imagens do README): não lê o teclado de verdade. Um Shift apertado por quem
+    /// usa o PC na hora deixava a seleção quadrada na imagem.
+    /// </summary>
+    internal bool Detached { get; private init; }
 
     private static string DefaultHint(SelectionMode mode) => mode switch
     {

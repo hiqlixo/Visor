@@ -42,7 +42,10 @@ internal sealed class CaptureController(AppSettings settings, AppState state, Tr
 
     public AppSettings Settings { get; set; } = settings;
 
-    public async void Run(CaptureAction action)
+    public void Run(CaptureAction action) => _ = RunAsync(action);
+
+    /// <summary>A captura inteira (seleção, entrega); termina junto com ela. Os erros ficam aqui dentro (log e aviso).</summary>
+    public async Task RunAsync(CaptureAction action)
     {
         if (_busy)
         {

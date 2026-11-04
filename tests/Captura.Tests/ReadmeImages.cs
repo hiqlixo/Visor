@@ -280,8 +280,12 @@ public class ReadmeImages
             File.WriteAllBytes(path, CaptureOutput.EncodePng(image));
             File.SetLastWriteTime(path, when);
         }
+        // A lateral mostra os atalhos padrão, como numa instalação nova.
+        var defaults = new AppSettings();
+        var originalShortcut = RecentWindow.Shortcut;
+        RecentWindow.Shortcut = action => MenuCommands.Shortcut(defaults, action);
         var window = RecentWindow.CreateForTest(folder);
-        Offscreen(window, 804, 640);
+        Offscreen(window, 1104, 680);
         try
         {
             var clock = System.Diagnostics.Stopwatch.StartNew();
@@ -296,6 +300,7 @@ public class ReadmeImages
         finally
         {
             window.Close();
+            RecentWindow.Shortcut = originalShortcut;
         }
     }
 
