@@ -413,8 +413,10 @@ internal sealed class BatchWindow : DarkDialog
             else
                 thumb.DecodePixelHeight = Math.Min(height, ThumbPixels);
             thumb.EndInit();
-            var angle = orientation switch { 3 or 4 => 180, 5 or 6 => 90, 7 or 8 => 270, _ => 0 };
-            BitmapSource shown = angle == 0 ? thumb : new TransformedBitmap(thumb, new RotateTransform(angle));
+            // A mesma matriz do editor (o Orient): giro e espelho. Só o giro deixava espelhadas as fotos de
+            // orientação 2, 4, 5 e 7 (a conversão e o PDF já saíam certos).
+            var matrix = ImageFiles.OrientationMatrix(orientation);
+            BitmapSource shown = matrix.IsIdentity ? thumb : new TransformedBitmap(thumb, new MatrixTransform(matrix));
             shown.Freeze();
             return orientation >= 5 ? new Details(shown, height, width, taken, null) : new Details(shown, width, height, taken, null);
         }

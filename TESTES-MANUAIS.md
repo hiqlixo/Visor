@@ -21,6 +21,9 @@ Lembrete: se outro programa já usa o PrtSc, os atalhos do Visor são Ctrl+Shift
 - [ ] **Caixa de atalho:** com uma caixa de atalho selecionada, Shift+Tab volta para o campo anterior e Alt+F4 fecha a janela (antes viravam atalhos). Ctrl+Alt+Q mostra o aviso do AltGr.
 - [ ] **settings.json à mão:** em Configurações → "Configurações (JSON)", a janela fecha e o Bloco de Notas abre; mude o `thumbnailSeconds`, salve e reabra as Configurações: o tempo novo aparece.
 - [ ] **Recentes depois de fixar:** pela lateral das recentes, "Fixar área na tela"; depois clique noutra janela: as recentes não ficam mais por cima de tudo.
+- [ ] **Foto do PC copiada:** abra uma foto do PC, gire (Ctrl+R), copie (Ctrl+C) e feche com Esc: pergunta "Salvar as alterações?" (antes fechava e a rotação sumia). Numa captura, copiar e fechar continua sem pergunta.
+- [ ] **Fixar a captura com rolagem:** no Chrome com a barra de abas na lateral, faça uma captura com rolagem e fixe pela miniatura: a imagem fixada fica alinhada com a página, não deslocada para a esquerda.
+- [ ] **Tela cheia maximizada:** maximize o editor, F11 e F11 de novo: volta maximizado sem cobrir a barra de tarefas.
 
 ## ⭐ Novidades de 03/11, ideias do Shottr (teste estas primeiro)
 

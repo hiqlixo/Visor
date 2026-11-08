@@ -31,7 +31,7 @@ internal sealed class ScrollCaptureSession
     private readonly PixelRect _region;
     private readonly ScrollStitcher _stitcher;
     private readonly DispatcherTimer _timer;
-    private readonly TaskCompletionSource<BitmapSource?> _result = new();
+    private readonly TaskCompletionSource<ScrollResult?> _result = new();
     private readonly Window _frame;
     private readonly ScrollPanel _panel;
     private readonly HwndSource _keys;
@@ -64,7 +64,7 @@ internal sealed class ScrollCaptureSession
     public static ScrollCaptureSession? Current { get; private set; }
 
     /// <summary>Roda a captura na região; devolve a imagem costurada ou null se cancelada.</summary>
-    public static Task<BitmapSource?> RunAsync(PixelRect region)
+    public static Task<ScrollResult?> RunAsync(PixelRect region)
     {
         var session = new ScrollCaptureSession(region, Displays.At(Displays.GetAll(), region.X, region.Y));
         Current = session;
@@ -85,7 +85,7 @@ internal sealed class ScrollCaptureSession
         image.Freeze();
         var (left, right) = _stitcher.Columns;
         Log.Info($"Captura com rolagem concluída: {width}x{height} (colunas {left}–{right} de {_region.Width}, fixas {_stitcher.Fixed})");
-        End(image);
+        End(new ScrollResult(image, left));
     }
 
     public void Cancel()
@@ -96,7 +96,7 @@ internal sealed class ScrollCaptureSession
         End(null);
     }
 
-    private void End(BitmapSource? image)
+    private void End(ScrollResult? result)
     {
         _done = true;
         _timer.Stop();
@@ -106,7 +106,7 @@ internal sealed class ScrollCaptureSession
         _frame.Close();
         _panel.Close();
         Current = null;
-        _result.TrySetResult(image);
+        _result.TrySetResult(result);
     }
 
     private IntPtr OnHotkey(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
@@ -265,6 +265,12 @@ internal sealed class ScrollCaptureSession
         return frame;
     }
 }
+
+/// <summary>
+/// A imagem costurada e quantas colunas da região ficaram de fora à esquerda (a barra de abas parada do
+/// Chrome, por exemplo): a imagem começa em região.X + Left na tela, e é ali que a fixada aparece.
+/// </summary>
+internal sealed record ScrollResult(BitmapSource Image, int Left);
 
 /// <summary>Painel flutuante da captura com rolagem: altura até agora, dica e botões.</summary>
 internal sealed class ScrollPanel : Window

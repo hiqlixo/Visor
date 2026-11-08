@@ -58,6 +58,19 @@ public class ShottrFeaturesTests
                 // Foto do PC: não é captura, então fechar continua perguntando (não testado aqui: a pergunta é uma janela).
                 window = Offscreen(EditorWindow.Create(EditorWindowTests.SampleImage(), @"C:\Fotos\viagem.png"));
                 Assert.False(window.IsCapture);
+                // Nela, copiar não conta como salvar: a edição continua por salvar, e fechar ou ← → perguntam.
+                // (A ferramenta inicial de uma foto é a seleção, e arrastar só marcaria um trecho: gira, então.)
+                window.HandleKeyPress(Key.R, ModifierKeys.Control);
+                window.HandleKeyPress(Key.C, ModifierKeys.Control);
+                Assert.Equal(3, copied.Count);
+                Assert.True(window.HasUnsavedChanges);
+                window.CloseWithoutSaving();
+
+                // Numa captura, copiar é usar (como no Shottr): já não há o que perguntar.
+                window = Offscreen(EditorWindow.Create(EditorWindowTests.SampleImage(), null));
+                Drag(window.Surface, 100, 300, 400, 300);
+                window.HandleKeyPress(Key.C, ModifierKeys.Control);
+                Assert.False(window.HasUnsavedChanges);
                 window.CloseWithoutSaving();
             }
             finally

@@ -186,9 +186,10 @@ internal sealed class CaptureController(AppSettings settings, AppState state, Tr
             return;
         }
         await Task.Delay(150); // a seleção some da tela antes do primeiro quadro
-        var image = await ScrollCaptureSession.RunAsync(region);
-        if (image is not null)
-            await DeliverAsync(image, new PixelRect(region.X, region.Y, image.PixelWidth, image.PixelHeight), "Rolagem", Stopwatch.StartNew());
+        // O lugar na tela (para a miniatura e o "fixar" no lugar original) começa depois das laterais cortadas.
+        if (await ScrollCaptureSession.RunAsync(region) is { } scrolled)
+            await DeliverAsync(scrolled.Image, new PixelRect(region.X + scrolled.Left, region.Y, scrolled.Image.PixelWidth, scrolled.Image.PixelHeight),
+                "Rolagem", Stopwatch.StartNew());
     }
 
     /// <summary>Congela a tela e abre a seleção; null se cancelada.</summary>

@@ -54,7 +54,7 @@ internal partial class EditorWindow : Window
     private bool _textBold = true;
     private bool _syncingBar; // a barra está só mostrando a anotação selecionada, não mudando nada
     private int _savedVersion; // o arquivo em Path corresponde a esta versão
-    private int _cleanVersion; // versão já salva, copiada ou arrastada: fechar não pergunta nada
+    private int _cleanVersion; // versão já salva (numa captura, também copiada ou arrastada): fechar não pergunta nada
     private bool _overwriteConfirmed; // já disseram "substituir" para este arquivo
     private int? _fileOrientation; // orientação EXIF do JPEG como foi aberto; null se o arquivo foi regravado (ou não é JPEG)
     private int _pages = 1; // páginas do TIFF aberto: com mais de uma, o "Salvar" vira "Salvar como"
@@ -1419,6 +1419,9 @@ internal partial class EditorWindow : Window
         if (_beforeFullScreen is { } before)
         {
             _beforeFullScreen = null;
+            // Normal antes de pôr a borda de volta (o inverso do cuidado na entrada): trocar o estilo com ela ainda
+            // maximizada não muda o tamanho, e a janela que estava maximizada voltava cobrindo a barra de tarefas.
+            WindowState = WindowState.Normal;
             WindowStyle = before.Style;
             ResizeMode = before.Resize;
             WindowState = before.State;
@@ -2324,7 +2327,10 @@ internal partial class EditorWindow : Window
             Log.Error("Falha ao copiar a imagem do editor", ex);
             return false;
         }
-        _cleanVersion = _document.Version;
+        // Numa captura, copiar é usar (como no Shottr): fechar não pergunta. Numa imagem do PC o arquivo
+        // continua como estava, então fechar ou trocar de imagem ainda pergunta se salva (a rotação não some calada).
+        if (IsCapture)
+            _cleanVersion = _document.Version;
         return true;
     }
 
@@ -2661,7 +2667,8 @@ internal partial class EditorWindow : Window
         }
         if (effect != DragDropEffects.None)
         {
-            _cleanVersion = _document.Version;
+            if (IsCapture) // como no copiar: só a captura conta como usada
+                _cleanVersion = _document.Version;
             ShowStatus("Imagem arrastada");
         }
     }
