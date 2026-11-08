@@ -163,7 +163,8 @@ internal sealed class ImagePixels
         return FromBgra(bgra, width, height, HasAlpha);
     }
 
-    private static bool CanBeTransparent(BitmapSource bitmap)
+    /// <summary>O formato tem alfa (ou a paleta tem uma cor transparente): pode haver pixels transparentes.</summary>
+    internal static bool CanBeTransparent(BitmapSource bitmap)
     {
         var format = bitmap.Format;
         if (format == PixelFormats.Bgra32 || format == PixelFormats.Pbgra32 || format == PixelFormats.Rgba64

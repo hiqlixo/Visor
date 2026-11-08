@@ -43,7 +43,8 @@ internal static class PdfBook
             cancel.ThrowIfCancellationRequested();
             try
             {
-                kids.Add(WritePage(pdf, pages, Prepare(files[i], options), options));
+                foreach (var image in Prepare(files[i], options)) // um TIFF de várias páginas vira várias páginas
+                    kids.Add(WritePage(pdf, pages, image, options));
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException
                 or FileFormatException or ArgumentException or InvalidOperationException or System.Runtime.InteropServices.COMException)
@@ -63,19 +64,37 @@ internal static class PdfBook
         return new PdfResult(kids.Count, failed);
     }
 
-    private static PageImage Prepare(string path, PdfOptions options)
+    private static IEnumerable<PageImage> Prepare(string path, PdfOptions options)
     {
-        // JPEG de pé que já cabe no tamanho pedido: vai inteiro para dentro do PDF, sem recomprimir.
+        // JPEG de pé que já cabe no tamanho pedido: a imagem entra sem recomprimir, mas sem os metadados
+        // (GPS, câmera, miniatura) e sem o que vem depois do fim dela (o vídeo das fotos com movimento):
+        // o PDF é o arquivo que vai para outras pessoas.
         if (ImageFiles.IsJpeg(path) && !options.Document)
         {
             var bytes = File.ReadAllBytes(path);
             if (ImageFiles.JpegFrame(bytes) is { Components: 1 or 3 } frame
                 && (options.MaxSide <= 0 || Math.Max(frame.Width, frame.Height) <= options.MaxSide)
                 && ImageFiles.Orientation(ImageFiles.MetadataOf(path)) == 1)
-                return new PageImage(frame.Width, frame.Height, frame.Components, "/DCTDecode", bytes);
+            {
+                yield return new PageImage(frame.Width, frame.Height, frame.Components, "/DCTDecode",
+                    ImageFiles.ImageOnly(bytes) ?? ImageFiles.WithoutLocation(bytes) ?? bytes);
+                yield break;
+            }
         }
 
-        var pixels = ImageBatch.Fit(ImageFiles.Load(path).Pixels, options.MaxSide);
+        var loaded = ImageFiles.Load(path);
+        yield return Page(loaded.Pixels, path, options);
+        // Documento escaneado em TIFF de várias páginas: todas entram, na ordem (antes só a primeira, calada).
+        if (loaded.Pages > 1)
+        {
+            foreach (var page in ImageFiles.OtherPages(path))
+                yield return Page(page, path, options);
+        }
+    }
+
+    private static PageImage Page(ImagePixels image, string path, PdfOptions options)
+    {
+        var pixels = ImageBatch.Fit(image, options.MaxSide);
         if (options.Document)
             pixels = new Adjustments(Document: true).Apply(pixels);
         var gray = options.Document || IsGray(pixels);

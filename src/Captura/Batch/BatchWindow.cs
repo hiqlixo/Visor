@@ -283,6 +283,9 @@ internal sealed class BatchWindow : DarkDialog
         public long Length { get; } = length;
         public DateTime Modified { get; } = modified;
         public DateTime? Taken { get; set; }
+
+        /// <summary>A miniatura e a data já chegaram do segundo plano.</summary>
+        public bool Read { get; set; }
         public TextBlock Number { get; } = new() { Foreground = Dim, FontSize = 11.5, Width = 28, TextAlignment = TextAlignment.Right, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0) };
         public Image Thumb { get; } = new() { Width = 48, Height = 48, Stretch = Stretch.Uniform };
         public TextBlock Info { get; } = new() { Foreground = Dim, FontSize = 11.5, Text = EditorWindow.FormatSize(length) };
@@ -425,6 +428,7 @@ internal sealed class BatchWindow : DarkDialog
     {
         entry.Thumb.Source = details.Thumb;
         entry.Taken = details.Taken;
+        entry.Read = true;
         var parts = new List<string>();
         if (details.Error is not null)
             parts.Add("não deu para ler a imagem");
@@ -508,9 +512,28 @@ internal sealed class BatchWindow : DarkDialog
 
     private void SortByName() => Reorder(_list.Items.Cast<ListBoxItem>().OrderBy(i => System.IO.Path.GetFileName(((Entry)i.Tag).Path), LogicalComparer.Instance));
 
-    private void SortByDate() => Reorder(_list.Items.Cast<ListBoxItem>()
-        .OrderBy(i => ((Entry)i.Tag).Taken ?? ((Entry)i.Tag).Modified)
-        .ThenBy(i => System.IO.Path.GetFileName(((Entry)i.Tag).Path), LogicalComparer.Instance));
+    private void SortByDate()
+    {
+        // As datas que o segundo plano ainda não leu são lidas agora: senão a ordem (e a do PDF) dependeria
+        // de quanto já tinha carregado, com as fotos sem data lida ordenadas pela data de cópia.
+        foreach (var entry in _list.Items.Cast<ListBoxItem>().Select(i => (Entry)i.Tag).Where(e => !e.Read && e.Taken is null))
+            entry.Taken = TakenAt(entry.Path);
+        Reorder(_list.Items.Cast<ListBoxItem>()
+            .OrderBy(i => ((Entry)i.Tag).Taken ?? ((Entry)i.Tag).Modified)
+            .ThenBy(i => System.IO.Path.GetFileName(((Entry)i.Tag).Path), LogicalComparer.Instance));
+    }
+
+    private static DateTime? TakenAt(string path)
+    {
+        try
+        {
+            return PhotoInfo.TakenAt(ImageFiles.MetadataOf(path));
+        }
+        catch (Exception)
+        {
+            return null; // sem data legível: vale a do arquivo
+        }
+    }
 
     private void Reorder(IEnumerable<ListBoxItem> order)
     {
@@ -720,9 +743,9 @@ internal sealed class BatchWindow : DarkDialog
                 {
                     File.Delete(partial);
                 }
-                catch (IOException)
+                catch (Exception)
                 {
-                    // fica o temporário; não atrapalha
+                    // fica o temporário; não atrapalha (e um erro aqui, numa thread solta, derrubaria o app)
                 }
             }
             Dispatcher.BeginInvoke(() => FinishPdf(target, result, error));
@@ -829,7 +852,15 @@ internal sealed class BatchWindow : DarkDialog
         {
             var thread = new Thread(() =>
             {
-                work();
+                try
+                {
+                    work();
+                }
+                catch (Exception ex)
+                {
+                    // Exceção solta numa thread derruba o processo inteiro, com as edições abertas no editor.
+                    Log.Error("Lote: erro inesperado na thread de trabalho", ex);
+                }
                 Dispatcher.FromThread(Thread.CurrentThread)?.InvokeShutdown();
             })
             { IsBackground = true, Name = "Captura lote" };

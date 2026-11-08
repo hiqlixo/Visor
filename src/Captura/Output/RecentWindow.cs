@@ -778,22 +778,30 @@ internal sealed class RecentWindow : DarkDialog
                 "Dá para recuperar pela Lixeira do Windows. Imagens que não estão na lista continuam na pasta.",
                 MessageBoxResult.Cancel, destructive: true, ("Mover para a Lixeira", MessageBoxResult.Yes), ("Cancelar", MessageBoxResult.Cancel)) != MessageBoxResult.Yes)
             return;
-        var failed = 0;
+        int done = 0, failed = 0;
         foreach (var path in files)
         {
             try
             {
                 EditorWindow.Recycle(path);
+                done++;
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or OperationCanceledException)
+            catch (OperationCanceledException)
+            {
+                // Pasta sem Lixeira (pendrive, rede): a pessoa desistiu no aviso de apagar de vez; as outras ficam.
+                Log.Info($"Recentes: parou na Lixeira em {path}");
+                break;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
                 Log.Error($"Falha ao mandar {path} para a Lixeira", ex);
                 failed++;
             }
         }
-        Log.Info($"Recentes: {files.Length - failed} de {files.Length} capturas foram para a Lixeira");
+        Log.Info($"Recentes: {done} de {files.Length} capturas foram para a Lixeira");
         Refresh();
-        ShowNote(failed > 0 ? $"{files.Length - failed} foram para a Lixeira; {failed} não deu para apagar (estão abertas em outro programa?)"
+        ShowNote(done + failed < files.Length ? $"Parado: {done} de {files.Length} foram apagadas"
+            : failed > 0 ? $"{done} foram para a Lixeira; {failed} não deu para apagar (estão abertas em outro programa?)"
             : files.Length == 1 ? "1 captura foi para a Lixeira" : $"{what} foram para a Lixeira");
     }
 

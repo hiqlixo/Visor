@@ -49,16 +49,7 @@ internal static class ImageFiles
     /// </summary>
     public static LoadedImage Load(string path)
     {
-        BitmapDecoder decoder;
-        try
-        {
-            decoder = Decode(path, BitmapCreateOptions.None);
-        }
-        catch (Exception ex) when (ex is not (IOException or UnauthorizedAccessException))
-        {
-            // Perfil de cor quebrado derruba a conversão de cores; sem ele, a imagem ainda abre.
-            decoder = Decode(path, BitmapCreateOptions.IgnoreColorProfile);
-        }
+        var decoder = DecodeAny(path);
         var frame = decoder.Frames[0];
         var metadata = ReadMetadata(frame);
         if (decoder is GifBitmapDecoder && GifAnimation.TryCreate(decoder, path) is { } animation)
@@ -73,6 +64,19 @@ internal static class ImageFiles
         using var stream = File.OpenRead(path);
         var frame = BitmapDecoder.Create(stream, BitmapCreateOptions.DelayCreation, BitmapCacheOption.OnLoad).Frames[0];
         return ReadMetadata(frame);
+    }
+
+    private static BitmapDecoder DecodeAny(string path)
+    {
+        try
+        {
+            return Decode(path, BitmapCreateOptions.None);
+        }
+        catch (Exception ex) when (ex is not (IOException or UnauthorizedAccessException))
+        {
+            // Perfil de cor quebrado derruba a conversão de cores; sem ele, a imagem ainda abre.
+            return Decode(path, BitmapCreateOptions.IgnoreColorProfile);
+        }
     }
 
     private static BitmapDecoder Decode(string path, BitmapCreateOptions options)
@@ -179,6 +183,79 @@ internal static class ImageFiles
                 removed |= BlankXmpGps(segment);
         }
         return removed ? output : null;
+    }
+
+    /// <summary>
+    /// O JPEG só com o que serve para mostrar a imagem, para entrar num PDF sem recomprimir: sem EXIF e XMP
+    /// (o GPS, o número de série da câmera, a miniatura), sem IPTC e comentários, e sem o que vem depois do
+    /// fim da imagem (o vídeo das "fotos com movimento" dos celulares). Ficam as tabelas, o quadro, o APP0
+    /// (JFIF), o APP2 (perfil de cor) e o APP14 (Adobe, que diz como ler as cores). Null se a estrutura é estranha.
+    /// </summary>
+    public static byte[]? ImageOnly(byte[] jpeg)
+    {
+        if (Segments(jpeg) is not { } segments)
+            return null;
+        var scan = segments.Count > 0 ? segments[^1].Start + segments[^1].Length : 2;
+        while (scan + 1 < jpeg.Length && jpeg[scan] == 0xFF && jpeg[scan + 1] == 0xFF)
+            scan++; // bytes de preenchimento antes do início da imagem
+        if (scan + 1 >= jpeg.Length || jpeg[scan] != 0xFF || jpeg[scan + 1] != 0xDA || ImageEnd(jpeg, scan) is not { } end)
+            return null;
+        using var output = new MemoryStream(end);
+        output.Write([0xFF, 0xD8]);
+        foreach (var (marker, start, length) in segments)
+        {
+            if (marker is 0xE1 or (>= 0xE3 and <= 0xED) or 0xEF or 0xFE)
+                continue;
+            output.Write(jpeg, start - 4, length + 4);
+        }
+        output.Write(jpeg, scan, end - scan);
+        return output.ToArray();
+    }
+
+    /// <summary>
+    /// Onde a imagem termina (logo depois do marcador de fim), lendo a partir do primeiro SOS. Nos dados
+    /// comprimidos todo 0xFF vem seguido de 0x00 ou de um reinício; outros marcadores (as varreduras do
+    /// JPEG progressivo) são blocos com tamanho, pulados inteiros. Null se o fim não aparece.
+    /// </summary>
+    private static int? ImageEnd(byte[] jpeg, int scan)
+    {
+        var pos = scan;
+        while (pos + 1 < jpeg.Length)
+        {
+            if (jpeg[pos] != 0xFF)
+            {
+                pos++;
+                continue;
+            }
+            var marker = jpeg[pos + 1];
+            if (marker == 0xD9)
+                return pos + 2;
+            if (marker == 0xFF)
+            {
+                pos++; // preenchimento
+                continue;
+            }
+            if (marker is 0x00 or (>= 0xD0 and <= 0xD7))
+            {
+                pos += 2;
+                continue;
+            }
+            if (pos + 4 > jpeg.Length)
+                return null;
+            pos += 2 + BinaryPrimitives.ReadUInt16BigEndian(jpeg.AsSpan(pos + 2));
+        }
+        return null;
+    }
+
+    /// <summary>As páginas de um TIFF depois da primeira (que vem no <see cref="Load"/>), cada uma de pé.</summary>
+    public static IEnumerable<ImagePixels> OtherPages(string path)
+    {
+        var decoder = DecodeAny(path);
+        for (var i = 1; i < decoder.Frames.Count; i++)
+        {
+            var frame = decoder.Frames[i];
+            yield return Orient(ImagePixels.From(frame), Orientation(ReadMetadata(frame)));
+        }
     }
 
     /// <summary>Os blocos de metadados do JPEG (os que vêm antes da imagem em si): marcador, início e tamanho do conteúdo. Null se o arquivo é estranho.</summary>
@@ -395,7 +472,10 @@ internal static class ImageFiles
             ".tif" or ".tiff" => () => new TiffBitmapEncoder(),
             _ => () => new PngBitmapEncoder(),
         };
-        if ((jpeg || extension == ".bmp") && image.Format == PixelFormats.Bgra32)
+        // Qualquer formato com alfa, não só o Bgra32 do editor: o lote manda o quadro como saiu do arquivo
+        // (PNG com paleta, PNG de 16 bits, TIFF pré-multiplicado), e o codificador do JPEG jogava o alfa
+        // fora, deixando o transparente preto.
+        if ((jpeg || extension == ".bmp") && ImagePixels.CanBeTransparent(image))
             image = OnWhite(image);
         var photo = jpeg ? Upright(metadata) : null;
         try
@@ -410,10 +490,43 @@ internal static class ImageFiles
         }
     }
 
-    public static void MoveToRecycleBin(string path) =>
-        Microsoft.VisualBasic.FileIO.FileSystem.DeleteFile(path,
-            Microsoft.VisualBasic.FileIO.UIOption.OnlyErrorDialogs,
-            Microsoft.VisualBasic.FileIO.RecycleOption.SendToRecycleBin);
+    /// <summary>
+    /// Manda para a Lixeira. Num pendrive, num cartão de memória ou numa pasta de rede não há Lixeira: o
+    /// Windows avisa que vai apagar de vez, e quem desiste ganha OperationCanceledException. O DeleteFile
+    /// do Visual Basic usado antes (OnlyErrorDialogs) apagava esses arquivos para sempre, sem aviso.
+    /// </summary>
+    public static void MoveToRecycleBin(string path)
+    {
+        var full = System.IO.Path.GetFullPath(path);
+        var name = System.IO.Path.GetFileName(full);
+        var from = Marshal.StringToHGlobalUni(full + '\0'); // a lista termina com dois nulos
+        try
+        {
+            var operation = new NativeMethods.ShFileOpStruct
+            {
+                Hwnd = NativeMethods.GetActiveWindow(),
+                Func = NativeMethods.FoDelete,
+                From = from,
+                Flags = NativeMethods.FofRecycle,
+            };
+            var result = NativeMethods.SHFileOperationW(ref operation);
+            const int Cancelled = 1223; // ERROR_CANCELLED
+            if (operation.AnyOperationsAborted != 0 || result == Cancelled)
+                throw new OperationCanceledException($"{name} não foi apagado.");
+            if (result != 0)
+            {
+                // Até 0x70 são códigos do Win32 (32 = aberto em outro programa); acima, os antigos do Shell.
+                var reason = result < 0x71 ? new System.ComponentModel.Win32Exception(result).Message : $"código 0x{result:X}";
+                throw new IOException($"O Windows não apagou {name}: {reason}");
+            }
+            if (File.Exists(full))
+                throw new IOException($"{name} continua na pasta.");
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(from);
+        }
+    }
 
     /// <summary>
     /// Imagem da área de transferência: o formato "PNG" primeiro (mantém a transparência; Chrome,
@@ -519,6 +632,12 @@ internal static class ImageFiles
         {
             () => copy.SetQuery("/app1/ifd/{ushort=274}", (ushort)1),
             () => copy.RemoveQuery("/app1/thumb"),
+            // A orientação do XMP também (alguns programas leem a dele): os pixels já estão de pé.
+            () =>
+            {
+                if (copy.ContainsQuery("/xmp/tiff:Orientation"))
+                    copy.RemoveQuery("/xmp/tiff:Orientation");
+            },
         })
         {
             try

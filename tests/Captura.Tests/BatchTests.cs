@@ -262,6 +262,31 @@ public class BatchTests
         return (bgra[i + 2], bgra[i + 1], bgra[i]);
     }
 
+    [Fact]
+    public void PdfKeepsTheJpegButNotItsLocationNorTheAttachedVideo()
+    {
+        Sta.Run(() =>
+        {
+            var folder = FreshFolder("lote-pdf-privacidade");
+            // Foto de celular de pé, com GPS, e o vídeo das "fotos com movimento" grudado depois do fim do JPEG.
+            var photo = WritePhoto(folder, "movimento.jpg", orientation: 1);
+            var original = File.ReadAllBytes(photo);
+            File.WriteAllBytes(photo, [.. original, .. "\0\0\0\u0018ftypmp42 video com som"u8]);
+
+            var target = Path.Combine(folder, "foto.pdf");
+            using (var stream = File.Create(target))
+                Assert.Equal(1, PdfBook.Create([photo], stream, "Foto", new PdfOptions()).Pages);
+
+            var bytes = File.ReadAllBytes(target);
+            AssertCrossReferences(bytes);
+            var text = Encoding.Latin1.GetString(bytes);
+            Assert.Contains("/DCTDecode", text);  // continua sem recomprimir
+            Assert.DoesNotContain("iPhone 13", text); // nem câmera
+            Assert.DoesNotContain("ftypmp42", text);  // nem o vídeo
+            Assert.Null(ImageFiles.WithoutLocation(ImageFiles.ImageOnly(original)!)); // nem GPS
+        });
+    }
+
     /// <summary>JPEG como o de um celular: câmera, data, GPS e a orientação pedida (pixels 64×48: metade vermelha, metade azul).</summary>
     private static string WritePhoto(string folder, string name, int orientation)
     {

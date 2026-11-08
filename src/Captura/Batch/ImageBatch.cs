@@ -32,15 +32,33 @@ internal static class ImageBatch
         var jpeg = ImageFiles.IsJpeg(extension);
         var bytes = ImageFiles.Encode(pixels.Bitmap, extension, loaded.Metadata, options.Quality);
 
-        // Mesmo formato, mesmo tamanho e já de pé: se a cópia ficou maior, o original era melhor (e não perde nada).
+        // Mesmo formato, mesmo tamanho e já de pé: se a cópia ficou maior, o original era melhor (e não perde
+        // nada). Um TIFF de várias páginas também vai inteiro: a cópia teria só a primeira.
         var sameFormat = jpeg ? ImageFiles.IsJpeg(source) : string.Equals(Path.GetExtension(source), extension, StringComparison.OrdinalIgnoreCase);
-        if (sameFormat && pixels == loaded.Pixels && ImageFiles.Orientation(loaded.Metadata) == 1 && bytes.Length >= original.Length)
+        var copied = sameFormat && pixels == loaded.Pixels && ImageFiles.Orientation(loaded.Metadata) == 1
+            && (bytes.Length >= original.Length || loaded.Pages > 1);
+        if (copied)
             bytes = original;
         if (options.RemoveLocation && jpeg)
             bytes = ImageFiles.WithoutLocation(bytes) ?? bytes;
 
-        var output = WriteNew(folder, Path.GetFileNameWithoutExtension(source), extension, bytes);
-        return new ConvertResult(source, output, original.Length, bytes.Length);
+        var name = Path.GetFileNameWithoutExtension(source);
+        var output = WriteNew(folder, name, extension, bytes);
+        long after = bytes.Length;
+        if (loaded.Pages > 1 && !copied)
+        {
+            // As outras páginas do TIFF viram arquivos ao lado ("nome (página 2).jpg"); antes ficavam de fora, caladas.
+            var page = 1;
+            foreach (var other in ImageFiles.OtherPages(source))
+            {
+                var more = ImageFiles.Encode(Fit(other, options.MaxSide).Bitmap, extension, loaded.Metadata, options.Quality);
+                if (options.RemoveLocation && jpeg)
+                    more = ImageFiles.WithoutLocation(more) ?? more;
+                WriteNew(folder, $"{name} (página {++page})", extension, more);
+                after += more.Length;
+            }
+        }
+        return new ConvertResult(source, output, original.Length, after);
     }
 
     /// <summary>Reduz até o lado maior caber em <paramref name="maxSide"/> pixels (0 = como está). Nunca amplia.</summary>
@@ -84,8 +102,23 @@ internal static class ImageBatch
             {
                 continue; // outra thread do lote pegou este nome agora
             }
-            using (stream)
-                stream.Write(bytes);
+            try
+            {
+                using (stream)
+                    stream.Write(bytes);
+            }
+            catch
+            {
+                // Disco cheio, pendrive tirado: não deixa um arquivo pela metade com o nome final.
+                try
+                {
+                    File.Delete(path);
+                }
+                catch (Exception)
+                {
+                }
+                throw;
+            }
             return path;
         }
     }

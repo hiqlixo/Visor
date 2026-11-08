@@ -302,4 +302,35 @@ internal static partial class NativeMethods
 
     [LibraryImport("shell32.dll")]
     public static partial void SHChangeNotify(int eventId, uint flags, IntPtr item1, IntPtr item2);
+
+    // Lixeira
+
+    public const uint FoDelete = 3;
+
+    /// <summary>
+    /// FOF_SILENT | FOF_NOCONFIRMATION | FOF_ALLOWUNDO | FOF_NOERRORUI | FOF_WANTNUKEWARNING: vai para a
+    /// Lixeira sem perguntar de novo; onde não há Lixeira (pendrive, cartão, rede), o Windows avisa que
+    /// vai apagar de vez.
+    /// </summary>
+    public const ushort FofRecycle = 0x0004 | 0x0010 | 0x0040 | 0x0400 | 0x4000;
+
+    /// <summary>SHFILEOPSTRUCTW (alinhamento natural, o do processo de 64 bits).</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct ShFileOpStruct
+    {
+        public IntPtr Hwnd;
+        public uint Func;
+        public IntPtr From; // caminhos separados por nulo, com dois nulos no fim
+        public IntPtr To;
+        public ushort Flags;
+        public int AnyOperationsAborted;
+        public IntPtr NameMappings;
+        public IntPtr ProgressTitle;
+    }
+
+    [LibraryImport("shell32.dll")]
+    public static partial int SHFileOperationW(ref ShFileOpStruct operation);
+
+    [LibraryImport("user32.dll")]
+    public static partial IntPtr GetActiveWindow();
 }
