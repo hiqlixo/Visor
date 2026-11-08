@@ -158,8 +158,14 @@ public partial class App : Application
     protected override void OnSessionEnding(SessionEndingCancelEventArgs e)
     {
         base.OnSessionEnding(e);
-        if (!e.Cancel && _instance is { IsFirst: true } && !CloseWindowsForExit())
+        if (e.Cancel || _instance is not { IsFirst: true })
+            return;
+        EditorWindow.EndingSession = true; // a cópia ao fechar não basta: a área de transferência some junto
+        if (!CloseWindowsForExit())
+        {
             e.Cancel = true;
+            EditorWindow.EndingSession = false;
+        }
     }
 
     protected override void OnExit(ExitEventArgs e)

@@ -64,6 +64,8 @@ internal partial class EditorWindow : Window
     private string? _folderDir;
     private string? _folderRefreshedFor;
     private string? _pendingPath; // arquivo sendo aberto em segundo plano (← e → seguidas)
+    private string? _failedPath;  // o último que não abriu com ← →: a próxima seta no mesmo sentido parte dele (senão travava nele)
+    private int _failedDirection;
     private int _loadTicket;
     private (string Path, Task<LoadedImage> Task)? _prefetch; // a próxima imagem, já decodificada
     private Point? _panFrom;
@@ -119,8 +121,18 @@ internal partial class EditorWindow : Window
         // não desenhar nada (e arrastar mover a vista).
         SetTool(path is null || !NeedsOverwriteConfirmation(path) ? EditorTool.Arrow : EditorTool.Select);
 
-        UndoButton.Click += (_, _) => _document.Undo();
-        RedoButton.Click += (_, _) => _document.Redo();
+        // Os botões não pegam o foco: com uma caixa de texto aberta, o índice dela ficaria velho depois do
+        // desfazer (e o Enter gravaria o texto por cima de outra anotação). Confirma o texto antes, como as outras ações.
+        UndoButton.Click += (_, _) =>
+        {
+            CommitText();
+            _document.Undo();
+        };
+        RedoButton.Click += (_, _) =>
+        {
+            CommitText();
+            _document.Redo();
+        };
         CopyButton.Click += (_, _) => Copy();
         SaveButton.Click += (_, _) => Save();
         TextButton.Click += (_, _) => CopyText();
@@ -1098,6 +1110,9 @@ internal partial class EditorWindow : Window
             return false; // digitando: as teclas são do texto
         if (modifiers.HasFlag(ModifierKeys.Control))
             return HandleControlKey(key, modifiers.HasFlag(ModifierKeys.Shift));
+        // O "+" do teclado americano e do ABNT2 é Shift + a tecla do "=": vale como o + do teclado numérico.
+        if (modifiers == ModifierKeys.Shift && key == Key.OemPlus)
+            return HandleKey(key);
         return modifiers == ModifierKeys.None && HandleKey(key);
     }
 
@@ -1233,7 +1248,13 @@ internal partial class EditorWindow : Window
                 _canvas.DeleteSelected();
                 return true;
             case Key.Escape:
-                if (_canvas.IsPicking)
+                // O painel da moldura e o das cores não pegam o foco: o Esc chegava aqui e fechava o editor.
+                if (_framePanel is { IsOpen: true } || _colorPanel is { IsOpen: true })
+                {
+                    _framePanel?.IsOpen = false;
+                    _colorPanel?.IsOpen = false;
+                }
+                else if (_canvas.IsPicking)
                     _canvas.CancelPick();
                 else if (_canvas.IsBusy)
                     _canvas.CancelGesture();
@@ -1449,19 +1470,28 @@ internal partial class EditorWindow : Window
     /// <summary>Vai para outra imagem da pasta: -1 anterior, 1 próxima, int.MinValue a primeira, int.MaxValue a última.</summary>
     internal void Navigate(int step)
     {
-        if ((_pendingPath ?? _document.Path) is not { } from || _canvas.IsBusy)
+        var anchor = _failedPath is not null && Math.Sign(step) == _failedDirection ? _failedPath : null;
+        if ((_pendingPath ?? anchor ?? _document.Path) is not { } from || _canvas.IsBusy)
             return;
         CommitText();
         var (files, index) = Locate(from);
         if (files.Length == 0)
             return;
-        var target = step switch
+        int Target() => step switch
         {
             int.MinValue => 0,
             int.MaxValue => files.Length - 1,
             _ => index + step,
         };
-        if (target < 0 || target >= files.Length)
+        var target = Target();
+        if (target < 0 || target >= files.Length || step == int.MaxValue)
+        {
+            // Nas pontas, relê a pasta: as capturas tiradas com o editor aberto entram no fim dela.
+            files = FolderFiles(from, refresh: true);
+            index = Array.FindIndex(files, f => string.Equals(f, from, StringComparison.OrdinalIgnoreCase));
+            target = Target();
+        }
+        if (files.Length == 0 || target < 0 || target >= files.Length)
         {
             ShowStatus(target < 0 ? "Esta é a primeira imagem da pasta" : "Esta é a última imagem da pasta");
             return;
@@ -1476,28 +1506,47 @@ internal partial class EditorWindow : Window
         var ticket = ++_loadTicket;
         var version = _document.Version;
         _pendingPath = path;
-        Request(path).ContinueWith(task => Dispatcher.BeginInvoke(() =>
+        Request(path).ContinueWith(task => Dispatcher.BeginInvoke(() => Arrive(task, path, ticket, version, direction)), TaskScheduler.Default);
+    }
+
+    /// <summary>A imagem pedida pelo <see cref="LoadFile"/> chegou (ou falhou).</summary>
+    private void Arrive(Task<LoadedImage> task, string path, int ticket, int version, int direction)
+    {
+        if (ticket != _loadTicket || _closed)
+            return; // já pediram outra imagem
+        // Com uma pergunta aberta (salvar, substituir, redimensionar, ajustes), uma caixa de texto ou um arrasto,
+        // trocar de imagem agora faria o código de depois gravar os pixels de uma no arquivo da outra (ou jogaria
+        // fora o texto sendo digitado). Espera terminar; se a pessoa editou nesse meio-tempo, a troca desiste abaixo.
+        if (ComponentDispatcher.IsThreadModal || _textBox is not null || _canvas.IsBusy)
         {
-            if (ticket != _loadTicket || _closed)
-                return; // já pediram outra imagem
-            _pendingPath = null;
-            if (_document.Version != version)
+            var later = new DispatcherTimer(DispatcherPriority.Background, Dispatcher) { Interval = TimeSpan.FromMilliseconds(200) };
+            later.Tick += (_, _) =>
             {
-                // A pessoa anotou nesta imagem enquanto a outra carregava: trocar agora apagaria isso.
-                ShowHint($"{Path.GetFileName(path)} não abriu porque esta imagem foi editada enquanto ela carregava.");
-                return;
-            }
-            if (task.Exception is { } error)
-            {
-                var reason = error.InnerException ?? error;
-                Log.Error($"Não consegui abrir {path}", reason);
-                ShowStatus($"Não deu para abrir {Path.GetFileName(path)}: {reason.Message}");
-                return;
-            }
-            Show(task.Result);
-            if (direction != 0)
-                Prefetch(direction);
-        }), TaskScheduler.Default);
+                later.Stop();
+                Arrive(task, path, ticket, version, direction);
+            };
+            later.Start();
+            return;
+        }
+        _pendingPath = null;
+        if (_document.Version != version)
+        {
+            // A pessoa anotou nesta imagem enquanto a outra carregava: trocar agora apagaria isso.
+            ShowHint($"{Path.GetFileName(path)} não abriu porque esta imagem foi editada enquanto ela carregava.");
+            return;
+        }
+        if (task.Exception is { } error)
+        {
+            var reason = error.InnerException ?? error;
+            Log.Error($"Não consegui abrir {path}", reason);
+            ShowStatus($"Não deu para abrir {Path.GetFileName(path)}: {reason.Message}");
+            (_failedPath, _failedDirection) = direction != 0 ? (path, direction) : (null, 0);
+            return;
+        }
+        _failedPath = null;
+        Show(task.Result);
+        if (direction != 0)
+            Prefetch(direction);
     }
 
     private Task<LoadedImage> Request(string path)
@@ -2206,7 +2255,8 @@ internal partial class EditorWindow : Window
         if (commit)
         {
             var annotation = new TextAnnotation(_textPosition, text, _textColor, _textSize, _textLook, _textFont, _textBold);
-            if (_textEditing is int index)
+            // O índice só vale se ainda aponta para um texto (o documento pode ter mudado com a caixa aberta).
+            if (_textEditing is int index && index < _document.Annotations.Count && _document.Annotations[index] is TextAnnotation)
             {
                 if (text.Length == 0)
                 {
@@ -2253,7 +2303,9 @@ internal partial class EditorWindow : Window
             return;
         }
         // A anotação selecionada vai junto para o Ctrl+V deste editor (outros programas recebem a imagem).
-        _copiedAnnotation = selected is null ? null : (selected, ClipboardVersion());
+        // Uma cópia, não a própria: a pixelização e o desfoque usam a instância como chave de um cache que
+        // segura a imagem inteira, e ela ficaria na memória depois de fechar o editor.
+        _copiedAnnotation = selected is null ? null : (selected with { }, ClipboardVersion());
         _pastes = 0;
         ShowStatus("Copiada para a área de transferência");
         ShowHint(selected is null ? "Copiada · é só colar com Ctrl+V" : "Copiada · aqui, Ctrl+V cola uma cópia da anotação selecionada", seconds: 1.8);
@@ -2397,8 +2449,19 @@ internal partial class EditorWindow : Window
             ShowHint("Nenhum texto encontrado aí. Tente uma área maior ou com mais contraste.");
             return;
         }
-        SetClipboardText(text);
         RecognizedText = text;
+        try
+        {
+            SetClipboardText(text);
+        }
+        catch (System.Runtime.InteropServices.ExternalException ex)
+        {
+            // Outro programa segurando a área de transferência: sem isto, a barra ficava em "Lendo o texto…".
+            Log.Error("Falha ao copiar o texto lido no editor", ex);
+            ShowStatus("Não deu para copiar o texto");
+            ShowHint("Não deu para copiar o texto: a área de transferência está ocupada por outro programa. Tente de novo.");
+            return;
+        }
         // A barra de baixo ainda dizia "Lendo o texto…" depois de terminar.
         ShowStatus(code is not null ? "Código copiado para a área de transferência" : "Texto copiado para a área de transferência");
         var preview = text.ReplaceLineEndings(" ");
@@ -2535,6 +2598,7 @@ internal partial class EditorWindow : Window
             _folder = null;
             _overwriteConfirmed = true; // o próprio diálogo já perguntou se podia substituir
             _fileOrientation = null;
+            _pages = 1; // a cópia tem uma página só: o Ctrl+S já pode gravar nela
             MarkSaved();
             return true;
         }
@@ -2629,16 +2693,27 @@ internal partial class EditorWindow : Window
         CommitText();
         if (!HasUnsavedChanges)
             return true;
-        if (IsCapture && CloseAction != AppSettings.CloseAsk && CopyImage())
+        // Saindo do Windows, a área de transferência some junto: só copiar perderia a edição, então pergunta.
+        var copyOnly = CloseAction == AppSettings.CloseCopy && EndingSession;
+        var clean = _cleanVersion;
+        if (IsCapture && CloseAction != AppSettings.CloseAsk && !copyOnly && CopyImage())
         {
-            // Se a gravação falhar, o Save já avisou: a janela fica aberta para salvar de outro jeito.
+            // Se a gravação falhar, o Save já avisou: a janela fica aberta para salvar de outro jeito, ainda
+            // com "alterações não salvas" (a cópia marcava tudo como limpo, e o próximo Esc fechava calado).
             if (CloseAction == AppSettings.CloseCopyAndSave && !Save())
+            {
+                _cleanVersion = clean;
+                UpdateStatus();
                 return false;
+            }
             Log.Info($"Editor fechado: imagem editada copiada{(CloseAction == AppSettings.CloseCopyAndSave ? $" e salva em {_document.Path}" : "")}");
             return true;
         }
         return ConfirmLeave();
     }
+
+    /// <summary>O Windows está saindo ou desligando (o App liga antes de fechar as janelas).</summary>
+    internal static bool EndingSession { get; set; }
 
     /// <summary>Uma captura (ainda sem arquivo, ou na pasta das capturas ou na temporária), não uma imagem do PC.</summary>
     internal bool IsCapture => _document.Path is not { } path || !NeedsOverwriteConfirmation(path);
@@ -2699,6 +2774,9 @@ internal partial class EditorWindow : Window
         // Cabe a imagem a 100% (mais as barras), até 90% da área de trabalho do monitor do cursor.
         var monitor = Displays.AtCursor();
         var s = monitor.Scale;
+        // Num notebook de 1366 px a 125% (1093 DIPs) a largura mínima de 1240 passava da tela, mesmo
+        // maximizada, e Copiar e Salvar ficavam de fora: o mínimo para na área de trabalho do monitor.
+        MinWidth = Math.Min(MinWidth, monitor.WorkArea.Width / s);
         Width = Math.Clamp(_document.Pixels.Width / s + 70, MinWidth, Math.Max(MinWidth, monitor.WorkArea.Width / s * 0.9));
         Height = Math.Clamp(_document.Pixels.Height / s + 150, MinHeight, Math.Max(MinHeight, monitor.WorkArea.Height / s * 0.9));
     }
