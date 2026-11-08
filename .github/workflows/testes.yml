@@ -1,0 +1,60 @@
+# Roda o dotnet test numa máquina Windows do GitHub (os testes abrem janelas de verdade, fora da tela,
+# e precisam do WPF, que só existe no Windows). Os prints que os testes deixam em %TEMP%\Captura-testes
+# e o resultado (.trx) ficam nos artefatos da execução, para revisão visual.
+name: Testes no Windows
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: testes-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: 1
+  DOTNET_NOLOGO: 1
+
+jobs:
+  testes:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 10.0.x
+
+      # Como no PC de uso: formatos do Brasil e o OCR em português (a máquina do GitHub vem só com o inglês).
+      - name: Formatos e OCR em português
+        shell: pwsh
+        continue-on-error: true
+        run: |
+          Set-Culture pt-BR
+          $ocr = Get-WindowsCapability -Online | Where-Object Name -like 'Language.OCR~~~pt-BR*'
+          if ($ocr -and $ocr.State -ne 'Installed') { Add-WindowsCapability -Online -Name $ocr.Name | Out-Null }
+          Get-WindowsCapability -Online | Where-Object Name -like 'Language.OCR*' | Format-Table Name, State -AutoSize
+
+      - name: Testes
+        shell: pwsh
+        run: dotnet test Captura.slnx --logger "trx;LogFileName=testes.trx" --logger "console;verbosity=normal" --results-directory resultados
+
+      - name: Juntar os prints
+        if: always()
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force resultados | Out-Null
+          $prints = Join-Path $env:TEMP 'Captura-testes'
+          if (Test-Path $prints) { Copy-Item $prints -Destination resultados -Recurse -Force }
+
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: testes-windows
+          path: resultados
+          retention-days: 14
