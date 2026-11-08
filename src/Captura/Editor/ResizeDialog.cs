@@ -7,7 +7,8 @@ namespace Captura.Editor;
 /// <summary>"Redimensionar": largura e altura em pixels, com a proporção travada por padrão.</summary>
 internal sealed class ResizeDialog : DarkDialog
 {
-    public const int MaxSide = 20000;
+    /// <summary>O maior lado aceito; capturas com rolagem chegam a 30.000 px (o limite de 150 megapixels vale depois).</summary>
+    public const int MaxSide = 60000;
 
     private readonly int _width;
     private readonly int _height;
@@ -71,6 +72,7 @@ internal sealed class ResizeDialog : DarkDialog
             _widthBox.Focus();
             _widthBox.SelectAll();
         };
+        Sync(fromWidth: true); // uma imagem maior que o limite abre com o botão apagado
     }
 
     public (int Width, int Height)? Result { get; private set; }
@@ -85,8 +87,11 @@ internal sealed class ResizeDialog : DarkDialog
     /// <summary>Só para os testes desenharem a janela fora da tela.</summary>
     internal static ResizeDialog CreateForPreview(int width, int height) => new(width, height);
 
-    /// <summary>O outro lado, na mesma proporção: <paramref name="value"/> × <paramref name="to"/> / <paramref name="from"/>.</summary>
-    internal static int Proportional(int value, int from, int to) => Math.Clamp((int)Math.Round(value * (double)to / from), 1, MaxSide);
+    /// <summary>
+    /// O outro lado, na mesma proporção: <paramref name="value"/> × <paramref name="to"/> / <paramref name="from"/>.
+    /// Sem cortar no limite: cortado, a imagem sairia achatada; acima dele, o botão só fica apagado.
+    /// </summary>
+    internal static int Proportional(int value, int from, int to) => (int)Math.Clamp(Math.Round(value * (double)to / from), 1, int.MaxValue);
 
     private static int Scale(int side, int percent) => Math.Max(1, (int)Math.Round(side * percent / 100.0));
 

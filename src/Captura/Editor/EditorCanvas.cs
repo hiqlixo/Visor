@@ -45,6 +45,10 @@ internal sealed class EditorCanvas : FrameworkElement
         _document = document;
         _document.Changed += () =>
         {
+            // Ctrl+Z ou Ctrl+Y no meio de um arrasto: os índices mudaram, e soltar gravaria a anotação
+            // arrastada por cima de outra. O PointerUp zera o _dragging antes de gravar, então não cai aqui.
+            if (_dragging)
+                CancelGesture();
             if (_selected >= _document.Annotations.Count)
                 Select(null);
             ClearArea(); // recorte, giro ou desfazer mudam o que o trecho marcava

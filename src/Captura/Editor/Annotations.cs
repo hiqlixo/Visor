@@ -507,7 +507,22 @@ internal sealed record ImageAnnotation(Rect Rect, BitmapSource Image) : BoxAnnot
         return this with { Rect = MapRect(Rect, m), Image = image };
     }
 
-    public override void Render(DrawingContext dc, ImagePixels image) => dc.DrawImage(Image, Rect);
+    public override void Render(DrawingContext dc, ImagePixels image)
+    {
+        if (Math.Abs(Rect.Width - Image.PixelWidth) < 0.5 && Math.Abs(Rect.Height - Image.PixelHeight) < 0.5)
+        {
+            dc.DrawImage(Image, Rect); // no tamanho original: pixel a pixel, como a imagem de baixo
+            return;
+        }
+        // Reduzida (a colada grande entra a 80% do recorte) ou puxada pelas alças: sempre suavizada, igual
+        // na tela e no arquivo. Sem isto, a tela com zoom de 100% ou mais pulava pixels e o arquivo saía
+        // com o serrilhado do bilinear.
+        var group = new DrawingGroup();
+        RenderOptions.SetBitmapScalingMode(group, BitmapScalingMode.HighQuality);
+        using (var inner = group.Open())
+            inner.DrawImage(Image, Rect);
+        dc.DrawDrawing(group);
+    }
 }
 
 /// <summary>Círculo numerado (1, 2, 3…) para indicar passos.</summary>

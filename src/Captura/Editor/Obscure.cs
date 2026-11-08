@@ -134,17 +134,26 @@ internal static class Obscure
     /// <summary>
     /// A máscara espalhada por <paramref name="radius"/> e com a borda suave (0 a 1 por pixel). Basta
     /// um traço fino de letra por perto para o pixel ficar todo borrado: só a beirada da mancha é parcial.
+    /// Antes a mancha era a média da máscara (vezes 16): um traço de 1 px ou um "1" sozinho cobria pouco
+    /// da janela e continuava com metade ou mais do contraste, legível.
     /// </summary>
     private static float[] Feather(bool[] mask, int w, int h, int radius)
     {
+        // Engorda: qualquer pixel de letra a até radius pixels conta (a média da janela passa de zero).
         var plane = new int[w * h];
         for (var i = 0; i < plane.Length; i++)
-            plane[i] = mask[i] ? 255 * 16 : 0;
+            plane[i] = mask[i] ? 1 << 20 : 0;
         BoxRows(plane, w, h, radius);
         BoxColumns(plane, w, h, radius);
+        // Borda suave por fora: até metade do raio da letra fica tudo borrado; depois vai sumindo.
+        for (var i = 0; i < plane.Length; i++)
+            plane[i] = plane[i] > 0 ? 255 : 0;
+        var soft = Math.Max(1, radius / 2);
+        BoxRows(plane, w, h, soft);
+        BoxColumns(plane, w, h, soft);
         var alpha = new float[w * h];
         for (var i = 0; i < alpha.Length; i++)
-            alpha[i] = Math.Min(1f, plane[i] / 255f);
+            alpha[i] = plane[i] / 255f;
         return alpha;
     }
 

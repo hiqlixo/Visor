@@ -102,7 +102,8 @@ internal sealed class AdjustDialog : DarkDialog
     /// <summary>Segurando "Comparar": a imagem original no lugar da prévia.</summary>
     private void Compare(bool original)
     {
-        if (_comparing == original)
+        // Fechando com o botão segurado, o MouseLeave chega depois que o editor já tirou a prévia.
+        if (_closed || _comparing == original)
             return;
         _comparing = original;
         _show(original ? null : _preview);

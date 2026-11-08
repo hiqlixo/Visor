@@ -42,6 +42,32 @@ public class FrameOptionsTests
     }
 
     [Fact]
+    public void ThinImagesAndLongCapturesStillGetAFrame()
+    {
+        Sta.Run(() =>
+        {
+            // A barra de favoritos (1920 × 28), uma faixa com cantos redondos e um ícone de 15 px: o raio
+            // dos cantos passava da metade da altura e a sombra lançava exceção a cada desenho.
+            foreach (var (width, height, corners, shadow) in new[] { (1920, 28, 1, 1), (600, 24, 2, 2), (15, 15, 2, 1), (31, 2000, 2, 2) })
+            {
+                var document = new EditorDocument(Solid(width, height, Colors.SteelBlue), null);
+                document.SetFrame(new FrameStyle(Corners: corners, Shadow: shadow));
+                Assert.True(Framing.CornerRadius(document.Frame!, document.Crop) <= Math.Min(width, height) / 2.0);
+                var image = EditorRenderer.Render(document);
+                Assert.Equal(document.OutputSize.Width, image.PixelWidth);
+                var (x, y) = document.FrameInset;
+                Assert.Equal(Colors.SteelBlue, Pixel(image, x + width / 2, y + height / 2));
+            }
+
+            // Captura com rolagem bem longa e 1:1: daria 16.000 × 16.000 px (quase tudo fundo); a proporção fica de fora.
+            var tall = new EditorDocument(Solid(1000, 16000, Colors.White), null);
+            tall.SetFrame(new FrameStyle(Ratio: 1));
+            var (tw, th) = tall.OutputSize;
+            Assert.True((long)tw * th <= 150_000_000, $"{tw} × {th}");
+        });
+    }
+
+    [Fact]
     public void BlurredBackgroundUsesTheImageColors()
     {
         Sta.Run(() =>

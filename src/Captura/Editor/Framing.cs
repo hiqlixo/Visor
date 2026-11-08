@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -49,8 +50,13 @@ internal static class Framing
     public static readonly string[] RatioNames = ["Livre", "1:1", "4:3", "16:9"];
     private static readonly double?[] Ratios = [null, 1, 4 / 3.0, 16 / 9.0];
 
+    /// <summary>Maior imagem final com proporção fixa (o mesmo limite do redimensionar).</summary>
+    private const double MaxRatioPixels = 150_000_000;
+
     private static readonly Dictionary<(int, int, int, int), BitmapSource> Shadows = [];
-    private static (ImagePixels Pixels, PixelRect Crop, BitmapSource Blur)? _blurred;
+
+    /// <summary>O fundo "Da imagem" de cada imagem, enquanto ela existe: sem prender a captura na memória depois que o editor fecha.</summary>
+    private static readonly ConditionalWeakTable<ImagePixels, Tuple<PixelRect, BitmapSource>> Blurred = new();
 
     /// <summary>Margem em volta da imagem: uma fração do lado maior, com mínimo e máximo por tamanho.</summary>
     public static int Padding(FrameStyle frame, PixelRect crop)
@@ -76,24 +82,29 @@ internal static class Framing
         {
             if (crop.Height > crop.Width)
                 ratio = 1 / ratio; // imagem em pé: 4:3 vira 3:4
-            if (width / height < ratio)
-                width = height * ratio;
-            else
-                height = width / ratio;
+            var (w, h) = width / height < ratio ? (height * ratio, height) : (width, width / ratio);
+            // Numa captura com rolagem longa, 1:1 daria 30.000 × 30.000 px (quase tudo fundo), grande
+            // demais para gerar (o tamanho em bytes nem cabe num int): aí a proporção fica de fora.
+            if (w * h <= MaxRatioPixels)
+                (width, height) = (w, h);
         }
         return ((int)Math.Round((width - crop.Width) / 2), (int)Math.Round((height - crop.Height) / 2));
     }
 
-    /// <summary>Raio dos cantos da imagem: proporcional ao tamanho, para não sumir em prints grandes.</summary>
+    /// <summary>
+    /// Raio dos cantos da imagem: proporcional ao tamanho, para não sumir em prints grandes, e nunca
+    /// mais que metade do lado menor (uma faixa fina, como a barra de favoritos, vira uma pílula).
+    /// </summary>
     public static double CornerRadius(FrameStyle frame, PixelRect crop)
     {
         var side = Math.Max(crop.Width, crop.Height);
-        return Math.Clamp(frame.Corners, 0, 2) switch
+        var radius = Math.Clamp(frame.Corners, 0, 2) switch
         {
             0 => 0,
             1 => Math.Clamp(side * 0.008, 8, 18),
             _ => Math.Clamp(side * 0.018, 16, 40),
         };
+        return Math.Min(radius, Math.Min(crop.Width, crop.Height) / 2.0);
     }
 
     /// <summary>Fundo e sombra. A imagem vai em <paramref name="image"/>, recortada por <see cref="ImageClip"/>.</summary>
@@ -184,7 +195,9 @@ internal static class Framing
         var w = Math.Max(4, (int)Math.Ceiling((width + 2 * spread) * scale));
         var h = Math.Max(4, (int)Math.Ceiling((height + 2 * spread) * scale));
         var mask = new double[w * h];
-        double left = spread * scale, top = spread * scale, right = left + width * scale, bottom = top + height * scale, r = radius * scale;
+        double left = spread * scale, top = spread * scale, right = left + width * scale, bottom = top + height * scale;
+        // O raio arredondado pode passar da metade do lado menor; o Math.Clamp abaixo lançaria exceção.
+        var r = Math.Min(radius * scale, Math.Min(right - left, bottom - top) / 2);
         for (var y = 0; y < h; y++)
         {
             for (var x = 0; x < w; x++)
@@ -193,8 +206,8 @@ internal static class Framing
                 if (px < left || px > right || py < top || py > bottom)
                     continue;
                 // Nos cantos, só dentro do círculo do arredondado.
-                var cx = Math.Clamp(px, left + r, right - r);
-                var cy = Math.Clamp(py, top + r, bottom - r);
+                var cx = Math.Max(left + r, Math.Min(px, right - r));
+                var cy = Math.Max(top + r, Math.Min(py, bottom - r));
                 if ((px - cx) * (px - cx) + (py - cy) * (py - cy) <= r * r)
                     mask[y * w + x] = 1;
             }
@@ -262,11 +275,8 @@ internal static class Framing
 
     private static BitmapSource BlurredCopy(ImagePixels pixels, PixelRect crop)
     {
-        lock (Backgrounds)
-        {
-            if (_blurred is { } cached && cached.Pixels == pixels && cached.Crop == crop)
-                return cached.Blur;
-        }
+        if (Blurred.TryGetValue(pixels, out var cached) && cached.Item1 == crop)
+            return cached.Item2;
         const int target = 48;
         var scale = (double)target / Math.Max(crop.Width, crop.Height);
         int w = Math.Max(2, (int)Math.Round(crop.Width * scale)), h = Math.Max(2, (int)Math.Round(crop.Height * scale));
@@ -316,8 +326,7 @@ internal static class Framing
         }
         var bitmap = BitmapSource.Create(w, h, 96, 96, PixelFormats.Bgra32, null, output, w * 4);
         bitmap.Freeze();
-        lock (Backgrounds)
-            _blurred = (pixels, crop, bitmap);
+        Blurred.AddOrUpdate(pixels, Tuple.Create(crop, (BitmapSource)bitmap));
         return bitmap;
     }
 
