@@ -8,6 +8,20 @@ Lembrete: se outro programa já usa o PrtSc, os atalhos do Visor são Ctrl+Shift
 
 ---
 
+## ⭐ Correções da revisão de 08/11 (conferir no Windows; não deu para rodar os testes de tela fora dele)
+
+- [ ] **Sair sem perder edição:** abra uma foto do PC, gire ou anote, e escolha **Sair** na bandeja. Na pergunta, **Cancelar**: o editor continua aberto com a edição (antes fechava e perdia). Com o editor aberto e a pergunta "Salvar as alterações?" na tela, rodar o `tools\publicar.ps1` desiste em 30 s sem mexer em nada.
+- [ ] **Lixeira num pendrive:** abra uma imagem de um pendrive (ou cartão) e aperte Delete → "Mover para a Lixeira". O Windows avisa que vai apagar de vez (pendrive não tem Lixeira); "Não" deixa o arquivo.
+- [ ] **Moldura numa faixa fina:** capture só a barra de favoritos do Chrome (bem baixa e larga) e aperte F. A moldura aparece, com sombra; Ctrl+C e Ctrl+S funcionam (antes dava "Erro inesperado").
+- [ ] **← → durante um diálogo:** numa pasta com fotos grandes ou HEIC, aperte → e logo Ctrl+Shift+S. O "Salvar como" grava a foto que estava na tela quando ele abriu; a seguinte aparece depois.
+- [ ] **Imagem que não abre:** numa pasta com um arquivo .jpg quebrado no meio (renomeie um .txt para .jpg), → passa por ele com um aviso e chega na seguinte.
+- [ ] **PDF sem localização:** junte em PDF uma foto do celular com GPS: o PDF fica do tamanho da foto (sem o vídeo das "fotos com movimento") e continua nítido. Um TIFF escaneado de várias páginas entra com todas.
+- [ ] **Converter PNG transparente para JPEG** (um logo com fundo transparente): o fundo sai branco, não preto.
+- [ ] **Botão direito cancela a seleção** (Ctrl+Shift+2 e clique direito sobre a área de trabalho): nenhum menu de contexto aparece por baixo.
+- [ ] **Caixa de atalho:** com uma caixa de atalho selecionada, Shift+Tab volta para o campo anterior e Alt+F4 fecha a janela (antes viravam atalhos). Ctrl+Alt+Q mostra o aviso do AltGr.
+- [ ] **settings.json à mão:** em Configurações → "Configurações (JSON)", a janela fecha e o Bloco de Notas abre; mude o `thumbnailSeconds`, salve e reabra as Configurações: o tempo novo aparece.
+- [ ] **Recentes depois de fixar:** pela lateral das recentes, "Fixar área na tela"; depois clique noutra janela: as recentes não ficam mais por cima de tudo.
+
 ## ⭐ Novidades de 03/11, ideias do Shottr (teste estas primeiro)
 
 - [ ] **Capturas recentes (como no ShareX):** clique com o botão esquerdo no ícone da bandeja. Abre perto do relógio a janela com as últimas capturas, separadas por dia. Clique numa para abrir no editor; arraste uma para o WhatsApp; clique direito para copiar, fixar na tela ou mandar para a Lixeira. Com a janela aberta, tire uma captura: ela aparece sozinha. O botão direito no ícone continua abrindo o menu.

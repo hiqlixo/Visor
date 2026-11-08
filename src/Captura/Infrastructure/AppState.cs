@@ -3,7 +3,7 @@ using Captura.Capture;
 
 namespace Captura.Infrastructure;
 
-/// <summary>Estado que o app guarda sozinho entre execuções (%LOCALAPPDATA%\Captura\state.json).</summary>
+/// <summary>Estado que o app guarda sozinho entre execuções (%LOCALAPPDATA%\Programs\Captura\dados\state.json).</summary>
 internal sealed class AppState
 {
     private static readonly string FilePath = Path.Combine(AppPaths.DataDir, "state.json");
