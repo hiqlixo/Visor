@@ -21,6 +21,8 @@ public partial class App : Application
     private TrayIcon? _tray;
     private HotkeyService? _hotkeys;
     private CaptureController? _controller;
+    private string? _appliedJson;     // as configurações como foram lidas ou gravadas por último
+    private DateTime? _settingsStamp; // e a data do settings.json naquele momento (mudou = editado à mão)
 
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -52,6 +54,7 @@ public partial class App : Application
         HookUnhandledExceptions();
 
         _settings = AppSettings.Load(out var firstRun);
+        RememberSettings();
         _state = AppState.Load();
         ApplyEditorSettings();
         EditorWindow.CustomColor = ParseColor(_state.EditorColor);
@@ -209,8 +212,12 @@ public partial class App : Application
                 Output.RecentWindow.Open(_settings.SaveFolder);
                 break;
             case "settings":
+                // Editado à mão desde a última leitura (o botão "Configurações (JSON)" abre o Bloco de Notas):
+                // relê antes, senão a janela mostraria as opções velhas e as gravaria por cima a cada mudança.
+                if (SettingsStamp() != _settingsStamp)
+                    ReloadSettings();
                 SettingsWindow.Open(_settings, new SettingsHost(ApplySettings, () => _hotkeys!.UnregisterAll(),
-                    Autostart.IsInstalledCopy, OpenInNotepad, OpenPath));
+                    Autostart.IsInstalledCopy, OpenInNotepad, Output.CaptureOutput.OpenFolder));
                 break;
             case "reload":
                 ReloadSettings();
@@ -221,6 +228,7 @@ public partial class App : Application
             case "autostart":
                 _settings.StartWithWindows = !_settings.StartWithWindows;
                 _settings.Save();
+                RememberSettings();
                 ApplyAutostart();
                 break;
             case "show" or "ping":
@@ -404,7 +412,13 @@ public partial class App : Application
     private IReadOnlyCollection<string> ApplySettings(AppSettings settings)
     {
         _settings = settings;
-        settings.Save();
+        // Só grava o que mudou: abrir a janela (que aplica tudo para mostrar os atalhos recusados) regravava o
+        // settings.json, por cima do que foi editado à mão ou do arquivo com defeito guardado para corrigir.
+        if (settings.ToJson() != _appliedJson)
+        {
+            settings.Save();
+            RememberSettings();
+        }
         ApplyEditorSettings();
         _controller!.Settings = settings;
         _tray!.UpdateShortcuts(settings);
@@ -451,6 +465,7 @@ public partial class App : Application
     {
         SettingsWindow.CloseIfOpen();
         _settings = AppSettings.Load(out _);
+        RememberSettings();
         ApplyEditorSettings();
         _controller!.Settings = _settings;
         _tray!.UpdateShortcuts(_settings);
@@ -461,6 +476,24 @@ public partial class App : Application
     }
 
     private void ApplyAutostart() => Autostart.Apply(_settings.StartWithWindows);
+
+    private void RememberSettings()
+    {
+        _appliedJson = _settings.ToJson();
+        _settingsStamp = SettingsStamp();
+    }
+
+    private static DateTime? SettingsStamp()
+    {
+        try
+        {
+            return File.Exists(AppPaths.SettingsFile) ? File.GetLastWriteTimeUtc(AppPaths.SettingsFile) : null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
 
     private void HookUnhandledExceptions()
     {

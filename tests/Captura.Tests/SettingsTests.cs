@@ -26,6 +26,17 @@ public class SettingsTests
         Assert.Equal("Ctrl+Win+S", HotkeyBox.Format(Key.S, ModifierKeys.Control | ModifierKeys.Windows));
         Assert.Null(HotkeyBox.Format(Key.A, ModifierKeys.None));      // letra sozinha roubaria a digitação
         Assert.Null(HotkeyBox.Format(Key.D5, ModifierKeys.None));
+        // Só com Shift também é digitação (maiúscula, "@" no ABNT2), e Shift+Tab volta de campo em todo programa.
+        Assert.Null(HotkeyBox.Format(Key.A, ModifierKeys.Shift));
+        Assert.Null(HotkeyBox.Format(Key.D2, ModifierKeys.Shift));
+        Assert.Null(HotkeyBox.Format(Key.Tab, ModifierKeys.Shift));
+        Assert.Null(HotkeyBox.Format(Key.Space, ModifierKeys.Alt));   // menu da janela
+        Assert.Equal("Shift+F5", HotkeyBox.Format(Key.F5, ModifierKeys.Shift));
+        // AltGr é Ctrl+Alt no ABNT2: Ctrl+Alt+Q tiraria a "/" do teclado; com Shift, não.
+        Assert.True(SettingsWindow.TypesWithAltGr("Ctrl+Alt+Q"));
+        Assert.True(SettingsWindow.TypesWithAltGr("Ctrl+Alt+2"));
+        Assert.False(SettingsWindow.TypesWithAltGr("Ctrl+Alt+Shift+Q"));
+        Assert.False(SettingsWindow.TypesWithAltGr("Ctrl+Alt+F5"));
         Assert.True(HotkeyBox.Same("ctrl+shift+2", "Ctrl+Shift+2"));
         Assert.False(HotkeyBox.Same("Ctrl+2", "Ctrl+Shift+2"));
     }

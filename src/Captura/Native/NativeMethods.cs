@@ -160,6 +160,7 @@ internal static partial class NativeMethods
     public const int GwlExStyle = -20;
     public const nint WsExTransparent = 0x20;
     public const nint WsExToolWindow = 0x80;
+    public const nint WsExTopmost = 0x8;
     public const nint WsExNoActivate = 0x08000000;
     public const int DwmwaExtendedFrameBounds = 9;
     public const int DwmwaCloaked = 14;

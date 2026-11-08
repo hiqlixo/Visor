@@ -107,8 +107,10 @@ internal sealed class HotkeyBox : Border
     protected override void OnPreviewKeyDown(KeyEventArgs e)
     {
         var key = e.Key == Key.System ? e.SystemKey : e.Key;
-        if (key == Key.Tab && Keyboard.Modifiers == ModifierKeys.None)
-            return; // Tab continua passando para o próximo campo
+        // Tab (também Shift+Tab e Ctrl+Tab) continua passando de campo, e Alt+F4 fecha a janela: gravados,
+        // virariam atalhos globais e deixariam de funcionar em todo programa.
+        if (key == Key.Tab || (key == Key.F4 && Keyboard.Modifiers == ModifierKeys.Alt))
+            return;
         e.Handled = Press(key, Keyboard.Modifiers);
     }
 
@@ -153,7 +155,7 @@ internal sealed class HotkeyBox : Border
         }
         if (Format(key, modifiers) is not { } text)
         {
-            _partial = "Use Ctrl, Alt, Shift ou Win junto";
+            _partial = modifiers == ModifierKeys.Shift ? "Só com Shift é digitação: use Ctrl, Alt ou Win junto" : "Use Ctrl, Alt, Shift ou Win junto";
             Refresh();
             return true;
         }
@@ -178,7 +180,11 @@ internal sealed class HotkeyBox : Border
         if (name is null)
             return null;
         var free = key is >= Key.F1 and <= Key.F24 or Key.Snapshot or Key.Pause or Key.Scroll;
-        if (modifiers == ModifierKeys.None && !free)
+        // Tecla comum sozinha ou só com Shift é digitação (maiúscula, "@" no ABNT2, Shift+Tab, Shift+setas).
+        if ((modifiers == ModifierKeys.None || modifiers == ModifierKeys.Shift) && !free)
+            return null;
+        // Do próprio Windows: o menu da janela, fechar e trocar de janela.
+        if (modifiers == ModifierKeys.Alt && key is Key.Space or Key.F4 or Key.Tab or Key.Escape)
             return null;
         var text = modifiers == ModifierKeys.None ? name : $"{Describe(modifiers)}+{name}";
         return Hotkey.TryParse(text, out _) ? text : null;

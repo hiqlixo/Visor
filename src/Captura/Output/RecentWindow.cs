@@ -156,6 +156,16 @@ internal sealed class RecentWindow : DarkDialog
             _note.Text = "Clique abre no editor · arraste para soltar em outro app · botão direito: copiar, fixar, Lixeira";
         };
         _note.Text = "Clique abre no editor · arraste para soltar em outro app · botão direito: copiar, fixar, Lixeira";
+        try
+        {
+            // Antes da 1ª captura a pasta ainda não existe: sem ela, não havia quem avisar, e a captura
+            // tirada com a janela aberta nunca aparecia.
+            Directory.CreateDirectory(folder);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            Log.Error($"Não consegui criar {folder}", ex);
+        }
         if (Directory.Exists(folder))
         {
             // Captura nova, salva pelo editor ou apagada: a lista acompanha (com uma folga, porque o arquivo
@@ -170,6 +180,7 @@ internal sealed class RecentWindow : DarkDialog
             _watcher.Changed += Changed;
             _watcher.Deleted += Changed;
             _watcher.Renamed += Changed;
+            _watcher.Error += Changed; // muitos arquivos de uma vez estouram o buffer: relê tudo
             _watcher.EnableRaisingEvents = true;
         }
 
@@ -272,7 +283,10 @@ internal sealed class RecentWindow : DarkDialog
     {
         var monitor = Displays.AtCursor();
         var s = monitor.Scale;
-        var width = (int)Math.Round(Width * s);
+        // 1104 DIPs a 200% num monitor de 1080p passam da tela: a largura também para na área de trabalho.
+        var width = (int)Math.Round(Math.Min(Width, monitor.WorkArea.Width / s - 24) * s);
+        if (width < (int)Math.Round(Width * s))
+            Width = width / s;
         var height = (int)Math.Round(Math.Min(Height, monitor.WorkArea.Height / s - 24) * s);
         if (height < (int)Math.Round(Height * s))
             Height = height / s;
@@ -397,7 +411,10 @@ internal sealed class RecentWindow : DarkDialog
             ShowActivated = false;
             Show();
             ShowActivated = activated;
-            if (ours)
+            // Logo atrás de uma janela "sempre visível" (a imagem fixada na tela), o Windows deixaria esta também
+            // sempre visível, para sempre (o Topmost do WPF continua false e nada desfaz): aí só aparece, sem ir atrás.
+            var topmost = (NativeMethods.GetWindowLongPtr(foreground, NativeMethods.GwlExStyle) & NativeMethods.WsExTopmost) != 0;
+            if (ours && !topmost)
                 NativeMethods.SetWindowPos(new WindowInteropHelper(this).Handle, foreground, 0, 0, 0, 0,
                     NativeMethods.SwpNoMove | NativeMethods.SwpNoSize | NativeMethods.SwpNoActivate);
         }
@@ -433,6 +450,9 @@ internal sealed class RecentWindow : DarkDialog
 
         _files.Clear();
         _files.AddRange(files.Select(f => f.FullName));
+        // As miniaturas de quem saiu da lista (apagada, limpa, além das 60) não ficam na memória enquanto a janela vive.
+        foreach (var gone in _thumbs.Keys.Where(k => !_files.Contains(k, StringComparer.OrdinalIgnoreCase)).ToList())
+            _thumbs.Remove(gone);
         _tiles.Clear();
         _days.Children.Clear();
         _empty.Visibility = files.Length == 0 ? Visibility.Visible : Visibility.Collapsed;

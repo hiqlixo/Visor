@@ -34,6 +34,7 @@ internal partial class ThumbnailWindow : Window
     private string? _path;
     private Point? _pressedAt;
     private bool _closing;
+    private bool _dragging; // arrastando para outro app
     private bool _asking; // o "Salvar como" está aberto: não some enquanto isso
 
     /// <param name="seconds">Quanto fica na tela; null = até ser usada (arrastada, aberta ou fechada).</param>
@@ -77,7 +78,8 @@ internal partial class ThumbnailWindow : Window
         MouseLeave += (_, _) =>
         {
             Controls.Visibility = Visibility.Collapsed;
-            if (!_closing && !_asking)
+            // O WPF manda MouseLeave quando o arrasto começa: o timer fecharia a miniatura no meio dele.
+            if (!_closing && !_asking && !_dragging)
                 StartTimer();
         };
 
@@ -100,7 +102,9 @@ internal partial class ThumbnailWindow : Window
 
     private void StartTimer()
     {
-        if (!_stays)
+        // Fechada no meio do "Salvar como" ou do arrasto (outra captura chegou), o timer ligado de novo
+        // seguraria a janela e a imagem na memória para sempre.
+        if (!_stays && !_closing)
             _timer.Start();
     }
 
@@ -125,8 +129,21 @@ internal partial class ThumbnailWindow : Window
             if (saved)
             {
                 var target = ImageFiles.CanSave(dialog.FileName) ? dialog.FileName : Path.ChangeExtension(dialog.FileName, ".png");
-                SafeFile.WriteAllBytes(target, ImageFiles.IsJpeg(target) ? ImageFiles.Encode(_bitmap, target, quality: CaptureOutput.JpegQuality) : _png);
-                Log.Info($"Miniatura salva como {target}");
+                // O diálogo perguntou sobre o nome digitado; com a extensão trocada, o novo nome pode já existir.
+                if (!string.Equals(target, dialog.FileName, StringComparison.OrdinalIgnoreCase) && File.Exists(target)
+                    && DarkMessage.Ask(this, "Substituir o arquivo?", Path.GetFileName(target),
+                        "O Windows não grava nesse formato, então a imagem sai em PNG, e esse arquivo já existe.",
+                        MessageBoxResult.Cancel, destructive: true, ("Substituir", MessageBoxResult.Yes), ("Cancelar", MessageBoxResult.Cancel)) != MessageBoxResult.Yes)
+                {
+                    saved = false;
+                }
+                else
+                {
+                    // PNG já pronto; JPEG, BMP e TIFF no formato deles (antes um "print.bmp" saía PNG com outro nome).
+                    var png = string.Equals(Path.GetExtension(target), ".png", StringComparison.OrdinalIgnoreCase);
+                    SafeFile.WriteAllBytes(target, png ? _png : ImageFiles.Encode(_bitmap, target, quality: CaptureOutput.JpegQuality));
+                    Log.Info($"Miniatura salva como {target}");
+                }
             }
         }
         catch (Exception ex)
@@ -193,7 +210,16 @@ internal partial class ThumbnailWindow : Window
         _timer.Stop();
         // Só cópia: "mover" deixaria o Explorer tirar o arquivo da pasta de capturas.
         var data = new DataObject(DataFormats.FileDrop, new[] { EnsureFile() });
-        var effect = DragDrop.DoDragDrop(Card, data, DragDropEffects.Copy);
+        DragDropEffects effect;
+        _dragging = true;
+        try
+        {
+            effect = DragDrop.DoDragDrop(Card, data, DragDropEffects.Copy);
+        }
+        finally
+        {
+            _dragging = false;
+        }
         Log.Info($"Miniatura arrastada ({effect})");
         if (effect != DragDropEffects.None)
             FadeOut();

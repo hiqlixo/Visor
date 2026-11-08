@@ -175,7 +175,7 @@ internal sealed class SettingsWindow : DarkDialog
             host.CanStartWithWindows ? $"O {AppInfo.Name} já fica na bandeja quando você entra no Windows." : "Só na versão instalada (tools\\publicar.ps1).",
             autostart));
         page.Children.Add(Row("Arquivos do app", "As configurações em texto, para editar à mão, e o registro do que o app fez.",
-            Buttons(("Configurações (JSON)", () => host.OpenFile(AppPaths.SettingsFile)), ("Log", () => host.OpenFile(AppPaths.LogFile)))));
+            Buttons(("Configurações (JSON)", EditJson), ("Log", () => host.OpenFile(AppPaths.LogFile)))));
         var version = typeof(SettingsWindow).Assembly.GetName().Version?.ToString(3);
         page.Children.Add(new TextBlock
         {
@@ -218,6 +218,16 @@ internal sealed class SettingsWindow : DarkDialog
 
     /// <summary>Só para os testes (fora da tela, com um App de mentira).</summary>
     internal static SettingsWindow CreateForTest(AppSettings settings, SettingsHost host) => new(settings, host);
+
+    /// <summary>
+    /// Abre o settings.json no Bloco de Notas e fecha a janela: aberta, ela gravaria as opções dela por cima do
+    /// que for editado à mão. Ao reabrir as Configurações, o arquivo é relido.
+    /// </summary>
+    private void EditJson()
+    {
+        _host.OpenFile(AppPaths.SettingsFile);
+        Close();
+    }
 
     internal IReadOnlyList<(string Action, HotkeyBox Box)> HotkeyBoxes => _boxes;
 
@@ -314,8 +324,19 @@ internal sealed class SettingsWindow : DarkDialog
                 ? $" Atenção: {taken.Keys} serve para {taken.Use} em quase todos os programas, e eles deixam de recebê-lo."
                 : $" Atenção: {taken.Keys} também serve para {taken.Use}, que deixa de funcionar.";
         }
+        else if (recorded.Value is not null && TypesWithAltGr(recorded.Value))
+        {
+            _recordedNote += $" Atenção: no teclado ABNT2, AltGr é o mesmo que Ctrl+Alt, e {recorded.Value} pode tirar um caractere"
+                + " (como / ? ° ¹ ² ³ £ ¢ ¬ §) de todos os programas.";
+        }
         UpdateNote();
     }
+
+    /// <summary>Ctrl+Alt (sem Shift nem Win) com letra, número ou tecla de símbolo: o AltGr de muitos teclados.</summary>
+    internal static bool TypesWithAltGr(string hotkey) =>
+        Hotkeys.Hotkey.TryParse(hotkey, out var parsed)
+        && parsed.Modifiers == (Hotkeys.Hotkey.ModControl | Hotkeys.Hotkey.ModAlt)
+        && parsed.VirtualKey is (>= 0x30 and <= 0x39) or (>= 0x41 and <= 0x5A) or (>= 0xBA and <= 0xC0) or (>= 0xDB and <= 0xE2);
 
     private void ShowRefused(IReadOnlyCollection<string> refused)
     {

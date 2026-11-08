@@ -169,11 +169,14 @@ internal sealed class AppSettings
         return typeof(AppSettings).GetProperties().Any(p => !present.Contains(JsonNamingPolicy.CamelCase.ConvertName(p.Name)));
     }
 
+    /// <summary>O conteúdo que o <see cref="Save"/> grava.</summary>
+    internal string ToJson() => JsonSerializer.Serialize(this, Json);
+
     public void Save()
     {
         try
         {
-            SafeFile.WriteAllText(AppPaths.SettingsFile, JsonSerializer.Serialize(this, Json));
+            SafeFile.WriteAllText(AppPaths.SettingsFile, ToJson());
         }
         catch (Exception ex)
         {
