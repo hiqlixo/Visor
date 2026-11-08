@@ -39,10 +39,10 @@ jobs:
           Add-Type -AssemblyName System.Windows.Forms
           [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
 
-      # Os do OCR rodam no job abaixo, que instala o português (a máquina do GitHub vem só com o inglês).
+      # O do OCR em português roda no job abaixo, que instala o idioma (a máquina do GitHub vem só com o inglês).
       - name: Testes
         shell: pwsh
-        run: dotnet test Captura.slnx --filter "FullyQualifiedName!~RecognitionTests" --logger "trx;LogFileName=testes.trx" --logger "console;verbosity=normal" --results-directory resultados
+        run: dotnet test Captura.slnx --filter "FullyQualifiedName!~OcrReadsPortugueseAndEnglish" --logger "trx;LogFileName=testes.trx" --logger "console;verbosity=normal" --results-directory resultados
 
       - name: Juntar os prints
         if: always()
