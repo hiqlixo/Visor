@@ -22,7 +22,7 @@ env:
 jobs:
   testes:
     runs-on: windows-latest
-    timeout-minutes: 40
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
 
@@ -30,19 +30,14 @@ jobs:
         with:
           dotnet-version: 10.0.x
 
-      # Como no PC de uso: formatos do Brasil e o OCR em português (a máquina do GitHub vem só com o inglês).
-      - name: Formatos e OCR em português
+      - name: Formatos do Brasil, como no PC de uso
         shell: pwsh
-        continue-on-error: true
-        run: |
-          Set-Culture pt-BR
-          $ocr = Get-WindowsCapability -Online | Where-Object Name -like 'Language.OCR~~~pt-BR*'
-          if ($ocr -and $ocr.State -ne 'Installed') { Add-WindowsCapability -Online -Name $ocr.Name | Out-Null }
-          Get-WindowsCapability -Online | Where-Object Name -like 'Language.OCR*' | Format-Table Name, State -AutoSize
+        run: Set-Culture pt-BR
 
+      # Os do OCR rodam no job abaixo, que instala o português (a máquina do GitHub vem só com o inglês).
       - name: Testes
         shell: pwsh
-        run: dotnet test Captura.slnx --logger "trx;LogFileName=testes.trx" --logger "console;verbosity=normal" --results-directory resultados
+        run: dotnet test Captura.slnx --filter "FullyQualifiedName!~RecognitionTests" --logger "trx;LogFileName=testes.trx" --logger "console;verbosity=normal" --results-directory resultados
 
       - name: Juntar os prints
         if: always()
@@ -58,3 +53,25 @@ jobs:
           name: testes-windows
           path: resultados
           retention-days: 14
+
+  ocr:
+    # O OCR em português vem do Windows Update e demora: num job à parte, para não segurar os outros testes.
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 10.0.x
+
+      - name: OCR em português
+        shell: pwsh
+        timeout-minutes: 30
+        run: |
+          Set-Culture pt-BR
+          Add-WindowsCapability -Online -Name 'Language.OCR~~~pt-BR~0.0.1.0' | Format-List RestartNeeded
+
+      - name: Testes do OCR e dos códigos
+        shell: pwsh
+        run: dotnet test Captura.slnx --filter "FullyQualifiedName~RecognitionTests" --logger "console;verbosity=normal"
