@@ -54,10 +54,10 @@ Lembrete: se outro programa já usa o PrtSc, os atalhos do Visor são Ctrl+Shift
 
 ## 1. Bandeja e início
 
-- [ ] Clique esquerdo e clique direito no ícone da bandeja abrem o menu.
-- [ ] "Iniciar com o Windows" está marcado; depois de reiniciar o PC, o Visor aparece sozinho na bandeja.
-- [ ] "Abrir pasta das capturas" abre a pasta com os prints.
-- [ ] "Abrir log" abre o arquivo de registro (só para ver que abre).
+- [ ] Clique direito no ícone da bandeja abre o menu; o esquerdo abre as capturas recentes.
+- [ ] Em Configurações, "Iniciar com o Windows" está ligado; depois de reiniciar o PC, o Visor aparece sozinho na bandeja.
+- [ ] "Pasta das capturas" abre a pasta com os prints.
+- [ ] Em Configurações → "Arquivos do app", o botão **Log** abre o registro no Bloco de Notas (só para ver que abre).
 
 ## 2. Capturar a tela
 
@@ -104,11 +104,11 @@ Lembrete: se outro programa já usa o PrtSc, os atalhos do Visor são Ctrl+Shift
 - [ ] **Ctrl+Z / Ctrl+Y** desfazem e refazem tudo, inclusive recorte e moldura.
 - [ ] Texto: digitar com acentos; clicar fora termina.
 - [ ] **Borracha (B)** sobre um texto num fundo liso: o texto some sem deixar mancha.
-- [ ] **Moldura (F ou botão):** os 5 degradês; Ctrl+Z tira.
+- [ ] **Moldura (F ou botão):** os fundos do painel (degradês, cores lisas e "Da imagem"); Ctrl+Z tira.
 - [ ] **Ctrl+Shift+C** copia o texto da imagem.
 - [ ] Copiar (**Ctrl+C**), Salvar (**Ctrl+S**), Salvar como PNG ou JPG (**Ctrl+Shift+S**) e o botão de arrastar para outro app.
 - [ ] Zoom: Ctrl+roda, **Ctrl+0** ajusta à janela, **Ctrl+1** 100%, clique no número do zoom.
-- [ ] Fechar com alterações não salvas pergunta antes.
+- [ ] Fechar uma foto do PC com alterações não salvas pergunta antes; **Cancelar** deixa a janela aberta, também ao escolher **Sair** na bandeja (uma captura copia a imagem editada sem perguntar).
 
 ## 7. ⭐ Visualizador de imagens
 

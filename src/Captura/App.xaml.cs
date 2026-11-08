@@ -116,6 +116,52 @@ public partial class App : Application
         window.Show();
     }
 
+    /// <summary>
+    /// Fecha as janelas do jeito normal antes de encerrar. O <see cref="Application.Shutdown()"/> fecha todas
+    /// ignorando o Cancelar do Closing: quem respondia "Cancelar" à pergunta de salvar do editor (ou tinha o
+    /// "Salvar" falhando) perdia a edição ao escolher Sair, no publicar.ps1 e no desinstalador.
+    /// False = alguma janela continua aberta, e o app também.
+    /// </summary>
+    private bool CloseWindowsForExit()
+    {
+        // Com uma pergunta ou um diálogo de arquivo aberto, a pessoa ainda está respondendo: fechar a janela
+        // por baixo abriria uma segunda pergunta. Quem pediu para sair tenta de novo depois.
+        if (System.Windows.Interop.ComponentDispatcher.IsThreadModal)
+        {
+            Log.Info("Encerramento adiado: há uma pergunta aberta");
+            _tray?.ShowInfo("Há uma pergunta aberta", $"Responda à pergunta do {AppInfo.Name} e peça para sair de novo.");
+            return false;
+        }
+        foreach (var window in Windows.OfType<Window>().ToList())
+        {
+            try
+            {
+                window.Close();
+            }
+            catch (InvalidOperationException)
+            {
+                // Já está fechando, com a própria pergunta aberta: continua na lista e o app fica.
+            }
+        }
+        var open = Windows.OfType<Window>().Select(w => w.Title).ToList();
+        if (open.Count == 0)
+            return true;
+        Log.Info($"Encerramento cancelado: continua aberta {string.Join(", ", open)}");
+        return false;
+    }
+
+    /// <summary>
+    /// Sair do Windows ou desligar: o WPF encerraria fechando as janelas sem respeitar o Cancelar. Fecha antes
+    /// do jeito normal (o editor pergunta se salva); se uma ficar aberta, pede para o Windows esperar, como o
+    /// Bloco de Notas faz.
+    /// </summary>
+    protected override void OnSessionEnding(SessionEndingCancelEventArgs e)
+    {
+        base.OnSessionEnding(e);
+        if (!e.Cancel && _instance is { IsFirst: true } && !CloseWindowsForExit())
+            e.Cancel = true;
+    }
+
     protected override void OnExit(ExitEventArgs e)
     {
         _hotkeys?.Dispose();
@@ -175,6 +221,8 @@ public partial class App : Application
                 _tray!.ShowInfo($"O {AppInfo.Name} já está aberto", "Ele fica na bandeja, perto do relógio.");
                 break;
             case "quit" or "exit":
+                if (!CloseWindowsForExit())
+                    break;
                 Log.Info("Encerrando");
                 Shutdown();
                 break;
@@ -186,6 +234,8 @@ public partial class App : Application
                     break;
                 }
                 Unregister(Environment.ProcessPath!);
+                if (!CloseWindowsForExit())
+                    break;
                 Log.Info("Encerrando para a desinstalação");
                 Shutdown();
                 break;
