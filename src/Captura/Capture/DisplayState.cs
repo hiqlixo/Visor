@@ -35,7 +35,9 @@ internal static class DisplayState
                 BitConverter.GetBytes(DisplayConfigGetAdvancedColorInfo).CopyTo(packet, 0);
                 BitConverter.GetBytes(packet.Length).CopyTo(packet, 4);
                 Array.Copy(paths, target, packet, 8, 12);
-                if (DisplayConfigGetDeviceInfo(packet) == 0 && (BitConverter.ToUInt32(packet, 20) & 0x2) != 0)
+                // advancedColorEnabled (0x2) vale para HDR e também para o "Gerenciar cores automaticamente" (ACM)
+                // de telas SDR, que liga junto o wideColorEnforced (0x4): só é HDR sem esse segundo.
+                if (DisplayConfigGetDeviceInfo(packet) == 0 && (BitConverter.ToUInt32(packet, 20) & 0x6) == 0x2)
                     return true;
             }
         }

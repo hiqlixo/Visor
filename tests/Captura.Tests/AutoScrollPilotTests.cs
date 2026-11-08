@@ -84,6 +84,20 @@ public class AutoScrollPilotTests
     }
 
     [Fact]
+    public void OneLostFrameThenStillFramesDoesNotStallThePilot()
+    {
+        // Um anúncio piscou num quadro (perdido) e depois a página voltou a bater com o último aceito:
+        // antes o piloto ficava esperando para sempre, sem girar nem desistir.
+        var pilot = new AutoScrollPilot(Band);
+        pilot.Step(StitchOutcome.Added, 300, Band);
+        pilot.Step(StitchOutcome.Lost, 0, Band);
+        var next = Enumerable.Range(0, 30).Select(_ => pilot.Step(StitchOutcome.NoChange, 0, Band)).ToList();
+        Assert.Contains(next, s => s.Action == PilotAction.WheelDown);
+        Assert.DoesNotContain(next, s => s.Action == PilotAction.WheelUp);
+        Assert.Contains(next, s => s.Action == PilotAction.Finish); // rolou e parou: fim da página
+    }
+
+    [Fact]
     public void ASmallWheelThatMovesNothingBecomesAWholeNotch()
     {
         var pilot = new AutoScrollPilot(Band);

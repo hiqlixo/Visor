@@ -73,7 +73,11 @@ internal sealed class AutoScrollPilot
                 _lostTicks++;
                 break;
             default:
+                // O quadro bate de novo com o último aceito: se estava perdido, reencontrou. Sem zerar, um
+                // único quadro perdido (um anúncio piscando) deixava o piloto esperando para sempre (ou
+                // voltando para cima a cada quadro), sem nunca desistir.
                 _stillTicks++;
+                _lostTicks = 0;
                 break;
         }
 

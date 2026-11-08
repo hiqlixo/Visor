@@ -251,12 +251,17 @@ internal sealed class ScrollCaptureSession
             Topmost = true,
             Content = new Border { BorderBrush = new SolidColorBrush(Color.FromRgb(0x3B, 0x82, 0xF6)), BorderThickness = new Thickness(2) },
         };
+        var bounds = new PixelRect(region.X - inset, region.Y - inset, region.Width + 2 * inset, region.Height + 2 * inset);
         frame.SourceInitialized += (_, _) =>
         {
             var hwnd = new WindowInteropHelper(frame).Handle;
             NativeWindow.MakeFloating(hwnd, clickThrough: true);
-            NativeWindow.SetBounds(hwnd, new PixelRect(region.X - inset, region.Y - inset, region.Width + 2 * inset, region.Height + 2 * inset));
+            NativeWindow.SetBounds(hwnd, bounds);
         };
+        // Criada no monitor principal e posta num de outra escala, o WPF a redimensiona pela razão das escalas
+        // (a borda ia parar centenas de pixels fora da região); põe de volta, como a seleção faz.
+        frame.DpiChanged += (_, _) => frame.Dispatcher.InvokeAsync(
+            () => NativeWindow.SetBounds(new WindowInteropHelper(frame).Handle, bounds), System.Windows.Threading.DispatcherPriority.Background);
         return frame;
     }
 }

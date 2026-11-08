@@ -268,6 +268,10 @@ public partial class App : Application
             var same = Process.GetProcessesByName(Path.GetFileNameWithoutExtension(exe))
                 .Where(p => p.Id != Environment.ProcessId && IsRunning(p, exe)).ToList();
             _instance.SendToFirst($"uninstall\t{exe}");
+            // A aberta é de outra pasta (a de desenvolvimento) e não mexe nos registros desta: desfaz aqui mesmo,
+            // senão o "Abrir com", o "Enviar para" e o início com o Windows ficavam apontando para o .exe apagado.
+            if (same.Count == 0)
+                Unregister(exe);
             foreach (var process in same)
                 process.WaitForExit(30_000);
         }

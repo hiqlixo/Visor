@@ -36,6 +36,7 @@ internal sealed class OverlaySurface : FrameworkElement
 
     private (int X, int Y)? _cursor;      // pixel sob o mouse, em coordenadas do monitor
     private (int X, int Y) _start, _end, _last;
+    private (int X, int Y)? _colorPoint;  // conta-gotas: onde o botão foi apertado (a cor sai ao soltar)
     private bool _dragging;
     private bool _selecting;              // arrastou além do limite de clique
     private WindowInfo? _hover;
@@ -125,7 +126,8 @@ internal sealed class OverlaySurface : FrameworkElement
         e.Handled = true;
         if (Mode == SelectionMode.Color)
         {
-            _session.Complete(new SelectionResult(default, _session.Snapshot.ColorAt(p.X + _monitor.Bounds.X, p.Y + _monitor.Bounds.Y)));
+            // Termina ao soltar (abaixo): fechando já no apertar, o soltar ia para a janela de baixo.
+            _colorPoint = p;
             return;
         }
         Focus();
@@ -138,6 +140,13 @@ internal sealed class OverlaySurface : FrameworkElement
 
     protected override void OnMouseLeftButtonUp(MouseButtonEventArgs e)
     {
+        if (Mode == SelectionMode.Color && _colorPoint is { } point)
+        {
+            e.Handled = true;
+            _colorPoint = null;
+            _session.Complete(new SelectionResult(default, _session.Snapshot.ColorAt(point.X + _monitor.Bounds.X, point.Y + _monitor.Bounds.Y)));
+            return;
+        }
         if (!_dragging)
             return;
         // O canto final é onde o botão foi solto, não o último movimento registrado.
@@ -164,7 +173,11 @@ internal sealed class OverlaySurface : FrameworkElement
         _session.Complete(new SelectionResult(area.IsEmpty ? _monitor.Bounds : area));
     }
 
-    protected override void OnMouseRightButtonDown(MouseButtonEventArgs e)
+    // O botão direito cancela ao soltar: fechando já no apertar, o soltar ia para a janela que ficava por baixo,
+    // e a área de trabalho, o Bloco de Notas ou a página abriam o menu de contexto deles.
+    protected override void OnMouseRightButtonDown(MouseButtonEventArgs e) => e.Handled = true;
+
+    protected override void OnMouseRightButtonUp(MouseButtonEventArgs e)
     {
         e.Handled = true;
         _session.Complete(null);

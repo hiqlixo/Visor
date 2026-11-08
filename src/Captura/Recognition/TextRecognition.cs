@@ -145,7 +145,10 @@ internal static class TextRecognition
         var (pixels, width, height) = ToBgra(bitmap);
         var reader = new BarcodeReaderGeneric
         {
-            AutoRotate = true,
+            // Sem girar: os detectores de QR, Data Matrix e Aztec acham o código em qualquer posição (e o de PDF417,
+            // de ponta-cabeça). Girando, sem código na área (o caso comum do OCR) a busca completa rodava 4 vezes,
+            // com uma cópia girada da imagem a cada vez, antes de o OCR começar.
+            AutoRotate = false,
             Options = new DecodingOptions
             {
                 TryHarder = true,
