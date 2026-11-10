@@ -140,6 +140,10 @@ internal sealed class SettingsWindow : DarkDialog
         page.Children.Add(Row("Espera da captura com atraso", "Dá tempo de abrir um menu antes do print.",
             MakeChoice([.. DelaySeconds.Select(s => $"{s} s")], Nearest(DelaySeconds, settings.DelaySeconds),
                 i => Change(s => s.DelaySeconds = DelaySeconds[i]))));
+        page.Children.Add(Row("Tela inteira com mais de um monitor",
+            "Só o monitor onde está o mouse, ou todos juntos numa imagem só. Na seleção de área, Enter também pega o monitor do mouse.",
+            MakeChoice(["Monitor do mouse", "Todos os monitores"], settings.FullScreenAllMonitors ? 1 : 0,
+                i => Change(s => s.FullScreenAllMonitors = i == 1))));
         UpdateThumbnailRow();
         UpdateQualityRow();
 
@@ -148,6 +152,10 @@ internal sealed class SettingsWindow : DarkDialog
         page.Children.Add(Row("Ao fechar o editor de uma captura",
             "Com anotações que você ainda não copiou nem salvou (Esc, Ctrl+W ou o X). Imagens abertas do PC sempre perguntam.",
             MakeChoice([.. CloseChoices.Select(c => c.Label)], Math.Max(0, close), i => Change(s => s.EditorClose = CloseChoices[i].Value))));
+        page.Children.Add(Row("Reabrir capturas com as anotações editáveis",
+            $"Ao fechar o editor, o {AppInfo.Name} guarda a imagem e as anotações das últimas {EditSessions.Keep} capturas editadas. "
+            + "Abrir o arquivo de novo (capturas recentes, Ctrl+Shift+9, Explorer) traz tudo editável. Desligar apaga as guardadas.",
+            Switch(settings.KeepEdits, on => Change(s => s.KeepEdits = on))));
         page.Children.Add(Row("Juntar as linhas do texto copiado (OCR)",
             "Parágrafos de PDF e slides saem corridos, e palavras partidas no fim da linha voltam inteiras. Listas e linhas curtas ficam como estão.",
             Switch(settings.OcrJoinLines, on => Change(s => s.OcrJoinLines = on))));

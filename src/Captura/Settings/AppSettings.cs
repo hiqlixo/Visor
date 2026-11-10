@@ -39,6 +39,19 @@ internal sealed class AppSettings
 
     public bool CopyToClipboard { get; set; } = true;
 
+    /// <summary>
+    /// A captura de tela inteira com mais de um monitor: false (o padrão, como no Shottr 1.10) pega só o monitor
+    /// onde está o mouse; true junta todos os monitores numa imagem só (o jeito de antes da versão 1.4).
+    /// </summary>
+    public bool FullScreenAllMonitors { get; set; }
+
+    /// <summary>
+    /// Ao fechar o editor de uma captura, guarda a imagem base e as anotações em dados\edicoes: reabrir o arquivo
+    /// (pelas capturas recentes, Ctrl+Shift+9 ou o Explorer) traz as anotações editáveis de volta. Desligado, as
+    /// guardadas são apagadas.
+    /// </summary>
+    public bool KeepEdits { get; set; } = true;
+
     /// <summary>Segundos que a miniatura fica na tela (0 = não mostrar).</summary>
     public int ThumbnailSeconds { get; set; } = 6;
 

@@ -9,7 +9,7 @@ Captura de tela, editor e visualizador de imagens para o Windows 11, inspirado n
 ![Seleção de área sobre a tela congelada, com o tamanho e a lupa](docs/imagens/selecao.png)
 
 - Área (Ctrl+Shift+2, ou PrtSc se estiver livre), sobre a tela congelada, com lupa e tamanho em pixels; um clique pega a janela inteira.
-- Tela inteira (Ctrl+Shift+1), repetir a última área (Ctrl+Shift+3), a janela da frente e com atraso.
+- Tela inteira (Ctrl+Shift+1) do monitor onde está o mouse (ou de todos juntos, nas configurações), repetir a última área (Ctrl+Shift+3), a janela da frente e com atraso.
 - Captura com rolagem (Ctrl+Shift+7): você rola ou ela rola sozinha, e costura a página inteira.
 - Texto da tela por OCR, em português e inglês, e QR codes (Ctrl+Shift+4).
 - Conta-gotas (Ctrl+Shift+5), régua (Ctrl+Shift+6) e fixar uma área na tela.
@@ -31,6 +31,7 @@ Captura de tela, editor e visualizador de imagens para o Windows 11, inspirado n
 - Esconder dados: pixelizar ou desfocar, também só as letras (o fundo continua nítido); borracha inteligente.
 - Copiar, colar e duplicar anotações (Ctrl+C/Ctrl+V, Ctrl+D, Alt + arrastar); cores próprias e conta-gotas (Tab); desfazer sem limite.
 - Fechar o editor de uma captura copia a imagem editada (dá para trocar nas configurações).
+- Reabrir uma captura (pelas recentes ou Ctrl+Shift+9) traz as anotações de volta, ainda editáveis: dá para corrigir um erro de digitação numa etiqueta sem refazer o print. Ficam guardadas as 30 capturas editadas mais recentes.
 
 **Trecho e texto:** com a seleção (V), arraste sobre uma parte da imagem. Ctrl+C copia só ela, Enter recorta e Ctrl+Shift+C lê o texto dela, com as linhas quebradas no meio da frase já juntas.
 

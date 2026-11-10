@@ -79,6 +79,10 @@ internal partial class EditorWindow : Window
     private int _animationFrame;
     private int _animationVersion;
     private bool _infoOpen; // painel de informações (I); some na tela cheia, volta depois
+    private ImagePixels? _filePixels;  // a base como veio do arquivo: outra (girada, ajustada) também é edição a guardar
+    private EditSnapshot? _cleanState; // a última versão aceita (copiada, salva ou arrastada): é a que fica guardada ao sair
+    private bool _cleanMatchesFile;    // o arquivo já tem a _cleanState gravada
+    private bool _restoredHint;        // abriu com a edição guardada: avisa quando a janela aparecer
 
     private EditorWindow(ImagePixels pixels, string? path, BitmapMetadata? metadata, GifAnimation? animation = null, int pages = 1)
     {
@@ -86,6 +90,7 @@ internal partial class EditorWindow : Window
         _pages = pages;
         Ui.Theme.Use(this); // menus, dicas e barras de rolagem escuros
         _document = new EditorDocument(pixels, path, metadata);
+        _restoredHint = RestoreEdits(allowed: animation is null && pages == 1);
         _fileOrientation = JpegOrientation(path, metadata);
         _canvas = new EditorCanvas(_document);
         _shownSize = _document.OutputSize;
@@ -196,11 +201,14 @@ internal partial class EditorWindow : Window
         {
             FitToWindow(maxZoom: 1);
             _canvas.Focus();
+            if (_restoredHint)
+                ShowRestoredHint();
         };
         Closing += OnClosing;
         Closed += (_, _) =>
         {
             _closed = true;
+            RememberEdits();
             _prefetch = null;
             StopAnimation();
             ReleaseSpace();
@@ -310,8 +318,65 @@ internal partial class EditorWindow : Window
     /// <summary>Fecha descartando as alterações, sem perguntar.</summary>
     internal void CloseWithoutSaving()
     {
-        _cleanVersion = _document.Version;
+        _cleanVersion = _document.Version; // só a versão: a edição guardada continua a última aceita, não a descartada
         Close();
+    }
+
+    // Edições guardadas: reabrir uma captura com as anotações editáveis (EditSessions)
+
+    /// <summary>
+    /// Captura da pasta das capturas, com o arquivo no disco: só ela guarda a edição ao sair. Fotos do PC e as
+    /// cópias temporárias do arrastar ficam de fora.
+    /// </summary>
+    private bool KeepsEdits => _document.Path is { } path && IsInside(path, SaveFolder) && File.Exists(path);
+
+    /// <summary>
+    /// Logo depois de abrir um arquivo: se ele tem uma edição guardada (de quando o editor fechou) e não mudou
+    /// por fora, volta com as anotações editáveis. True se voltou.
+    /// </summary>
+    private bool RestoreEdits(bool allowed = true)
+    {
+        _filePixels = _document.Pixels;
+        _cleanState = null;
+        _cleanMatchesFile = false;
+        if (!allowed || !KeepsEdits || EditSessions.Find(_document.Path!, _filePixels) is not { } saved)
+            return false;
+        _document.Restore(saved.Snapshot);
+        _cleanState = saved.Snapshot;
+        _cleanMatchesFile = saved.FileMatches;
+        _cleanVersion = _document.Version;
+        // Arquivo sem as anotações (só copiadas ao fechar): salvar ou arrastar precisa gerar a imagem de novo.
+        _savedVersion = saved.FileMatches ? _document.Version : -1;
+        Log.Info($"Editor: edição guardada de {_document.Path} de volta ({saved.Snapshot.Annotations.Count} anotações)");
+        return true;
+    }
+
+    private void ShowRestoredHint()
+    {
+        var count = _document.Annotations.Count;
+        var what = count switch { 0 => "A última edição voltou", 1 => "A anotação da última edição voltou", _ => $"As {count} anotações da última edição voltaram" };
+        ShowHint($"{what}, editável  ·  Ctrl+Z mostra a captura sem ela{(count > 1 ? "s" : "")}", seconds: 5);
+    }
+
+    /// <summary>A versão de agora foi aceita (copiada, salva ou arrastada): é ela que fica guardada ao sair.</summary>
+    private void MarkClean()
+    {
+        _cleanVersion = _document.Version;
+        _cleanState = _document.Snapshot();
+        _cleanMatchesFile = _document.Version == _savedVersion;
+    }
+
+    /// <summary>Ao fechar ou trocar de imagem: guarda a última versão aceita (ou esquece, se ela não tem mais edição).</summary>
+    private void RememberEdits()
+    {
+        if (_cleanState is not { } state || !KeepsEdits)
+            return;
+        var path = _document.Path!;
+        if (state.HasEdits(_filePixels))
+            EditSessions.Remember(path, state, _cleanMatchesFile);
+        else
+            EditSessions.Forget(path);
+        _cleanState = null;
     }
 
     // Ferramentas, cores e tamanhos
@@ -1583,9 +1648,11 @@ internal partial class EditorWindow : Window
         _canvas.CancelGesture();
         _canvas.Select(null);
         StopAnimation();
+        RememberEdits(); // da imagem que sai
         _document.Load(image.Pixels, image.Path, image.Metadata);
         _pages = image.Pages;
         _savedVersion = _cleanVersion = _document.Version;
+        var restored = RestoreEdits(allowed: image.Animation is null && image.Pages == 1);
         _overwriteConfirmed = false;
         _fileOrientation = JpegOrientation(image.Path, image.Metadata);
         _statusTimer.Stop(); // a mensagem era sobre a imagem anterior
@@ -1594,6 +1661,8 @@ internal partial class EditorWindow : Window
         Play(image.Animation);
         UpdateStatus();
         UpdateInfo();
+        if (restored)
+            ShowRestoredHint();
     }
 
     // GIF animado: toca enquanto a imagem não é editada
@@ -1789,6 +1858,8 @@ internal partial class EditorWindow : Window
         }
         Log.Info($"Editor: {path} foi para a Lixeira");
         _cleanVersion = _document.Version; // o arquivo saiu: não há o que salvar
+        _cleanState = null; // nem edição para guardar
+        EditSessions.Forget(path);
         _prefetch = null;
         var files = FolderFiles(path, refresh: true);
         if (files.Length == 0)
@@ -2330,7 +2401,7 @@ internal partial class EditorWindow : Window
         // Numa captura, copiar é usar (como no Shottr): fechar não pergunta. Numa imagem do PC o arquivo
         // continua como estava, então fechar ou trocar de imagem ainda pergunta se salva (a rotação não some calada).
         if (IsCapture)
-            _cleanVersion = _document.Version;
+            MarkClean();
         return true;
     }
 
@@ -2618,7 +2689,11 @@ internal partial class EditorWindow : Window
 
     private void MarkSaved(bool lossless = false)
     {
-        _savedVersion = _cleanVersion = _document.Version;
+        _savedVersion = _document.Version;
+        MarkClean();
+        // Sem anotação, recorte nem moldura, o arquivo agora é a própria base (girada, ajustada): nada a guardar à parte.
+        if (_cleanState is { Annotations.Count: 0, Frame: null } state && state.Crop == state.Pixels.Full)
+            _filePixels = state.Pixels;
         UpdateTitle();
         UpdateInfo();
         ShowStatus(lossless ? $"Salva sem perder qualidade (só a orientação mudou): {_document.Path}" : $"Salva em {_document.Path}");
@@ -2668,7 +2743,7 @@ internal partial class EditorWindow : Window
         if (effect != DragDropEffects.None)
         {
             if (IsCapture) // como no copiar: só a captura conta como usada
-                _cleanVersion = _document.Version;
+                MarkClean();
             ShowStatus("Imagem arrastada");
         }
     }
@@ -2702,14 +2777,14 @@ internal partial class EditorWindow : Window
             return true;
         // Saindo do Windows, a área de transferência some junto: só copiar perderia a edição, então pergunta.
         var copyOnly = CloseAction == AppSettings.CloseCopy && EndingSession;
-        var clean = _cleanVersion;
+        var (clean, cleanState, cleanMatches) = (_cleanVersion, _cleanState, _cleanMatchesFile);
         if (IsCapture && CloseAction != AppSettings.CloseAsk && !copyOnly && CopyImage())
         {
             // Se a gravação falhar, o Save já avisou: a janela fica aberta para salvar de outro jeito, ainda
             // com "alterações não salvas" (a cópia marcava tudo como limpo, e o próximo Esc fechava calado).
             if (CloseAction == AppSettings.CloseCopyAndSave && !Save())
             {
-                _cleanVersion = clean;
+                (_cleanVersion, _cleanState, _cleanMatchesFile) = (clean, cleanState, cleanMatches);
                 UpdateStatus();
                 return false;
             }

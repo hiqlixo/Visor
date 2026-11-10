@@ -8,6 +8,16 @@ Lembrete: se outro programa já usa o PrtSc, os atalhos do Visor são Ctrl+Shift
 
 ---
 
+## ⭐ Novidades de 10/11, do Shottr 1.10 (versão 1.4.0; teste estas primeiro)
+
+- [ ] **Tela inteira de um monitor:** com o mouse no monitor da direita, Ctrl+Shift+1. A captura tem só aquele monitor; com o mouse no outro, só o outro. Em Configurações → "Tela inteira com mais de um monitor" → **Todos os monitores**, volta a sair uma imagem com os dois.
+- [ ] **Reabrir com as anotações:** capture uma área, ponha uma seta e uma etiqueta com um erro de digitação e feche com Esc. Abra a mesma captura pelas recentes (clique esquerdo na bandeja) ou com Ctrl+Shift+9: a seta e a etiqueta voltam selecionáveis, e aparece o aviso "As 2 anotações da última edição voltaram". Corrija o texto e copie. **Ctrl+Z** logo depois de abrir mostra a captura sem as anotações.
+- [ ] **Arrastar depois de reabrir:** numa captura reaberta com anotações, arraste pelo botão de arrastar para o WhatsApp ou o Chrome: chega a imagem **com** as anotações (o arquivo da pasta continua sem elas).
+- [ ] **Copiar e salvar:** em Configurações → "Ao fechar o editor de uma captura" → **Copiar e salvar**, anote e feche. O arquivo da pasta fica com as anotações; reabrindo, elas continuam móveis (não "grudadas" na imagem). Volte a opção para **Copiar**.
+- [ ] **Arquivo mudado por fora:** abra uma captura reaberta com anotações no Paint, risque algo e salve. Reabrindo no Visor, aparece o arquivo do Paint, sem as anotações antigas por cima.
+- [ ] **Desligar:** em Configurações, desligue "Reabrir capturas com as anotações editáveis" e reabra uma captura anotada: volta sem anotações. Ligue de novo.
+- [ ] **"Salvar como" com a extensão digitada** (Ctrl+Shift+S no editor): digite `teste.jpg`, depois `teste.jpeg` e `teste.JPG` com o tipo PNG escolhido embaixo. Cada um deve gravar exatamente com o nome digitado, em JPEG, e não `teste.jpg.png`.
+
 ## ⭐ Correções da revisão de 08/11 (conferir no Windows; não deu para rodar os testes de tela fora dele)
 
 - [ ] **Sair sem perder edição:** abra uma foto do PC, gire ou anote, e escolha **Sair** na bandeja. Na pergunta, **Cancelar**: o editor continua aberto com a edição (antes fechava e perdia). Com o editor aberto e a pergunta "Salvar as alterações?" na tela, rodar o `tools\publicar.ps1` desiste em 30 s sem mexer em nada.

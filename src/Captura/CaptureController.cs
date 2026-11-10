@@ -153,7 +153,10 @@ internal sealed class CaptureController(AppSettings settings, AppState state, Tr
     {
         var clock = Stopwatch.StartNew();
         var snapshot = ScreenSnapshot.Take(includeWindows: false);
-        await DeliverAsync(snapshot.Bitmap, snapshot.Bounds, "Tela inteira", clock, quiet);
+        // Com vários monitores, só o do mouse (como no Shottr 1.10), a não ser que as configurações peçam todos.
+        var (x, y) = Displays.CursorPosition();
+        var area = Displays.FullScreenArea(snapshot.Monitors, snapshot.Bounds, x, y, Settings.FullScreenAllMonitors);
+        await DeliverAsync(snapshot.Crop(area), area, "Tela inteira", clock, quiet);
     }
 
     /// <summary>

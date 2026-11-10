@@ -38,6 +38,18 @@ internal static class Displays
     public static MonitorInfo At(IReadOnlyList<MonitorInfo> monitors, int x, int y) =>
         monitors.FirstOrDefault(m => m.Bounds.Contains(x, y)) ?? monitors.FirstOrDefault(m => m.IsPrimary) ?? monitors[0];
 
+    /// <summary>
+    /// O que a "tela inteira" pega: o monitor que contém o ponto (o mouse) ou, com <paramref name="allMonitors"/>,
+    /// todos juntos (a área de trabalho virtual). Com um monitor só, os dois são o mesmo.
+    /// </summary>
+    public static PixelRect FullScreenArea(IReadOnlyList<MonitorInfo> monitors, PixelRect virtualScreen, int x, int y, bool allMonitors)
+    {
+        if (allMonitors || monitors.Count <= 1)
+            return virtualScreen;
+        var area = At(monitors, x, y).Bounds.Intersect(virtualScreen);
+        return area.IsEmpty ? virtualScreen : area;
+    }
+
     public static MonitorInfo AtCursor()
     {
         var (x, y) = CursorPosition();

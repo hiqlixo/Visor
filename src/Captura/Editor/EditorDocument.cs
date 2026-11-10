@@ -107,6 +107,19 @@ internal sealed class EditorDocument
         Changed?.Invoke();
     }
 
+    /// <summary>O estado de agora (imutável), para guardar a edição ao fechar (<see cref="EditSessions"/>).</summary>
+    public EditSnapshot Snapshot() => new(_state.Pixels, _state.Annotations, _state.Crop, _state.Frame);
+
+    /// <summary>
+    /// Volta a uma edição guardada desta imagem (a captura reaberta). É um passo do desfazer: Ctrl+Z mostra o
+    /// arquivo como ele é, sem as anotações.
+    /// </summary>
+    public void Restore(EditSnapshot snapshot)
+    {
+        var crop = snapshot.Crop.Intersect(snapshot.Pixels.Full);
+        Commit(new State(snapshot.Pixels, [.. snapshot.Annotations], crop.IsEmpty ? snapshot.Pixels.Full : crop, snapshot.Frame, null));
+    }
+
     /// <summary>Gira 90°; anotações e recorte acompanham.</summary>
     public void Rotate(bool clockwise)
     {

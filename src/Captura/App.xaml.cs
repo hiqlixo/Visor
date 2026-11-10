@@ -168,11 +168,16 @@ public partial class App : Application
         {
             e.Cancel = true;
             EditorWindow.EndingSession = false;
+            return;
         }
+        EditSessions.Flush(TimeSpan.FromSeconds(5)); // o Windows pode encerrar o processo logo depois
     }
 
     protected override void OnExit(ExitEventArgs e)
     {
+        // As edições das janelas que acabaram de fechar ainda podem estar sendo gravadas.
+        if (!EditSessions.Flush(TimeSpan.FromSeconds(10)))
+            Log.Warn("Encerrando antes de terminar de guardar as edições do editor");
         _hotkeys?.Dispose();
         _tray?.Dispose();
         _instance?.Dispose();
@@ -356,6 +361,11 @@ public partial class App : Application
         EditorWindow.CloseAction = _settings.EditorClose;
         EditorWindow.JoinOcrLines = _settings.OcrJoinLines;
         EditorWindow.OcrLanguage = _settings.OcrDictionary();
+        // Reabrir capturas com as anotações editáveis; desligado, as edições guardadas são apagadas.
+        var edits = Path.Combine(AppPaths.DataDir, "edicoes");
+        EditSessions.Folder = _settings.KeepEdits ? edits : null;
+        if (!_settings.KeepEdits)
+            EditSessions.Clear(edits);
     }
 
     private static System.Windows.Media.Color? ParseColor(string? hex)
