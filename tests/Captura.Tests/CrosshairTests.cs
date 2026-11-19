@@ -6,7 +6,10 @@ using Captura.Selection;
 
 namespace Captura.Tests;
 
-/// <summary>A cruz que acompanha o mouse na seleção de área aparece em fundo branco e em fundo preto.</summary>
+/// <summary>
+/// A cruz que acompanha o mouse na seleção de área aparece em fundo branco e em fundo preto, e o ponteiro
+/// da seleção tem o ponto do mouse no meio da linha, em cima da guia.
+/// </summary>
 public class CrosshairTests
 {
     private static readonly string Folder = Path.Combine(Path.GetTempPath(), "Captura-testes");
@@ -76,6 +79,73 @@ public class CrosshairTests
                 Assert.True(vertical.Max() > 0xC0, $"linha vertical clara no preto: {string.Join(", ", vertical)}");
                 Assert.True(horizontal.Max() > 0xC0, $"linha horizontal clara no preto: {string.Join(", ", horizontal)}");
             }
+        });
+    }
+
+    /// <summary>
+    /// O ponteiro da seleção (um .cur feito pelo app): o ponto do mouse cai no pixel escuro do meio, e a cruz é
+    /// simétrica em volta dele nas duas direções. A do Windows tinha linhas de 2 px com o ponto no segundo.
+    /// </summary>
+    [Theory]
+    [InlineData(32)]
+    [InlineData(48)]
+    [InlineData(64)]
+    public void TheSelectionPointerIsCenteredOnTheMousePixel(int size)
+    {
+        var bytes = CrossCursor.Build(size);
+        Assert.Equal(2, BitConverter.ToUInt16(bytes, 2)); // cursor, não ícone
+        Assert.Equal(1, BitConverter.ToUInt16(bytes, 4));
+        int hx = BitConverter.ToUInt16(bytes, 10), hy = BitConverter.ToUInt16(bytes, 12);
+        var offset = BitConverter.ToInt32(bytes, 18);
+        Assert.Equal(size, BitConverter.ToInt32(bytes, offset + 4));
+        Assert.Equal(2 * size, BitConverter.ToInt32(bytes, offset + 8));
+        Assert.Equal(32, BitConverter.ToUInt16(bytes, offset + 14));
+        Assert.Equal(offset + 40 + size * size * 4 + (size + 31) / 32 * 4 * size, bytes.Length);
+
+        // 0 transparente, 1 escuro, 2 claro; o DIB vem de baixo para cima.
+        int Kind(int x, int y)
+        {
+            var i = offset + 40 + ((size - 1 - y) * size + x) * 4;
+            return bytes[i + 3] == 0 ? 0 : bytes[i] < 128 ? 1 : 2;
+        }
+        Assert.Equal(hx, hy);
+        Assert.Equal(1, Kind(hx, hy));
+        var arm = 0;
+        while (hy - arm - 1 >= 0 && Kind(hx, hy - arm - 1) == 1)
+            arm++;
+        Assert.True(arm >= size / 4, $"braço de {arm} px");
+        for (var y = 0; y < size; y++)
+        {
+            for (var x = 0; x < size; x++)
+            {
+                var kind = Kind(x, y);
+                if (kind == 1)
+                    Assert.True(x == hx || y == hy, $"pixel escuro fora das linhas do ponto do mouse em ({x}, {y})");
+                if (kind == 0)
+                    continue;
+                // Espelhada em volta do ponto do mouse, a cruz é a mesma: o centro das linhas é o ponto.
+                int mx = 2 * hx - x, my = 2 * hy - y;
+                Assert.True(mx >= 0 && mx < size && my >= 0 && my < size, $"a cruz não cabe espelhada em ({x}, {y})");
+                Assert.Equal(kind, Kind(mx, y));
+                Assert.Equal(kind, Kind(x, my));
+            }
+        }
+        // Linha escura de 1 px com contorno claro dos dois lados.
+        Assert.Equal(2, Kind(hx - 1, hy - arm / 2));
+        Assert.Equal(2, Kind(hx + 1, hy - arm / 2));
+    }
+
+    [Theory]
+    [InlineData(1.0)]
+    [InlineData(1.5)]
+    [InlineData(2.0)]
+    public void TheSelectionPointerLoadsInWpf(double scale)
+    {
+        Sta.Run(() =>
+        {
+            var cursor = CrossCursor.For(scale);
+            Assert.NotSame(System.Windows.Input.Cursors.Cross, cursor); // a do Windows só fica se o .cur falhar
+            Assert.Same(cursor, CrossCursor.For(scale));
         });
     }
 }

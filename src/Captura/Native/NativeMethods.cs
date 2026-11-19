@@ -42,6 +42,11 @@ internal static partial class NativeMethods
     [LibraryImport("user32.dll")]
     public static partial int GetSystemMetrics(int index);
 
+    public const int SmCxCursor = 13;
+
+    [LibraryImport("user32.dll")]
+    public static partial int GetSystemMetricsForDpi(int index, uint dpi);
+
     [LibraryImport("user32.dll")]
     public static partial IntPtr GetDC(IntPtr hWnd);
 

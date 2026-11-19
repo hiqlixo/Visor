@@ -20,6 +20,15 @@ internal static class SelectionMath
         return PixelRect.FromEdges(Math.Min(x0, x1), Math.Min(y0, y1), Math.Max(x0, x1) + 1, Math.Max(y0, y1) + 1);
     }
 
+    /// <summary>
+    /// Pixel físico de uma coordenada do mouse em DIPs, limitado a 0…<paramref name="size"/> − 1. O Windows
+    /// manda a posição em pixels inteiros e o WPF divide pela escala; a volta (× escala) dá, por exemplo,
+    /// 100,99999999999999 em vez de 101 em cerca de 15% das posições a 150% (e 175%, 225%, 300%), e o Floor
+    /// puro caía no pixel de trás: as guias, a lupa e a seleção ficavam 1 px antes da ponta do ponteiro.
+    /// </summary>
+    public static int ToPixel(double dip, double scale, int size) =>
+        Math.Clamp((int)Math.Floor(dip * scale + 1e-6), 0, size - 1);
+
     /// <summary>Quanto dá para deslocar o retângulo sem sair dos limites (que precisam contê-lo).</summary>
     public static (int Dx, int Dy) ClampMove(PixelRect rect, int dx, int dy, PixelRect bounds) =>
         (Math.Clamp(dx, bounds.X - rect.X, bounds.Right - rect.Right),
