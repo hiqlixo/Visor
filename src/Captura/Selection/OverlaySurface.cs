@@ -15,6 +15,7 @@ internal sealed class OverlaySurface : FrameworkElement
 {
     private const int LoupeRadius = 8;   // 17×17 pixels na lupa
     private const int DragThreshold = 3; // abaixo disso, soltar o botão conta como clique (encaixa na janela)
+    private const int ZoomFactor = 10;   // Z segurado: cada pixel vira uma célula de 10 × 10 na tela
 
     private static readonly Typeface Font = new("Segoe UI");
     private static readonly Typeface FontBold = new(new FontFamily("Segoe UI"), FontStyles.Normal, FontWeights.SemiBold, FontStretches.Normal);
@@ -34,7 +35,9 @@ internal sealed class OverlaySurface : FrameworkElement
     private readonly BitmapSource _image; // a parte da tela congelada deste monitor
     private readonly PixelRect _local;    // (0, 0, largura, altura) do monitor
 
-    private (int X, int Y)? _cursor;      // pixel sob o mouse, em coordenadas do monitor
+    private (int X, int Y)? _cursor;      // pixel da imagem sob o mouse, em coordenadas do monitor
+    private (int X, int Y) _screen;       // pixel da tela onde o mouse está (sem o zoom, o mesmo de _cursor)
+    private (int X, int Y)? _zoom;        // Z segurado: o pixel em volta do qual a tela está ampliada
     private (int X, int Y) _start, _end, _last;
     private (int X, int Y)? _colorPoint;  // conta-gotas: onde o botão foi apertado (a cor sai ao soltar)
     private bool _dragging;
@@ -61,6 +64,7 @@ internal sealed class OverlaySurface : FrameworkElement
         {
             var local = (cursor.X - monitor.Bounds.X, cursor.Y - monitor.Bounds.Y);
             _cursor = local;
+            _screen = local;
             _last = local;
             UpdateHover(local);
         }
@@ -81,8 +85,84 @@ internal sealed class OverlaySurface : FrameworkElement
         _start = start;
         _end = _last = end;
         _cursor = end;
+        _screen = end;
         InvalidateVisual();
     }
+
+    /// <summary>Só para os testes: o zoom de 10× em volta de <paramref name="anchor"/>, com o mouse no pixel <paramref name="screen"/> da tela.</summary>
+    internal void PreviewZoom((int X, int Y) anchor, (int X, int Y) screen)
+    {
+        _zoom = anchor;
+        _screen = screen;
+        var p = FromScreen(screen);
+        _cursor = _last = p;
+        UpdateHover(p);
+        InvalidateVisual();
+    }
+
+    public bool Zoomed => _zoom is not null;
+
+    /// <summary>
+    /// Z apertado: a tela do monitor fica 10× maior em volta do pixel do mouse (como no Shottr 1.10). O mouse
+    /// continua andando pela tela, e cada 10 px dele é um pixel da imagem: dá para acertar a borda sem a lupa.
+    /// </summary>
+    public void ZoomIn()
+    {
+        if (_zoom is not null || _cursor is not { } c)
+            return;
+        _zoom = c; // sem zoom, o pixel da imagem é o da tela: o mouse fica no meio da célula dele
+        _screen = c;
+        InvalidateVisual();
+    }
+
+    /// <summary>
+    /// Z solto: volta ao tamanho normal. Com <paramref name="moveCursor"/>, o cursor vai para o pixel que estava
+    /// sob ele na tela ampliada, para a seleção continuar de onde estava.
+    /// </summary>
+    public void ZoomOut(bool moveCursor)
+    {
+        if (_zoom is null)
+            return;
+        _zoom = null;
+        if (_cursor is { } c)
+        {
+            _screen = c;
+            if (moveCursor && !_session.Detached)
+                _session.MoveCursor(c.X + _monitor.Bounds.X, c.Y + _monitor.Bounds.Y);
+        }
+        InvalidateVisual();
+    }
+
+    /// <summary>Com o zoom, setas e WASD andam um pixel da imagem (o cursor vai para o meio da célula); sem ele, false.</summary>
+    public bool Nudge(int dx, int dy)
+    {
+        if (_zoom is null || _cursor is not { } c)
+            return false;
+        var x = Math.Clamp(c.X + dx, 0, _local.Width - 1);
+        var y = Math.Clamp(c.Y + dy, 0, _local.Height - 1);
+        var sx = Math.Clamp(CenterX(x), 0, _local.Width - 1);
+        var sy = Math.Clamp(CenterY(y), 0, _local.Height - 1);
+        _session.MoveCursor(sx + _monitor.Bounds.X, sy + _monitor.Bounds.Y);
+        return true;
+    }
+
+    /// <summary>Com o zoom, o pixel da imagem sob o mouse em coordenadas virtuais (Enter, C); sem ele, null.</summary>
+    public (int X, int Y)? ZoomedPixel() =>
+        _zoom is not null && _cursor is { } c ? (c.X + _monitor.Bounds.X, c.Y + _monitor.Bounds.Y) : null;
+
+    private int Cell => _zoom is null ? 1 : ZoomFactor;
+
+    // Onde começa, na tela, a coluna (ou a linha) de um pixel da imagem; sem o zoom, é ele mesmo.
+    private int ViewX(int x) => _zoom is { } a ? SelectionMath.Zoomed(x, a.X, ZoomFactor) : x;
+
+    private int ViewY(int y) => _zoom is { } a ? SelectionMath.Zoomed(y, a.Y, ZoomFactor) : y;
+
+    // O meio da célula, onde passam as guias e a régua (sem o zoom, o próprio pixel).
+    private int CenterX(int x) => ViewX(x) + Cell / 2;
+
+    private int CenterY(int y) => ViewY(y) + Cell / 2;
+
+    private Rect View(PixelRect r) => new(ViewX(r.X), ViewY(r.Y), ViewX(r.Right) - ViewX(r.X), ViewY(r.Bottom) - ViewY(r.Y));
 
     public void ClearCursor()
     {
@@ -94,8 +174,17 @@ internal sealed class OverlaySurface : FrameworkElement
 
     protected override void OnMouseMove(MouseEventArgs e)
     {
-        var p = ToPixel(e.GetPosition(this));
         _session.CursorOn(this);
+        if (_zoom is not null && !_session.Detached && !Keyboard.IsKeyDown(Key.Z))
+        {
+            ZoomOut(moveCursor: true); // o Z foi solto sem a janela ver (o foco estava em outro lugar)
+            return;
+        }
+        var screen = ScreenPixel(e.GetPosition(this));
+        if (_session.SlowDown() is { } placed) // Ctrl segurado: o cursor foi posto mais perto
+            screen = (Math.Clamp(placed.X - _monitor.Bounds.X, 0, _local.Width - 1), Math.Clamp(placed.Y - _monitor.Bounds.Y, 0, _local.Height - 1));
+        _screen = screen;
+        var p = FromScreen(screen);
         if (_dragging)
         {
             if (_selecting && Keyboard.IsKeyDown(Key.Space))
@@ -200,19 +289,20 @@ internal sealed class OverlaySurface : FrameworkElement
     {
         var s = VisualTreeHelper.GetDpi(this).DpiScaleX;
         dc.PushTransform(new ScaleTransform(1 / s, 1 / s));
-        dc.DrawImage(_image, new Rect(0, 0, _local.Width, _local.Height));
+        DrawScreen(dc);
 
         if (_selecting)
         {
             var selection = Selection;
-            DrawDim(dc, selection, DimStrong);
+            var view = View(selection);
+            DrawDim(dc, view, DimStrong);
             // Moldura por fora da seleção: os pixels escolhidos ficam todos à mostra.
-            var frame = ToRect(selection);
+            var frame = view;
             frame.Inflate(1, 1);
             DrawFrame(dc, frame, Brushes.White, 1);
             frame.Inflate(1, 1);
             DrawFrame(dc, frame, Shadow, 1);
-            DrawSizeLabel(dc, selection, s);
+            DrawSizeLabel(dc, selection, view, s);
         }
         else if (Mode == SelectionMode.Measure && _cursor is { } measured)
         {
@@ -220,9 +310,10 @@ internal sealed class OverlaySurface : FrameworkElement
         }
         else if (Mode == SelectionMode.Area && _cursor is not null)
         {
-            DrawDim(dc, _hoverRect, Dim);
-            DrawFrame(dc, ToRect(_hoverRect), Accent, Math.Max(2, Math.Round(2 * s)));
-            DrawWindowLabel(dc, s);
+            var hover = View(_hoverRect);
+            DrawDim(dc, hover, Dim);
+            DrawFrame(dc, hover, Accent, Math.Max(2, Math.Round(2 * s)));
+            DrawWindowLabel(dc, hover, s);
         }
         else if (Mode == SelectionMode.Area)
         {
@@ -233,11 +324,49 @@ internal sealed class OverlaySurface : FrameworkElement
         {
             if (!_selecting && Mode != SelectionMode.Measure)
                 DrawGuides(dc, c);
-            DrawLoupe(dc, c, s);
+            if (_zoom is not null)
+                DrawCell(dc, c);
+            if (_session.LoupeVisible)
+                DrawLoupe(dc, c, s);
             if (!_dragging)
-                DrawHint(dc, c, s);
+                DrawHint(dc, s);
         }
         dc.Pop();
+    }
+
+    /// <summary>A tela congelada; com o zoom, ampliada em volta do pixel do Z e com a grade dos pixels.</summary>
+    private void DrawScreen(DrawingContext dc)
+    {
+        var full = new Rect(0, 0, _local.Width, _local.Height);
+        if (_zoom is not { } a)
+        {
+            dc.DrawImage(_image, full);
+            return;
+        }
+        dc.PushClip(new RectangleGeometry(full));
+        var m = Matrix.Identity;
+        m.Translate(-a.X, -a.Y);
+        m.Scale(ZoomFactor, ZoomFactor);
+        m.Translate(a.X - ZoomFactor / 2, a.Y - ZoomFactor / 2);
+        dc.PushTransform(new MatrixTransform(m));
+        dc.DrawImage(_image, full);
+        dc.Pop();
+        var (left, top) = FromScreen((0, 0));
+        var (right, bottom) = FromScreen((_local.Width - 1, _local.Height - 1));
+        for (var x = left + 1; x <= right; x++)
+            dc.DrawRectangle(GridLine, null, new Rect(ViewX(x), 0, 1, _local.Height));
+        for (var y = top + 1; y <= bottom; y++)
+            dc.DrawRectangle(GridLine, null, new Rect(0, ViewY(y), _local.Width, 1));
+        dc.Pop();
+    }
+
+    /// <summary>Com o zoom, a célula do pixel sob o mouse, marcada como a do meio da lupa.</summary>
+    private void DrawCell(DrawingContext dc, (int X, int Y) c)
+    {
+        var cell = new Rect(ViewX(c.X), ViewY(c.Y), ZoomFactor, ZoomFactor);
+        DrawFrame(dc, cell, Brushes.Black, 1);
+        cell.Inflate(-1, -1);
+        DrawFrame(dc, cell, Brushes.White, 1);
     }
 
     /// <summary>Medida da régua no pixel (coordenadas do monitor), limitada ao monitor.</summary>
@@ -248,21 +377,23 @@ internal sealed class OverlaySurface : FrameworkElement
     private void DrawRuler(DrawingContext dc, (int X, int Y) c, double s)
     {
         var span = RulerAt(c).Offset(-_monitor.Bounds.X, -_monitor.Bounds.Y);
+        var view = View(span);
+        int cx = CenterX(c.X), cy = CenterY(c.Y);
         var tick = Math.Max(4, Math.Round(4 * s));
         // Contorno escuro de 3 px por baixo da linha de 1 px: aparece em fundo claro e escuro.
-        dc.DrawRectangle(Shadow, null, new Rect(span.X, c.Y - 1, span.Width, 3));
-        dc.DrawRectangle(Shadow, null, new Rect(c.X - 1, span.Y, 3, span.Height));
-        dc.DrawRectangle(RulerLine, null, new Rect(span.X, c.Y, span.Width, 1));
-        dc.DrawRectangle(RulerLine, null, new Rect(c.X, span.Y, 1, span.Height));
-        dc.DrawRectangle(RulerLine, null, new Rect(span.X, c.Y - tick, 1, 2 * tick + 1));
-        dc.DrawRectangle(RulerLine, null, new Rect(span.Right - 1, c.Y - tick, 1, 2 * tick + 1));
-        dc.DrawRectangle(RulerLine, null, new Rect(c.X - tick, span.Y, 2 * tick + 1, 1));
-        dc.DrawRectangle(RulerLine, null, new Rect(c.X - tick, span.Bottom - 1, 2 * tick + 1, 1));
+        dc.DrawRectangle(Shadow, null, new Rect(view.X, cy - 1, view.Width, 3));
+        dc.DrawRectangle(Shadow, null, new Rect(cx - 1, view.Y, 3, view.Height));
+        dc.DrawRectangle(RulerLine, null, new Rect(view.X, cy, view.Width, 1));
+        dc.DrawRectangle(RulerLine, null, new Rect(cx, view.Y, 1, view.Height));
+        dc.DrawRectangle(RulerLine, null, new Rect(view.X, cy - tick, 1, 2 * tick + 1));
+        dc.DrawRectangle(RulerLine, null, new Rect(view.Right - 1, cy - tick, 1, 2 * tick + 1));
+        dc.DrawRectangle(RulerLine, null, new Rect(cx - tick, view.Y, 2 * tick + 1, 1));
+        dc.DrawRectangle(RulerLine, null, new Rect(cx - tick, view.Bottom - 1, 2 * tick + 1, 1));
 
         var text = Text($"{span.Width} × {span.Height}", 12 * s, Brushes.White, bold: true);
         var (w, h) = PillSize(text, s);
-        var x = Math.Clamp(c.X + 10 * s, 0, Math.Max(0, _local.Width - w));
-        var y = Math.Clamp(c.Y - h - 10 * s, 0, Math.Max(0, _local.Height - h));
+        var x = Math.Clamp(_screen.X + 10 * s, 0, Math.Max(0, _local.Width - w));
+        var y = Math.Clamp(_screen.Y - h - 10 * s, 0, Math.Max(0, _local.Height - h));
         DrawPill(dc, text, x, y, s);
     }
 
@@ -273,24 +404,39 @@ internal sealed class OverlaySurface : FrameworkElement
         _hoverRect = rect.IsEmpty ? _local : rect;
     }
 
-    private (int X, int Y) ToPixel(Point p)
+    /// <summary>Pixel da imagem sob uma posição do mouse (em DIPs); com o zoom, desfaz a ampliação.</summary>
+    private (int X, int Y) ToPixel(Point p) => FromScreen(ScreenPixel(p));
+
+    /// <summary>Pixel físico da tela sob uma posição do mouse (em DIPs).</summary>
+    private (int X, int Y) ScreenPixel(Point p)
     {
         var s = VisualTreeHelper.GetDpi(this).DpiScaleX;
         return (SelectionMath.ToPixel(p.X, s, _local.Width), SelectionMath.ToPixel(p.Y, s, _local.Height));
     }
 
-    private void DrawDim(DrawingContext dc, PixelRect? focus, Brush brush)
+    private (int X, int Y) FromScreen((int X, int Y) screen) => _zoom is { } a
+        ? (SelectionMath.Unzoom(screen.X, a.X, ZoomFactor, _local.Width), SelectionMath.Unzoom(screen.Y, a.Y, ZoomFactor, _local.Height))
+        : screen;
+
+    /// <summary>Escurece tudo menos <paramref name="focus"/> (na tela; com o zoom, pode passar das bordas).</summary>
+    private void DrawDim(DrawingContext dc, Rect? focus, Brush brush)
     {
         double w = _local.Width, h = _local.Height;
-        if (focus is not { IsEmpty: false } f)
+        if (focus is not { } f)
         {
             dc.DrawRectangle(brush, null, new Rect(0, 0, w, h));
             return;
         }
-        dc.DrawRectangle(brush, null, new Rect(0, 0, w, f.Y));
-        dc.DrawRectangle(brush, null, new Rect(0, f.Bottom, w, h - f.Bottom));
-        dc.DrawRectangle(brush, null, new Rect(0, f.Y, f.X, f.Height));
-        dc.DrawRectangle(brush, null, new Rect(f.Right, f.Y, w - f.Right, f.Height));
+        double left = Math.Clamp(f.X, 0, w), top = Math.Clamp(f.Y, 0, h), right = Math.Clamp(f.Right, 0, w), bottom = Math.Clamp(f.Bottom, 0, h);
+        if (right <= left || bottom <= top)
+        {
+            dc.DrawRectangle(brush, null, new Rect(0, 0, w, h));
+            return;
+        }
+        dc.DrawRectangle(brush, null, new Rect(0, 0, w, top));
+        dc.DrawRectangle(brush, null, new Rect(0, bottom, w, h - bottom));
+        dc.DrawRectangle(brush, null, new Rect(0, top, left, bottom - top));
+        dc.DrawRectangle(brush, null, new Rect(right, top, w - right, bottom - top));
     }
 
     /// <summary>
@@ -299,65 +445,94 @@ internal sealed class OverlaySurface : FrameworkElement
     /// </summary>
     private void DrawGuides(DrawingContext dc, (int X, int Y) c)
     {
-        dc.DrawRectangle(GuideShadow, null, new Rect(c.X - 1, 0, 3, _local.Height));
-        dc.DrawRectangle(GuideShadow, null, new Rect(0, c.Y - 1, _local.Width, 3));
-        dc.DrawRectangle(Guide, null, new Rect(c.X, 0, 1, _local.Height));
-        dc.DrawRectangle(Guide, null, new Rect(0, c.Y, _local.Width, 1));
+        int x = CenterX(c.X), y = CenterY(c.Y);
+        dc.DrawRectangle(GuideShadow, null, new Rect(x - 1, 0, 3, _local.Height));
+        dc.DrawRectangle(GuideShadow, null, new Rect(0, y - 1, _local.Width, 3));
+        dc.DrawRectangle(Guide, null, new Rect(x, 0, 1, _local.Height));
+        dc.DrawRectangle(Guide, null, new Rect(0, y, _local.Width, 1));
     }
 
-    private void DrawSizeLabel(DrawingContext dc, PixelRect selection, double s)
+    /// <param name="view">A seleção na tela (com o zoom, ampliada).</param>
+    private void DrawSizeLabel(DrawingContext dc, PixelRect selection, Rect view, double s)
     {
         var text = Text($"{selection.Width} × {selection.Height}", 12 * s, Brushes.White, bold: true);
         var (w, h) = PillSize(text, s);
-        var x = Math.Clamp(selection.X, 0, Math.Max(0, _local.Width - w));
-        var y = selection.Bottom + 6 * s;
+        var x = Math.Clamp(view.X, 0, Math.Max(0, _local.Width - w));
+        var y = view.Bottom + 6 * s;
         if (y + h > _local.Height)
-            y = selection.Y - h - 6 * s; // sem espaço embaixo: acima da seleção
+            y = view.Y - h - 6 * s; // sem espaço embaixo: acima da seleção
         if (y < 0)
-            y = selection.Bottom - h - 6 * s; // seleção da altura da tela: por dentro
+            y = view.Bottom - h - 6 * s; // seleção da altura da tela: por dentro
+        y = Math.Clamp(y, 0, Math.Max(0, _local.Height - h)); // com o zoom, a seleção pode passar das bordas
         DrawPill(dc, text, x, y, s);
     }
 
-    private void DrawWindowLabel(DrawingContext dc, double s)
+    private void DrawWindowLabel(DrawingContext dc, Rect hover, double s)
     {
         if (_hover is null)
             return;
         var size = _hover.Bounds.Intersect(_session.Snapshot.Bounds);
         var title = _hover.Title.Length > 60 ? _hover.Title[..59] + "…" : _hover.Title;
         var text = Text(title.Length > 0 ? $"{title}   {size.Width} × {size.Height}" : $"{size.Width} × {size.Height}", 12 * s, Brushes.White);
-        var (w, _) = PillSize(text, s);
-        var x = Math.Clamp(_hoverRect.X + 8 * s, 0, Math.Max(0, _local.Width - w));
-        DrawPill(dc, text, x, _hoverRect.Y + 8 * s, s);
+        var (w, h) = PillSize(text, s);
+        var x = Math.Clamp(hover.X + 8 * s, 0, Math.Max(0, _local.Width - w));
+        var y = Math.Clamp(hover.Y + 8 * s, 0, Math.Max(0, _local.Height - h));
+        DrawPill(dc, text, x, y, s);
     }
 
-    private void DrawHint(DrawingContext dc, (int X, int Y) c, double s)
+    private void DrawHint(DrawingContext dc, double s)
     {
         var text = Text(_session.Hint, 12 * s, TextDim);
         var (w, h) = PillSize(text, s);
         var workBottom = _monitor.WorkArea.Bottom - _monitor.Bounds.Y; // acima da barra de tarefas
         var y = workBottom - h - 28 * s;
-        if (c.Y > y - 60 * s)
+        if (_screen.Y > y - 60 * s)
             y = 28 * s; // o cursor está perto da dica: ela sobe para o topo
         DrawPill(dc, text, (_local.Width - w) / 2, y, s);
     }
 
+    /// <summary>
+    /// A lupa ao lado do mouse: os pixels em volta ampliados, a posição e a cor. Com o zoom de 10×, a tela já
+    /// mostra os pixels assim, então fica só a faixa da posição e da cor.
+    /// </summary>
     private void DrawLoupe(DrawingContext dc, (int X, int Y) c, double s)
     {
+        var magnify = _zoom is null;
         var zoom = Math.Max(4, (int)Math.Round(8 * s));
         var cells = 2 * LoupeRadius + 1;
         var size = cells * zoom;
+        var boxHeight = magnify ? size : 0;
         int vx = c.X + _monitor.Bounds.X, vy = c.Y + _monitor.Bounds.Y;
         var color = _session.Snapshot.ColorAt(vx, vy);
         var coords = Text($"{vx}, {vy}", 11 * s, TextDim);
         var hex = Text($"#{color:X6}", 11 * s, Brushes.White, bold: true);
         var pad = Math.Round(6 * s);
         var infoHeight = (int)Math.Ceiling(Math.Max(coords.Height, hex.Height) + 2 * pad);
-        var (lx, ly) = SelectionMath.PlaceBeside(c.X, c.Y, size, size + infoHeight, (int)Math.Round(20 * s), _local);
+        var (lx, ly) = SelectionMath.PlaceBeside(_screen.X, _screen.Y, size, boxHeight + infoHeight, (int)Math.Round(20 * s), _local);
 
-        var outline = new Rect(lx - 1, ly - 1, size + 2, size + infoHeight + 2);
+        var outline = new Rect(lx - 1, ly - 1, size + 2, boxHeight + infoHeight + 2);
         DrawFrame(dc, outline, Shadow, 1);
+        if (magnify)
+            DrawMagnified(dc, c, lx, ly, zoom);
 
-        // Pixels ampliados sem suavização, com grade e o pixel central marcado.
+        // Faixa de baixo: coordenadas à esquerda; amostra e código da cor à direita.
+        var info = new Rect(lx, ly + boxHeight, size, infoHeight);
+        dc.DrawRectangle(PillBackground, null, info);
+        dc.DrawText(coords, new Point(info.X + pad, info.Y + pad));
+        var hexX = info.Right - pad - hex.Width;
+        dc.DrawText(hex, new Point(hexX, info.Y + pad));
+        var swatchSize = Math.Round(hex.Height * 0.8);
+        var swatch = new Rect(Math.Round(hexX - swatchSize - 4 * s), Math.Round(info.Y + (infoHeight - swatchSize) / 2), swatchSize, swatchSize);
+        dc.DrawRectangle(new SolidColorBrush(Color.FromRgb((byte)(color >> 16), (byte)(color >> 8), (byte)color)), null, swatch);
+        swatch.Inflate(1, 1);
+        DrawFrame(dc, swatch, TextDim, 1);
+    }
+
+    /// <summary>Os pixels em volta do mouse ampliados sem suavização, com grade e o pixel central marcado.</summary>
+    private void DrawMagnified(DrawingContext dc, (int X, int Y) c, int lx, int ly, int zoom)
+    {
+        var cells = 2 * LoupeRadius + 1;
+        var size = cells * zoom;
         var box = new Rect(lx, ly, size, size);
         dc.PushClip(new RectangleGeometry(box));
         dc.DrawRectangle(Brushes.Black, null, box); // fora da tela fica preto
@@ -378,18 +553,6 @@ internal sealed class OverlaySurface : FrameworkElement
         center.Inflate(-1, -1);
         DrawFrame(dc, center, Brushes.White, 1);
         dc.Pop();
-
-        // Faixa de baixo: coordenadas à esquerda; amostra e código da cor à direita.
-        var info = new Rect(lx, ly + size, size, infoHeight);
-        dc.DrawRectangle(PillBackground, null, info);
-        dc.DrawText(coords, new Point(info.X + pad, info.Y + pad));
-        var hexX = info.Right - pad - hex.Width;
-        dc.DrawText(hex, new Point(hexX, info.Y + pad));
-        var swatchSize = Math.Round(hex.Height * 0.8);
-        var swatch = new Rect(Math.Round(hexX - swatchSize - 4 * s), Math.Round(info.Y + (infoHeight - swatchSize) / 2), swatchSize, swatchSize);
-        dc.DrawRectangle(new SolidColorBrush(Color.FromRgb((byte)(color >> 16), (byte)(color >> 8), (byte)color)), null, swatch);
-        swatch.Inflate(1, 1);
-        DrawFrame(dc, swatch, TextDim, 1);
     }
 
     private FormattedText Text(string text, double size, Brush brush, bool bold = false) =>

@@ -34,6 +34,7 @@ internal sealed class OverlayWindow : Window
         // Ao cair num monitor com outra escala, o WPF redimensiona a janela; põe de volta no lugar.
         DpiChanged += (_, _) => Dispatcher.InvokeAsync(ApplyBounds, DispatcherPriority.Background);
         PreviewKeyDown += (_, e) => e.Handled = session.HandleKey(e.Key == Key.System ? e.SystemKey : e.Key);
+        PreviewKeyUp += (_, e) => e.Handled = session.HandleKeyUp(e.Key == Key.System ? e.SystemKey : e.Key);
     }
 
     public MonitorInfo Monitor { get; }

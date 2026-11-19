@@ -24,6 +24,9 @@ internal sealed class AppState
     /// <summary>Quando a lista das capturas recentes foi limpa (só as mais novas aparecem); null = todas.</summary>
     public DateTime? RecentClearedAt { get; set; }
 
+    /// <summary>A lupa da seleção foi escondida com L (continua assim nas próximas seleções).</summary>
+    public bool LoupeHidden { get; set; }
+
     public static AppState Load()
     {
         try

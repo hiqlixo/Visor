@@ -108,7 +108,9 @@ internal static class Framing
     }
 
     /// <summary>Fundo e sombra. A imagem vai em <paramref name="image"/>, recortada por <see cref="ImageClip"/>.</summary>
-    public static void DrawBackdrop(DrawingContext dc, FrameStyle frame, Rect outer, Rect image, ImagePixels pixels, PixelRect crop)
+    /// <param name="crop">O recorte, para o fundo "Da imagem".</param>
+    /// <param name="canvas">A tela, quando é maior que o recorte (anotações fora da imagem): a sombra vai em volta dela.</param>
+    public static void DrawBackdrop(DrawingContext dc, FrameStyle frame, Rect outer, Rect image, ImagePixels pixels, PixelRect crop, PixelRect? canvas = null)
     {
         var (_, kind, from, to) = Backgrounds[Math.Clamp(frame.Background, 0, Backgrounds.Length - 1)];
         switch (kind)
@@ -124,7 +126,7 @@ internal static class Framing
                 break;
         }
         if (frame.Shadow > 0)
-            DrawShadow(dc, frame, image, crop, pixels.HasAlpha);
+            DrawShadow(dc, frame, image, canvas ?? crop, pixels.HasAlpha);
     }
 
     public static Geometry ImageClip(FrameStyle frame, Rect image, PixelRect crop)

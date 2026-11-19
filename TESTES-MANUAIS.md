@@ -8,7 +8,19 @@ Lembrete: se outro programa já usa o PrtSc, os atalhos do Visor são Ctrl+Shift
 
 ---
 
-## ⭐ Novidades de 10/11, do Shottr 1.10 (versão 1.4.0; teste estas primeiro)
+## ⭐ Novidades de 19/11, o resto do Shottr 1.10 (versão 1.5.0; teste estas primeiro)
+
+- [ ] **Lupa:** na seleção de área (Ctrl+Shift+2), aperte **L**: a lupa some; L de novo, volta. Feche e abra a seleção: ela lembra a última escolha.
+- [ ] **WASD:** na seleção, W A S D andam o cursor 1 px, como as setas (10 px com Shift).
+- [ ] **Z segurado:** na seleção, segure **Z**: a tela fica 10× maior em volta do mouse, com a grade dos pixels; mexa o mouse e solte o Z: o cursor fica no pixel que estava sob ele. Arraste uma seleção começando sem zoom e termine segurando Z, encostando a borda num detalhe. Vale também no conta-gotas (Ctrl+Shift+5) e na régua (Ctrl+Shift+6).
+- [ ] **Ctrl segurado:** na seleção, solte o Ctrl+Shift do atalho e depois segure só o **Ctrl**: o ponteiro anda devagar (um quarto). Soltar volta ao normal. Confira com dois monitores, passando de um para o outro.
+- [ ] **Nome do arquivo:** em Configurações → "Nome do arquivo", escreva `{programa} {data} {hora}`. A linha embaixo mostra como fica. Capture o Chrome com Ctrl+Shift+2: o arquivo começa com "Google Chrome". Com o modelo `teste`, capture duas vezes: a segunda vira "teste (2)". Apague a caixa: volta ao padrão.
+- [ ] **Ctrl + clique no editor:** num print com botões, escolha o retângulo (R) e dê **Ctrl + clique** num botão: o retângulo fica em volta dele. Faça o mesmo com o marca-texto (H), o esconder (P), o holofote (S), o recorte (C) e a seleção (V, marca o trecho).
+- [ ] **Fora da imagem:** com a seta (A), comece a arrastar no fundo escuro à esquerda da imagem e solte dentro dela: a tela cresce para a esquerda, com a cor da borda do print. Ponha um texto (T) acima da imagem, clicando no fundo escuro. Mova a seta de volta para dentro: a tela diminui. Copie e cole no WhatsApp: vai a tela inteira.
+- [ ] **Achatar:** com anotações, **Ctrl+Shift+E** (ou clique direito → "Achatar as anotações"): elas viram parte da imagem e não dá mais para selecionar; **Ctrl+Z** volta a ter as anotações.
+- [ ] **Recortar depois de crescer:** com a tela crescida, recorte (C) um pedaço da imagem: a tela volta ao recorte, e o que estava fora fica de fora.
+
+## ⭐ Novidades de 10/11, do Shottr 1.10 (versão 1.4.0)
 
 - [ ] **Tela inteira de um monitor:** com o mouse no monitor da direita, Ctrl+Shift+1. A captura tem só aquele monitor; com o mouse no outro, só o outro. Em Configurações → "Tela inteira com mais de um monitor" → **Todos os monitores**, volta a sair uma imagem com os dois.
 - [ ] **Reabrir com as anotações:** capture uma área, ponha uma seta e uma etiqueta com um erro de digitação e feche com Esc. Abra a mesma captura pelas recentes (clique esquerdo na bandeja) ou com Ctrl+Shift+9: a seta e a etiqueta voltam selecionáveis, e aparece o aviso "As 2 anotações da última edição voltaram". Corrija o texto e copie. **Ctrl+Z** logo depois de abrir mostra a captura sem as anotações.

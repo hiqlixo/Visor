@@ -94,6 +94,7 @@ internal partial class EditorWindow : Window
         _fileOrientation = JpegOrientation(path, metadata);
         _canvas = new EditorCanvas(_document);
         _shownSize = _document.OutputSize;
+        _shownOrigin = CanvasOrigin();
         Stage.Children.Insert(0, _canvas);
         Icon = LoadIcon();
         UpdateTitle();
@@ -187,6 +188,7 @@ internal partial class EditorWindow : Window
         PreviewMouseDown += OnMouseSideButtons;
         Scroller.PreviewMouseWheel += OnMouseWheel;
         Scroller.PreviewMouseDown += OnPanStart;
+        Scroller.MouseLeftButtonDown += OnOutsideDown;
         Scroller.PreviewMouseMove += OnPanMove;
         Scroller.PreviewMouseUp += (_, _) => EndPan();
         Scroller.LostMouseCapture += (_, _) => EndPan();
@@ -870,6 +872,24 @@ internal partial class EditorWindow : Window
         }
     }
 
+    /// <summary>
+    /// Ctrl+Shift+E: as anotações viram parte da imagem, com a tela que cresceu em volta (como o "Flatten" do Shottr
+    /// 1.10). Depois dá para esconder ou recortar por cima delas; Ctrl+Z volta a ter as anotações.
+    /// </summary>
+    internal void Flatten()
+    {
+        CommitText();
+        _canvas.CancelGesture();
+        _canvas.Select(null);
+        var count = _document.Annotations.Count;
+        if (!_document.Flatten())
+        {
+            ShowStatus("Não há anotações para achatar");
+            return;
+        }
+        ShowStatus($"{(count == 1 ? "1 anotação achatada" : $"{count} anotações achatadas")} na imagem: {_document.Pixels.Width} × {_document.Pixels.Height} px (Ctrl+Z desfaz)");
+    }
+
     /// <summary>Tab: a cor da imagem sob o mouse vira a 7ª cor (e vale para a anotação selecionada).</summary>
     internal void PickColorUnderMouse() => PickColorAt(_canvas.ToImage(Mouse.GetPosition(_canvas)));
 
@@ -1219,6 +1239,9 @@ internal partial class EditorWindow : Window
             case Key.R:
                 Rotate(clockwise: !shift);
                 return true;
+            case Key.E when shift:
+                Flatten();
+                return true;
             case Key.E:
                 AskAdjust();
                 return true;
@@ -1398,9 +1421,44 @@ internal partial class EditorWindow : Window
         UpdateStatus();
         UpdateInfo();
         UpdateToolOptions(); // o próximo número do contador muda a cada contador posto
+        // A tela cresceu (ou diminuiu) para a esquerda ou para cima: com zoom livre, a vista acompanha, para a
+        // imagem não pular de lugar.
+        var origin = CanvasOrigin();
+        if (origin != _shownOrigin)
+        {
+            var (dx, dy) = (_shownOrigin.X - origin.X, _shownOrigin.Y - origin.Y);
+            _shownOrigin = origin;
+            if (_fitMaxZoom is null && IsLoaded)
+            {
+                Scroller.UpdateLayout();
+                Scroller.ScrollToHorizontalOffset(Scroller.HorizontalOffset + dx * _canvas.DipsPerPixel);
+                Scroller.ScrollToVerticalOffset(Scroller.VerticalOffset + dy * _canvas.DipsPerPixel);
+            }
+        }
         // Girar, redimensionar ou desfazer muda o tamanho: ajustando à janela, reajusta.
         if (_document.OutputSize != _shownSize)
             Refit();
+    }
+
+    private (int X, int Y) _shownOrigin; // o canto do canvas, em pixels da imagem
+
+    private (int X, int Y) CanvasOrigin()
+    {
+        var extent = _document.Extent;
+        var (x, y) = _document.FrameInset;
+        return (extent.X - x, extent.Y - y);
+    }
+
+    /// <summary>Clique no fundo escuro em volta da imagem: as ferramentas de desenho começam ali (a tela cresce até o desenho).</summary>
+    private void OnOutsideDown(object sender, MouseButtonEventArgs e)
+    {
+        if (e.Handled || _panFrom is not null || !_canvas.DrawsOutside || _textBox?.IsMouseOver == true)
+            return;
+        var at = e.GetPosition(Scroller);
+        if (at.X >= Scroller.ViewportWidth || at.Y >= Scroller.ViewportHeight)
+            return; // barras de rolagem
+        CommitText();
+        e.Handled = _canvas.PointerDownOutside(e);
     }
 
     // Mover a vista: botão do meio, Espaço + arrasto, ou arrasto fora das anotações com a seleção
@@ -1431,10 +1489,10 @@ internal partial class EditorWindow : Window
             return; // barras de rolagem e a caixa de texto ficam com o clique
         var left = e.ChangedButton == MouseButton.Left;
         // Com a seleção, arrastar no vazio move a vista quando há o que rolar; com a imagem toda à
-        // vista (ou com Shift), o arrasto chega ao canvas e marca um trecho.
+        // vista (ou com Shift), o arrasto chega ao canvas e marca um trecho. Ctrl+clique marca a área de uma cor.
         var canScroll = Scroller.ScrollableWidth > 0.5 || Scroller.ScrollableHeight > 0.5;
         var emptySpot = left && _canvas.Tool == EditorTool.Select && e.ClickCount == 1 && canScroll
-            && !Keyboard.Modifiers.HasFlag(ModifierKeys.Shift)
+            && (Keyboard.Modifiers & (ModifierKeys.Shift | ModifierKeys.Control)) == 0
             && !_canvas.HasAnnotationAt(_canvas.ToImage(e.GetPosition(_canvas)));
         if (e.ChangedButton != MouseButton.Middle && !(left && _spaceDown) && !emptySpot)
             return;
@@ -2090,6 +2148,7 @@ internal partial class EditorWindow : Window
         Add("Girar para a esquerda", () => Rotate(clockwise: false), "Ctrl+Shift+R");
         Add("Aparar bordas", TrimBorders);
         Add("Ajustes…", AskAdjust, "Ctrl+E");
+        var flatten = Add("Achatar as anotações", Flatten, "Ctrl+Shift+E");
         Add("Informações", ToggleInfo, "I");
         Add("Converter ou juntar em PDF…", OpenBatch);
         menu.Items.Add(new Separator());
@@ -2098,6 +2157,7 @@ internal partial class EditorWindow : Window
         {
             var onDisk = _document.Path is { } path && File.Exists(path);
             copyPath.IsEnabled = reveal.IsEnabled = delete.IsEnabled = onDisk;
+            flatten.IsEnabled = _document.CanFlatten;
             copy.Header = _canvas.Area is null ? "Copiar imagem" : "Copiar o trecho marcado";
         };
         return menu;
@@ -2456,13 +2516,13 @@ internal partial class EditorWindow : Window
     /// <summary>A parte da imagem final que corresponde a <paramref name="area"/> (em pixels da imagem base).</summary>
     private BitmapSource OutputPart(BitmapSource image, Rect area)
     {
-        // Da imagem para a saída: menos o canto do recorte, mais a margem da moldura.
-        var crop = _document.Crop;
+        // Da imagem para a saída: menos o canto da tela, mais a margem da moldura.
+        var extent = _document.Extent;
         var (padX, padY) = _document.FrameInset;
-        var left = Math.Clamp((int)Math.Floor(area.X - crop.X + padX), 0, image.PixelWidth - 1);
-        var top = Math.Clamp((int)Math.Floor(area.Y - crop.Y + padY), 0, image.PixelHeight - 1);
-        var right = Math.Clamp((int)Math.Ceiling(area.Right - crop.X + padX), left + 1, image.PixelWidth);
-        var bottom = Math.Clamp((int)Math.Ceiling(area.Bottom - crop.Y + padY), top + 1, image.PixelHeight);
+        var left = Math.Clamp((int)Math.Floor(area.X - extent.X + padX), 0, image.PixelWidth - 1);
+        var top = Math.Clamp((int)Math.Floor(area.Y - extent.Y + padY), 0, image.PixelHeight - 1);
+        var right = Math.Clamp((int)Math.Ceiling(area.Right - extent.X + padX), left + 1, image.PixelWidth);
+        var bottom = Math.Clamp((int)Math.Ceiling(area.Bottom - extent.Y + padY), top + 1, image.PixelHeight);
         var part = new CroppedBitmap(image, new Int32Rect(left, top, right - left, bottom - top));
         part.Freeze();
         return part;
@@ -2653,7 +2713,7 @@ internal partial class EditorWindow : Window
             Title = "Salvar imagem como",
             Filter = "PNG (*.png)|*.png|JPEG (*.jpg)|*.jpg",
             FilterIndex = jpeg ? 2 : 1,
-            FileName = current is null ? $"Captura {DateTime.Now:yyyy-MM-dd HH.mm.ss}" : Path.GetFileNameWithoutExtension(current),
+            FileName = current is null ? CaptureOutput.NewName() : Path.GetFileNameWithoutExtension(current),
             InitialDirectory = current is null ? SaveFolder : Path.GetDirectoryName(current),
             AddExtension = true,
         };
@@ -2810,6 +2870,8 @@ internal partial class EditorWindow : Window
         var crop = _document.Crop;
         var full = _document.Pixels.Full;
         var parts = new List<string> { crop == full ? $"{crop.Width} × {crop.Height} px" : $"{crop.Width} × {crop.Height} px (recortada de {full.Width} × {full.Height})" };
+        if (_document.Extent is var extent && extent != crop)
+            parts.Add($"tela de {extent.Width} × {extent.Height} px");
         if (_document.Frame is not null)
             parts.Add($"com moldura: {_document.OutputSize.Width} × {_document.OutputSize.Height} px");
         var count = _document.Annotations.Count;

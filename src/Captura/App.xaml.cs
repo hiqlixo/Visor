@@ -69,6 +69,12 @@ public partial class App : Application
             _state.RecentClearedAt = when;
             _state.Save();
         };
+        Selection.SelectionSession.LoupeHidden = _state.LoupeHidden;
+        Selection.SelectionSession.LoupeHiddenChanged = hidden =>
+        {
+            _state.LoupeHidden = hidden;
+            _state.Save();
+        };
         Output.RecentWindow.RunCommand = RunFromWindow;
         Output.RecentWindow.Shortcut = action => MenuCommands.Shortcut(_settings, action);
         _tray = new TrayIcon(_settings);
@@ -356,6 +362,7 @@ public partial class App : Application
     {
         Output.CaptureOutput.Extension = _settings.CaptureExtension();
         Output.CaptureOutput.JpegQuality = _settings.JpegQuality;
+        Output.CaptureOutput.NameTemplate = _settings.FileName;
         Output.RecentWindow.DelaySeconds = _settings.DelaySeconds;
         EditorWindow.SaveFolder = _settings.SaveFolder;
         EditorWindow.CloseAction = _settings.EditorClose;
