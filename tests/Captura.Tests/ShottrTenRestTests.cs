@@ -204,17 +204,19 @@ public class ShottrTenRestTests
     {
         Sta.Run(() =>
         {
-            // Fundo branco, um "botão" cinza com texto preto dentro e um degradê embaixo.
+            // Fundo branco, um "botão" cinza com texto preto dentro (sem encostar nas bordas dele) e um degradê
+            // embaixo, do preto ao cinza (longe do branco).
             var pixels = Paint(300, 200, (x, y) =>
-                x >= 40 && x < 120 && y >= 30 && y < 70 ? (x is >= 60 and < 64 || y == 50 ? Colors.Black : Color.FromRgb(200, 200, 205))
-                : y >= 150 ? Color.FromRgb((byte)(x * 255 / 299), (byte)(x * 255 / 299), (byte)(x * 255 / 299))
+                x >= 40 && x < 120 && y >= 30 && y < 70
+                    ? (x is >= 60 and < 64 && y is >= 42 and < 58 || y == 50 && x is >= 70 and < 100 ? Colors.Black : Color.FromRgb(200, 200, 205))
+                : y >= 150 ? Color.FromRgb((byte)(x * 200 / 299), (byte)(x * 200 / 299), (byte)(x * 200 / 299))
                 : Colors.White);
             Assert.Equal(new PixelRect(40, 30, 80, 40), SolidArea.Find(pixels, 50, 40, pixels.Full));
             // O fundo branco: em volta de tudo, até o degradê.
             Assert.Equal(new PixelRect(0, 0, 300, 150), SolidArea.Find(pixels, 5, 5, pixels.Full));
             // No degradê, não vaza para a faixa inteira.
             var gradient = SolidArea.Find(pixels, 150, 170, pixels.Full)!.Value;
-            Assert.True(gradient.Width < 20, $"degradê: {gradient}");
+            Assert.InRange(gradient.Width, 10, 40); // só os tons perto do clicado (25 px), não os 300
             Assert.Equal(new PixelRect(0, 150, 300, 50).Intersect(gradient), gradient);
             // Fica dentro do recorte; fora dele, nada.
             Assert.Equal(new PixelRect(40, 30, 40, 40), SolidArea.Find(pixels, 50, 40, new PixelRect(0, 0, 80, 200)));
