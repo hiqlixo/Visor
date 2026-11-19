@@ -8,7 +8,7 @@ Captura de tela, editor e visualizador de imagens para o Windows 11, inspirado n
 
 ![Seleção de área sobre a tela congelada, com o tamanho e a lupa](docs/imagens/selecao.png)
 
-- Área (Ctrl+Shift+2, ou PrtSc se estiver livre), sobre a tela congelada, com lupa e tamanho em pixels; um clique pega a janela inteira.
+- Área (Ctrl+Shift+2, ou PrtSc se estiver livre), sobre a tela congelada, com lupa (L esconde) e tamanho em pixels; um clique pega a janela inteira. Para acertar a borda: setas ou WASD andam 1 px, Z segurado amplia a tela 10× e Ctrl segurado deixa o ponteiro 4× mais lento.
 - Tela inteira (Ctrl+Shift+1) do monitor onde está o mouse (ou de todos juntos, nas configurações), repetir a última área (Ctrl+Shift+3), a janela da frente e com atraso.
 - Captura com rolagem (Ctrl+Shift+7): você rola ou ela rola sozinha, e costura a página inteira.
 - Texto da tela por OCR, em português e inglês, e QR codes (Ctrl+Shift+4).
@@ -30,6 +30,8 @@ Captura de tela, editor e visualizador de imagens para o Windows 11, inspirado n
 - Seta (reta, curva ou de duas pontas), linha, retângulo e elipse (contorno, cheio ou translúcido), caneta, texto com estilos e fontes, marca-texto, contador e holofote.
 - Esconder dados: pixelizar ou desfocar, também só as letras (o fundo continua nítido); borracha inteligente.
 - Copiar, colar e duplicar anotações (Ctrl+C/Ctrl+V, Ctrl+D, Alt + arrastar); cores próprias e conta-gotas (Tab); desfazer sem limite.
+- Ctrl + clique com o retângulo, o marca-texto, o esconder, o holofote, o recorte ou a seleção pega sozinho a área de uma cor em volta do clique (um botão, um campo, um cartão).
+- Desenhe para fora da imagem (seta, texto, contador): a tela cresce até o desenho, com a cor da borda da imagem. Ctrl+Shift+E achata as anotações na imagem.
 - Fechar o editor de uma captura copia a imagem editada (dá para trocar nas configurações).
 - Reabrir uma captura (pelas recentes ou Ctrl+Shift+9) traz as anotações de volta, ainda editáveis: dá para corrigir um erro de digitação numa etiqueta sem refazer o print. Ficam guardadas as 30 capturas editadas mais recentes.
 
@@ -64,7 +66,7 @@ Captura de tela, editor e visualizador de imagens para o Windows 11, inspirado n
   </tr>
 </table>
 
-Tudo muda na hora, sem botão de salvar: o que acontece depois de cada captura, a pasta e o formato do arquivo (PNG, o padrão, ou JPEG, bem menor, com a qualidade escolhida), os atalhos (gravados apertando a combinação), o que fechar o editor faz, o idioma do OCR e iniciar com o Windows.
+Tudo muda na hora, sem botão de salvar: o que acontece depois de cada captura, a pasta, o nome do arquivo (com a data, a hora e o programa que estava na frente) e o formato (PNG, o padrão, ou JPEG, bem menor, com a qualidade escolhida), os atalhos (gravados apertando a combinação), o que fechar o editor faz, o idioma do OCR e iniciar com o Windows.
 
 ## Instalar
 

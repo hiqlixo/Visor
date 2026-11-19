@@ -53,6 +53,9 @@ internal static class Theme
     /// <summary>Chave liga/desliga (para um ToggleButton).</summary>
     public static Style Switch => (Style)Resources["Switch"];
 
+    /// <summary>Caixa de texto escura.</summary>
+    public static Style Field => (Style)Resources["Field"];
+
     /// <summary>Põe os estilos escuros em <paramref name="element"/> e em tudo dentro dele.</summary>
     public static void Use(FrameworkElement element) => element.Resources.MergedDictionaries.Add(Resources);
 

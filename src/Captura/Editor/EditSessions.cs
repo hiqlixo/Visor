@@ -38,7 +38,8 @@ internal static class EditSessions
     /// <summary>Quantas edições ficam guardadas (as mais recentes).</summary>
     public const int Keep = 30;
 
-    private const int Format = 1;
+    // 2: anotações com "clipped" (cortadas por um recorte; as outras aumentam a tela). Na 1 todas eram cortadas.
+    private const int Format = 2;
     private const string IndexName = "edicao.json";
 
     private static readonly JsonSerializerOptions Json = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
@@ -118,7 +119,8 @@ internal static class EditSessions
         try
         {
             var index = JsonNode.Parse(File.ReadAllText(indexPath))!.AsObject();
-            if (index["version"]?.GetValue<int>() != Format
+            var version = index["version"]?.GetValue<int>();
+            if (version is not (1 or Format)
                 || !string.Equals(index["file"]?.GetValue<string>(), Path.GetFullPath(file), StringComparison.OrdinalIgnoreCase))
                 return null;
             if ((index["fileLength"]!.GetValue<long>(), index["fileTime"]!.GetValue<long>()) != stamp)
@@ -136,7 +138,7 @@ internal static class EditSessions
                 pixels = filePixels!;
             StoredBase.AddOrUpdate(pixels, basePath);
             var annotations = index["annotations"]!.AsArray()
-                .Select(node => Read(node!.AsObject(), name => Decode(Path.Combine(dir, name))))
+                .Select(node => Read(node!.AsObject(), name => Decode(Path.Combine(dir, name)), clippedByDefault: version == 1))
                 .ToList();
             var crop = Box(index["crop"]);
             var bounds = new PixelRect((int)Math.Round(crop.X), (int)Math.Round(crop.Y), (int)Math.Round(crop.Width), (int)Math.Round(crop.Height))
@@ -286,7 +288,12 @@ internal static class EditSessions
     {
         var annotations = new JsonArray();
         foreach (var annotation in snapshot.Annotations)
-            annotations.Add(Describe(annotation, savePasted));
+        {
+            var described = Describe(annotation, savePasted);
+            if (annotation.Clipped)
+                described["clipped"] = true;
+            annotations.Add(described);
+        }
         var crop = snapshot.Crop;
         return new JsonObject
         {
@@ -349,6 +356,12 @@ internal static class EditSessions
         },
         _ => throw new NotSupportedException($"Anotação sem formato para guardar: {annotation.GetType().Name}"),
     };
+
+    private static Annotation Read(JsonObject o, Func<string, BitmapSource> loadPasted, bool clippedByDefault)
+    {
+        var annotation = Read(o, loadPasted);
+        return clippedByDefault || o["clipped"]?.GetValue<bool>() == true ? annotation with { Clipped = true } : annotation;
+    }
 
     private static Annotation Read(JsonObject o, Func<string, BitmapSource> loadPasted) => o["type"]?.GetValue<string>() switch
     {

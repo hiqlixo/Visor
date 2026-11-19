@@ -31,6 +31,12 @@ internal sealed class AppSettings
     /// </summary>
     public string CaptureFormat { get; set; } = FormatPng;
 
+    /// <summary>
+    /// Modelo do nome dos arquivos das capturas: {data}, {hora}, {ano}, {mes}, {dia} e {programa} (o da frente na
+    /// hora da captura) viram o que dizem; o resto fica. O padrão dá "Captura 2026-11-19 14.30.05".
+    /// </summary>
+    public string FileName { get; set; } = Output.FileNameTemplate.Default;
+
     /// <summary>A extensão dos arquivos das capturas (método, não propriedade: não vai para o JSON).</summary>
     public string CaptureExtension() => CaptureFormat == FormatJpeg ? ".jpg" : ".png";
 
@@ -162,6 +168,11 @@ internal sealed class AppSettings
         if (settings.OcrLanguage is not ("auto" or "pt" or "en"))
         {
             settings.OcrLanguage = "auto";
+            rewrite = true;
+        }
+        if (string.IsNullOrWhiteSpace(settings.FileName))
+        {
+            settings.FileName = Output.FileNameTemplate.Default;
             rewrite = true;
         }
         // Aceita "JPEG", "jpeg" e "PNG" escritos à mão; o resto vira PNG.

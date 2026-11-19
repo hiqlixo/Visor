@@ -8,13 +8,30 @@ namespace Captura.Editor;
 /// <summary>
 /// A imagem em edição: os pixels da base (a captura ou o arquivo aberto, trocados só ao girar,
 /// espelhar, redimensionar ou ajustar), a lista de anotações, o recorte e a moldura. Cada mudança
-/// guarda o estado anterior para o desfazer.
+/// guarda o estado anterior para o desfazer. Uma anotação desenhada para fora da imagem aumenta a tela
+/// (<see cref="Extent"/>), como no Shottr 1.10; o que sobra em volta da imagem ganha a cor da borda dela.
 /// </summary>
 internal sealed class EditorDocument
 {
+    /// <summary>Quanto a tela pode crescer para cada lado, em pixels.</summary>
+    public const int MaxGrowth = 6000;
+
+    /// <summary>
+    /// Quanto uma anotação precisa passar da borda para a tela crescer daquele lado: menos que isso (o traço de um
+    /// retângulo em volta de algo encostado na borda) continua cortado, como antes.
+    /// </summary>
+    public const int MinOverflow = 12;
+
+    /// <summary>A folga entre a anotação e a nova borda da tela.</summary>
+    public const int GrowthPadding = 16;
+
     private readonly Stack<State> _undo = new();
     private readonly Stack<State> _redo = new();
     private State _state;
+    private State? _extentOf;   // o estado para o qual _extent foi calculado
+    private PixelRect _extent;
+    private (ImagePixels Pixels, PixelRect Crop)? _colorOf;
+    private Color _canvasColor;
 
     public EditorDocument(BitmapSource image, string? path)
         : this(ImagePixels.From(image), path, null)
@@ -47,16 +64,116 @@ internal sealed class EditorDocument
     /// <summary>Moldura em volta da imagem, ou null.</summary>
     public FrameStyle? Frame => _state.Frame;
 
-    /// <summary>Do canto da moldura até a imagem, em pixels (0 sem moldura); com proporção fixa, X e Y diferem.</summary>
-    public (int X, int Y) FrameInset => Frame is { } frame ? Framing.Inset(frame, Crop) : (0, 0);
+    /// <summary>
+    /// A tela, em pixels da imagem: o recorte, aumentado para os lados em que alguma anotação passou da borda
+    /// (as <see cref="Annotation.GrowsCanvas"/> que não são <see cref="Annotation.Clipped"/>). Diminui sozinha
+    /// quando a anotação volta para dentro ou é apagada.
+    /// </summary>
+    public PixelRect Extent
+    {
+        get
+        {
+            if (!ReferenceEquals(_extentOf, _state))
+            {
+                _extent = ExtentOf(_state.Crop, _state.Annotations);
+                _extentOf = _state;
+            }
+            return _extent;
+        }
+    }
 
-    /// <summary>Tamanho da imagem final: o recorte mais a margem da moldura.</summary>
+    /// <summary>A tela com <paramref name="annotations"/> (as da tela durante um arrasto, com a prévia): nunca menor que <see cref="Extent"/>.</summary>
+    public PixelRect ExtentWith(IEnumerable<Annotation> annotations)
+    {
+        var extent = Extent;
+        var shown = ExtentOf(Crop, annotations);
+        return PixelRect.FromEdges(Math.Min(extent.X, shown.X), Math.Min(extent.Y, shown.Y), Math.Max(extent.Right, shown.Right), Math.Max(extent.Bottom, shown.Bottom));
+    }
+
+    /// <summary>O recorte aumentado pelas anotações que passam da borda (ver <see cref="Extent"/>).</summary>
+    public static PixelRect ExtentOf(PixelRect crop, IEnumerable<Annotation> annotations)
+    {
+        int left = crop.X, top = crop.Y, right = crop.Right, bottom = crop.Bottom;
+        foreach (var annotation in annotations)
+        {
+            if (annotation.Clipped || !annotation.GrowsCanvas)
+                continue;
+            var b = annotation.Bounds;
+            if (b.IsEmpty || double.IsNaN(b.X) || double.IsInfinity(b.Width) || double.IsInfinity(b.Height))
+                continue;
+            if (crop.X - b.Left >= MinOverflow)
+                left = Math.Min(left, (int)Math.Floor(b.Left) - GrowthPadding);
+            if (crop.Y - b.Top >= MinOverflow)
+                top = Math.Min(top, (int)Math.Floor(b.Top) - GrowthPadding);
+            if (b.Right - crop.Right >= MinOverflow)
+                right = Math.Max(right, (int)Math.Ceiling(b.Right) + GrowthPadding);
+            if (b.Bottom - crop.Bottom >= MinOverflow)
+                bottom = Math.Max(bottom, (int)Math.Ceiling(b.Bottom) + GrowthPadding);
+        }
+        return PixelRect.FromEdges(Math.Max(left, crop.X - MaxGrowth), Math.Max(top, crop.Y - MaxGrowth),
+            Math.Min(right, crop.Right + MaxGrowth), Math.Min(bottom, crop.Bottom + MaxGrowth));
+    }
+
+    /// <summary>
+    /// A cor da tela em volta da imagem quando ela cresce: a da borda do recorte, se ao menos 60% dela for de uma
+    /// cor (o fundo de um print), ou branco. Imagem transparente continua transparente.
+    /// </summary>
+    public Color CanvasColor
+    {
+        get
+        {
+            if (_colorOf is not { } of || !ReferenceEquals(of.Pixels, Pixels) || of.Crop != Crop)
+            {
+                _canvasColor = BorderColor(Pixels, Crop);
+                _colorOf = (Pixels, Crop);
+            }
+            return _canvasColor;
+        }
+    }
+
+    internal static Color BorderColor(ImagePixels pixels, PixelRect crop)
+    {
+        if (pixels.HasAlpha)
+            return Colors.Transparent;
+        var bgra = pixels.Bgra;
+        var ring = new List<uint>(2 * (crop.Width + crop.Height));
+        void Add(int x, int y)
+        {
+            var i = (y * pixels.Width + x) * 4;
+            ring.Add((uint)(bgra[i] | bgra[i + 1] << 8 | bgra[i + 2] << 16));
+        }
+        for (var x = crop.X; x < crop.Right; x++)
+        {
+            Add(x, crop.Y);
+            if (crop.Height > 1)
+                Add(x, crop.Bottom - 1);
+        }
+        for (var y = crop.Y + 1; y < crop.Bottom - 1; y++)
+        {
+            Add(crop.X, y);
+            if (crop.Width > 1)
+                Add(crop.Right - 1, y);
+        }
+        if (ring.Count == 0)
+            return Colors.White;
+        var colors = ring.ToArray();
+        var median = Eraser.Median(colors);
+        return colors.Count(c => Eraser.Close(c, median)) >= colors.Length * Eraser.SolidShare
+            ? Color.FromRgb((byte)(median >> 16), (byte)(median >> 8), (byte)median)
+            : Colors.White;
+    }
+
+    /// <summary>Do canto da moldura até a tela, em pixels (0 sem moldura); com proporção fixa, X e Y diferem.</summary>
+    public (int X, int Y) FrameInset => Frame is { } frame ? Framing.Inset(frame, Extent) : (0, 0);
+
+    /// <summary>Tamanho da imagem final: a tela (o recorte, aumentado pelas anotações de fora) mais a margem da moldura.</summary>
     public (int Width, int Height) OutputSize
     {
         get
         {
             var (x, y) = FrameInset;
-            return (Crop.Width + 2 * x, Crop.Height + 2 * y);
+            var extent = Extent;
+            return (extent.Width + 2 * x, extent.Height + 2 * y);
         }
     }
 
@@ -75,14 +192,20 @@ internal sealed class EditorDocument
 
     public bool CanRedo => _redo.Count > 0;
 
-    public void Add(Annotation annotation) => Commit(_state with { Annotations = [.. _state.Annotations, annotation] });
+    /// <summary>Uma anotação nova (desenhada, colada ou duplicada): passando da borda, aumenta a tela, mesmo que a original estivesse cortada.</summary>
+    public void Add(Annotation annotation) =>
+        Commit(_state with { Annotations = [.. _state.Annotations, annotation.Clipped ? annotation with { Clipped = false } : annotation] });
 
+    /// <summary>Troca a anotação (movida, editada, convertida); uma que o recorte cortava continua cortada.</summary>
     public void Replace(int index, Annotation annotation)
     {
         var list = _state.Annotations.ToArray();
-        list[index] = annotation;
+        list[index] = KeepClipped(list[index], annotation);
         Commit(_state with { Annotations = list });
     }
+
+    private static Annotation KeepClipped(Annotation before, Annotation after) =>
+        before.Clipped && !after.Clipped ? after with { Clipped = true } : after;
 
     public void Remove(int index) =>
         Commit(_state with { Annotations = [.. _state.Annotations.Where((_, i) => i != index)] });
@@ -90,7 +213,7 @@ internal sealed class EditorDocument
     /// <summary>Muda várias anotações de uma vez (um passo só no desfazer); se nenhuma mudou, nada acontece.</summary>
     public void Update(Func<Annotation, Annotation> change)
     {
-        Annotation[] list = [.. _state.Annotations.Select(change)];
+        Annotation[] list = [.. _state.Annotations.Select(a => KeepClipped(a, change(a)))];
         if (!list.SequenceEqual(_state.Annotations))
             Commit(_state with { Annotations = list });
     }
@@ -165,11 +288,35 @@ internal sealed class EditorDocument
         Commit(new State(pixels, [.. Annotations.Select(a => a.Map(m))], mapped.Intersect(pixels.Full), Frame, turn));
     }
 
+    /// <summary>
+    /// Recorta (dentro da imagem). As anotações que já existem ficam cortadas pelo recorte (<see cref="Annotation.Clipped"/>):
+    /// a tela volta ao tamanho dele; as desenhadas depois para fora aumentam de novo.
+    /// </summary>
     public void SetCrop(PixelRect crop)
     {
         var clamped = crop.Intersect(Pixels.Full);
-        if (!clamped.IsEmpty && clamped != _state.Crop)
-            Commit(_state with { Crop = clamped });
+        if (!clamped.IsEmpty && (clamped != _state.Crop || Extent != _state.Crop))
+            Commit(_state with { Crop = clamped, Annotations = [.. _state.Annotations.Select(a => a.Clipped ? a : a with { Clipped = true })] });
+    }
+
+    /// <summary>Tem anotações para achatar.</summary>
+    public bool CanFlatten => _state.Annotations.Length > 0;
+
+    /// <summary>
+    /// Achata as anotações na imagem (como o "Flatten" do Shottr 1.10): a tela inteira, com o recorte e o que cresceu
+    /// em volta, vira a nova imagem base, sem anotações. A moldura fica. Desfazer volta a ter as anotações.
+    /// </summary>
+    public bool Flatten()
+    {
+        if (!CanFlatten)
+            return false;
+        var extent = Extent;
+        var bitmap = EditorRenderer.RenderContent(this, Annotations, extent);
+        var bgra = new byte[extent.Width * extent.Height * 4];
+        bitmap.CopyPixels(bgra, extent.Width * 4, 0);
+        var pixels = ImagePixels.FromBgra(bgra, extent.Width, extent.Height, Pixels.HasAlpha);
+        Commit(new State(pixels, [], pixels.Full, Frame, null));
+        return true;
     }
 
     public void SetFrame(FrameStyle? frame)
@@ -205,21 +352,34 @@ internal sealed class EditorDocument
     private sealed record State(ImagePixels Pixels, Annotation[] Annotations, PixelRect Crop, FrameStyle? Frame, Matrix? Turn);
 }
 
-/// <summary>Gera a imagem final (moldura + recorte + anotações) em pixels exatos da captura.</summary>
+/// <summary>Gera a imagem final (moldura + tela + anotações) em pixels exatos da captura.</summary>
 internal static class EditorRenderer
 {
     public static BitmapSource Render(EditorDocument document)
     {
         var (width, height) = document.OutputSize;
-        var visual = new DrawingVisual();
-        using (var dc = visual.RenderOpen())
-            Draw(dc, document, document.Annotations);
-        var target = new RenderTargetBitmap(width, height, 96, 96, PixelFormats.Pbgra32);
-        target.Render(visual);
-
         // Sem canal alfa quando a imagem é opaca (capturas, ou com moldura): o PNG fica menor e
         // é aceito em qualquer lugar. PNGs transparentes continuam transparentes.
-        var format = document.Pixels.HasAlpha && document.Frame is null ? PixelFormats.Bgra32 : PixelFormats.Bgr32;
+        return ToBitmap(width, height, document.Pixels.HasAlpha && document.Frame is null, dc => Draw(dc, document, document.Annotations));
+    }
+
+    /// <summary>Só a tela <paramref name="extent"/> (pixels da imagem), sem moldura: o que <see cref="EditorDocument.Flatten"/> põe na base.</summary>
+    public static BitmapSource RenderContent(EditorDocument document, IReadOnlyCollection<Annotation> annotations, PixelRect extent) =>
+        ToBitmap(extent.Width, extent.Height, document.Pixels.HasAlpha, dc =>
+        {
+            dc.PushTransform(new TranslateTransform(-extent.X, -extent.Y));
+            DrawContent(dc, document, annotations, extent, null);
+            dc.Pop();
+        });
+
+    private static BitmapSource ToBitmap(int width, int height, bool alpha, Action<DrawingContext> draw)
+    {
+        var visual = new DrawingVisual();
+        using (var dc = visual.RenderOpen())
+            draw(dc);
+        var target = new RenderTargetBitmap(width, height, 96, 96, PixelFormats.Pbgra32);
+        target.Render(visual);
+        var format = alpha ? PixelFormats.Bgra32 : PixelFormats.Bgr32;
         var converted = new FormatConvertedBitmap(target, format, null, 0);
         var pixels = new byte[width * height * 4];
         converted.CopyPixels(pixels, width * 4, 0);
@@ -229,34 +389,66 @@ internal static class EditorRenderer
     }
 
     /// <summary>
-    /// Desenha a imagem final em pixels de saída (0, 0 = canto da moldura, ou do recorte sem
-    /// ela). O editor usa o mesmo desenho, com as anotações que estão na tela.
+    /// Desenha a imagem final em pixels de saída (0, 0 = canto da moldura, ou da tela sem
+    /// ela). O editor usa o mesmo desenho, com as anotações que estão na tela; durante um arrasto para fora
+    /// da imagem, a tela mostrada passa da de agora (para a esquerda e para cima, em coordenadas negativas).
     /// </summary>
-    /// <param name="overlay">Desenhado por cima, em coordenadas da imagem (prévia do recorte, seleção).</param>
+    /// <param name="overlay">Desenhado por cima, em coordenadas da imagem (prévia do recorte, seleção), sem corte.</param>
     /// <param name="image">No lugar da imagem base (o quadro atual de um GIF animado).</param>
     public static void Draw(DrawingContext dc, EditorDocument document, IEnumerable<Annotation> annotations, Action<DrawingContext>? overlay = null, BitmapSource? image = null)
     {
-        var crop = document.Crop;
+        var list = annotations as IReadOnlyCollection<Annotation> ?? annotations.ToList();
+        var extent = document.Extent;
+        var shown = ReferenceEquals(list, document.Annotations) ? extent : document.ExtentWith(list);
         var (padX, padY) = document.FrameInset;
         var (width, height) = document.OutputSize;
         if (document.Frame is { } frame)
-        {
-            var area = new Rect(padX, padY, crop.Width, crop.Height);
-            Framing.DrawBackdrop(dc, frame, new Rect(0, 0, width, height), area, document.Pixels, crop);
-            dc.PushClip(Framing.ImageClip(frame, area, crop));
-        }
-        dc.PushTransform(new TranslateTransform(padX - crop.X, padY - crop.Y));
-        dc.PushClip(new RectangleGeometry(new Rect(crop.X, crop.Y, crop.Width, crop.Height)));
-        var full = new Rect(0, 0, document.Pixels.Width, document.Pixels.Height);
-        dc.DrawImage(image ?? document.Image, full);
-        var list = annotations as IReadOnlyCollection<Annotation> ?? annotations.ToList();
-        foreach (var annotation in list)
-            annotation.Render(dc, document.Pixels);
-        Spotlights.Render(dc, list, full);
+            Framing.DrawBackdrop(dc, frame, new Rect(0, 0, width, height), new Rect(padX, padY, extent.Width, extent.Height), document.Pixels, document.Crop, extent);
+        dc.PushTransform(new TranslateTransform(padX - extent.X, padY - extent.Y));
+        DrawContent(dc, document, list, shown, image);
         overlay?.Invoke(dc);
         dc.Pop();
+    }
+
+    /// <summary>A tela em coordenadas da imagem: fundo, a imagem no recorte e as anotações, cortados à tela (com os cantos da moldura).</summary>
+    private static void DrawContent(DrawingContext dc, EditorDocument document, IReadOnlyCollection<Annotation> list, PixelRect canvas, BitmapSource? image)
+    {
+        var crop = document.Crop;
+        var area = new Rect(canvas.X, canvas.Y, canvas.Width, canvas.Height);
+        var cropArea = new RectangleGeometry(new Rect(crop.X, crop.Y, crop.Width, crop.Height));
+        cropArea.Freeze();
+        dc.PushClip(document.Frame is { } frame ? Framing.ImageClip(frame, area, canvas) : new RectangleGeometry(area));
+        if (canvas != crop)
+            dc.DrawRectangle(Fill(document.CanvasColor), null, area);
+        dc.PushClip(cropArea);
+        dc.DrawImage(image ?? document.Image, new Rect(0, 0, document.Pixels.Width, document.Pixels.Height));
         dc.Pop();
-        if (document.Frame is not null)
+        // As que mexem nos pixels, o marca-texto e as que já estavam num recorte ficam dentro do recorte;
+        // as outras podem ir até a borda da tela.
+        var inCrop = false;
+        foreach (var annotation in list)
+        {
+            var clip = annotation.Clipped || !annotation.GrowsCanvas;
+            if (clip != inCrop)
+            {
+                if (inCrop)
+                    dc.Pop();
+                else
+                    dc.PushClip(cropArea);
+                inCrop = clip;
+            }
+            annotation.Render(dc, document.Pixels);
+        }
+        if (inCrop)
             dc.Pop();
+        Spotlights.Render(dc, list, area);
+        dc.Pop();
+    }
+
+    private static SolidColorBrush Fill(Color color)
+    {
+        var brush = new SolidColorBrush(color);
+        brush.Freeze();
+        return brush;
     }
 }

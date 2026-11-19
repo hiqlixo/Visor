@@ -67,7 +67,7 @@ internal static class Eraser
         return output;
     }
 
-    private static uint Median(uint[] colors)
+    internal static uint Median(uint[] colors)
     {
         static byte Channel(uint[] colors, int shift)
         {
@@ -78,7 +78,7 @@ internal static class Eraser
         return Channel(colors, 0) | (uint)Channel(colors, 8) << 8 | (uint)Channel(colors, 16) << 16;
     }
 
-    private static bool Close(uint a, uint b) =>
+    internal static bool Close(uint a, uint b) =>
         Math.Abs((int)(a & 0xFF) - (int)(b & 0xFF)) +
         Math.Abs((int)((a >> 8) & 0xFF) - (int)((b >> 8) & 0xFF)) +
         Math.Abs((int)((a >> 16) & 0xFF) - (int)((b >> 16) & 0xFF)) <= Tolerance;

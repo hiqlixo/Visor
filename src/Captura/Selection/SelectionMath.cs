@@ -29,6 +29,18 @@ internal static class SelectionMath
     public static int ToPixel(double dip, double scale, int size) =>
         Math.Clamp((int)Math.Floor(dip * scale + 1e-6), 0, size - 1);
 
+    /// <summary>
+    /// Pixel da imagem sob o pixel <paramref name="screen"/> da tela ampliada <paramref name="zoom"/> vezes em volta
+    /// de <paramref name="anchor"/> (o Z segurado): cada pixel vira uma célula de <paramref name="zoom"/> ×
+    /// <paramref name="zoom"/>, e a do anchor fica com o meio onde ele estava (o mouse não muda de pixel ao
+    /// apertar o Z). Limitado a 0…<paramref name="size"/> − 1.
+    /// </summary>
+    public static int Unzoom(int screen, int anchor, int zoom, int size) =>
+        Math.Clamp(anchor + (int)Math.Floor((screen - anchor + zoom / 2) / (double)zoom), 0, size - 1);
+
+    /// <summary>Onde começa, na tela ampliada, a célula do pixel <paramref name="image"/> (o inverso de <see cref="Unzoom"/>).</summary>
+    public static int Zoomed(int image, int anchor, int zoom) => anchor + (image - anchor) * zoom - zoom / 2;
+
     /// <summary>Quanto dá para deslocar o retângulo sem sair dos limites (que precisam contê-lo).</summary>
     public static (int Dx, int Dy) ClampMove(PixelRect rect, int dx, int dy, PixelRect bounds) =>
         (Math.Clamp(dx, bounds.X - rect.X, bounds.Right - rect.Right),

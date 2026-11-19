@@ -57,7 +57,9 @@ internal sealed class EditorCanvas : FrameworkElement
         };
         Focusable = true;
         FocusVisualStyle = null;
-        ClipToBounds = true;
+        // Sem cortar no tamanho do elemento: arrastando uma anotação para fora da imagem, a tela que vai crescer
+        // aparece em volta (o ScrollViewer corta na janela); as alças nunca ficam pela metade na borda.
+        ClipToBounds = false;
         Cursor = Cursors.Cross;
         UpdateScalingMode();
     }
@@ -173,18 +175,35 @@ internal sealed class EditorCanvas : FrameworkElement
 
     private double BendSnap => 6 / DipsPerPixel;
 
-    // A moldura empurra a imagem para dentro pela margem dela.
+    // O canto do elemento é o da moldura, ou o da tela (o recorte, aumentado pelas anotações de fora).
 
     public Point ToImage(Point dip)
     {
         var (x, y) = _document.FrameInset;
-        return new(_document.Crop.X - x + dip.X / DipsPerPixel, _document.Crop.Y - y + dip.Y / DipsPerPixel);
+        var extent = _document.Extent;
+        return new(extent.X - x + dip.X / DipsPerPixel, extent.Y - y + dip.Y / DipsPerPixel);
     }
 
     public Point FromImage(Point image)
     {
         var (x, y) = _document.FrameInset;
-        return new((image.X - _document.Crop.X + x) * DipsPerPixel, (image.Y - _document.Crop.Y + y) * DipsPerPixel);
+        var extent = _document.Extent;
+        return new((image.X - extent.X + x) * DipsPerPixel, (image.Y - extent.Y + y) * DipsPerPixel);
+    }
+
+    /// <summary>As ferramentas que começam um desenho fora da imagem (no fundo escuro em volta): a tela cresce até ele.</summary>
+    public bool DrawsOutside => _pick is null && _tool is EditorTool.Arrow or EditorTool.Rectangle or EditorTool.Ellipse
+        or EditorTool.Pen or EditorTool.Text or EditorTool.Counter;
+
+    /// <summary>Clique no fundo em volta da imagem (o canvas não recebe): com <see cref="DrawsOutside"/>, começa ali o gesto.</summary>
+    public bool PointerDownOutside(MouseButtonEventArgs e)
+    {
+        if (!DrawsOutside || _dragging)
+            return false;
+        Focus();
+        if (PointerDown(ToImage(e.GetPosition(this)), e.ClickCount, duplicate: Keyboard.Modifiers.HasFlag(ModifierKeys.Alt)))
+            CaptureMouse();
+        return true;
     }
 
     public void Select(int? index)
@@ -282,7 +301,11 @@ internal sealed class EditorCanvas : FrameworkElement
         // O mesmo desenho da exportação (moldura incluída), na escala da tela.
         dc.PushTransform(new ScaleTransform(k, k));
         if (_document.Pixels.HasAlpha && _document.Frame is null)
-            dc.DrawRectangle(Checkerboard(k), null, new Rect(0, 0, _document.OutputSize.Width, _document.OutputSize.Height));
+        {
+            var extent = _document.Extent;
+            var canvas = _document.ExtentWith(shown);
+            dc.DrawRectangle(Checkerboard(k), null, new Rect(canvas.X - extent.X, canvas.Y - extent.Y, canvas.Width, canvas.Height));
+        }
         EditorRenderer.Draw(dc, _document, shown, overlay =>
         {
             if (_cropPreview is { } cropPreview)
@@ -301,7 +324,8 @@ internal sealed class EditorCanvas : FrameworkElement
     {
         Focus();
         e.Handled = true;
-        if (PointerDown(ToImage(e.GetPosition(this)), e.ClickCount, duplicate: Keyboard.Modifiers.HasFlag(ModifierKeys.Alt)))
+        var modifiers = Keyboard.Modifiers;
+        if (PointerDown(ToImage(e.GetPosition(this)), e.ClickCount, duplicate: modifiers.HasFlag(ModifierKeys.Alt), solid: modifiers.HasFlag(ModifierKeys.Control)))
             CaptureMouse();
     }
 
@@ -325,7 +349,8 @@ internal sealed class EditorCanvas : FrameworkElement
     /// dela também (a forma recém-desenhada continua selecionada e dá para ajustar na hora).
     /// </summary>
     /// <param name="duplicate">Alt: arrastar a anotação leva uma cópia dela e deixa o original.</param>
-    internal bool PointerDown(Point p, int clickCount = 1, bool duplicate = false)
+    /// <param name="solid">Ctrl: com uma ferramenta de caixa, a forma cobre a área de uma cor sob o clique (<see cref="SolidArea"/>).</param>
+    internal bool PointerDown(Point p, int clickCount = 1, bool duplicate = false, bool solid = false)
     {
         if (_pick is not null)
         {
@@ -348,6 +373,8 @@ internal sealed class EditorCanvas : FrameworkElement
             _dragging = true;
             return true;
         }
+        if (solid && CoverSolidArea(p))
+            return false;
         if (_tool == EditorTool.Text)
         {
             // Clicar num texto que já existe edita esse texto.
@@ -399,6 +426,46 @@ internal sealed class EditorCanvas : FrameworkElement
             _preview = new FreehandAnnotation([p], Color, EditorPalette.Stroke[SizeLevel]);
         }
         _dragging = true;
+        return true;
+    }
+
+    /// <summary>
+    /// Ctrl + clique: acha a área de uma cor sob o ponto e faz com ela o que a ferramenta faz com um arrasto —
+    /// um retângulo em volta (o traço por fora dela), marca-texto, esconder, borracha ou holofote em cima, o
+    /// recorte nela ou, com a seleção, o trecho marcado. Fora disso (ou sem área), false: o clique segue normal.
+    /// </summary>
+    private bool CoverSolidArea(Point p)
+    {
+        if (_tool is not (EditorTool.Select or EditorTool.Rectangle or EditorTool.Ellipse or EditorTool.Highlight or EditorTool.Pixelate
+            or EditorTool.Erase or EditorTool.Spotlight or EditorTool.Crop))
+            return false;
+        if (SolidArea.Find(_document.Pixels, (int)Math.Floor(p.X), (int)Math.Floor(p.Y), _document.Crop) is not { } found
+            || found.Width < MinimumShape || found.Height < MinimumShape)
+            return false;
+        var rect = new Rect(found.X, found.Y, found.Width, found.Height);
+        switch (_tool)
+        {
+            case EditorTool.Select:
+                Select(null);
+                _area = rect;
+                InvalidateVisual();
+                AreaChanged?.Invoke();
+                return true;
+            case EditorTool.Crop:
+                _document.SetCrop(found);
+                return true;
+        }
+        Select(null);
+        if (_tool is EditorTool.Rectangle or EditorTool.Ellipse && Fill != ShapeFill.Solid)
+        {
+            // O traço é centrado na borda: meio traço para fora deixa a área inteira à mostra dentro dele.
+            var half = EditorPalette.Stroke[SizeLevel] / 2;
+            rect.Inflate(half, half);
+        }
+        if (CreateShape(rect.TopLeft, rect.BottomRight, shift: false) is not { } shape)
+            return false;
+        _document.Add(shape);
+        Select(_document.Annotations.Count - 1);
         return true;
     }
 
@@ -689,7 +756,10 @@ internal sealed class EditorCanvas : FrameworkElement
         if (area.IsEmpty)
             return;
         // Uma figura só (em volta menos a área): quatro retângulos deixavam uma linha mais escura onde se encostavam.
-        dc.DrawGeometry(Dim, null, new CombinedGeometry(GeometryCombineMode.Exclude, new RectangleGeometry(full), new RectangleGeometry(area)));
+        // Escurece a tela toda, também o que cresceu em volta da imagem (o recorte fica dentro da imagem).
+        var extent = _document.Extent;
+        var canvas = new Rect(extent.X, extent.Y, extent.Width, extent.Height);
+        dc.DrawGeometry(Dim, null, new CombinedGeometry(GeometryCombineMode.Exclude, new RectangleGeometry(canvas), new RectangleGeometry(area)));
         dc.DrawRectangle(null, marked ? new Pen(new SolidColorBrush(Accent), 1.5 / k) { DashStyle = new DashStyle([4, 3], 0) } : new Pen(Brushes.White, 1.5 / k), area);
 
         // O tamanho que o recorte vai ter, em cima do canto (ou por dentro, se não couber).
@@ -698,7 +768,7 @@ internal sealed class EditorCanvas : FrameworkElement
             LabelFont, 12 / k, Brushes.White, VisualTreeHelper.GetDpi(this).PixelsPerDip);
         var pad = 4 / k;
         var box = new Rect(area.X, area.Y - label.Height - 3 * pad, label.Width + 2 * pad, label.Height + 2 * pad);
-        if (box.Y < full.Y)
+        if (box.Y < canvas.Y)
             box.Y = area.Y + pad;
         dc.DrawRoundedRectangle(Dim, null, box, 3 / k, 3 / k);
         dc.DrawText(label, new Point(box.X + pad, box.Y + pad));

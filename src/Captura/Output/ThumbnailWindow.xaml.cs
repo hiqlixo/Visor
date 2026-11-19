@@ -118,7 +118,7 @@ internal partial class ThumbnailWindow : Window
             Title = "Salvar captura como",
             Filter = "PNG (*.png)|*.png|JPEG (*.jpg)|*.jpg",
             FilterIndex = (_path is not null ? ImageFiles.IsJpeg(_path) : CaptureOutput.Extension == ".jpg") ? 2 : 1,
-            FileName = _path is not null ? Path.GetFileNameWithoutExtension(_path) : $"Captura {DateTime.Now:yyyy-MM-dd HH.mm.ss}",
+            FileName = _path is not null ? Path.GetFileNameWithoutExtension(_path) : CaptureOutput.NewName(),
             InitialDirectory = _path is not null ? Path.GetDirectoryName(_path) : EditorWindow.SaveFolder,
             AddExtension = true,
         };

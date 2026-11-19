@@ -17,6 +17,12 @@ internal static class CaptureOutput
     /// <summary>Qualidade dos JPEG das capturas (das configurações). Fotos abertas do PC continuam com a do editor.</summary>
     public static int JpegQuality { get; set; } = 90;
 
+    /// <summary>Modelo do nome dos arquivos das capturas (das configurações; ver <see cref="FileNameTemplate"/>).</summary>
+    public static string NameTemplate { get; set; } = FileNameTemplate.Default;
+
+    /// <summary>Um nome novo pelo modelo, sem extensão (também o padrão do "Salvar como" de uma captura sem arquivo).</summary>
+    public static string NewName(string? program = null) => FileNameTemplate.Format(NameTemplate, DateTime.Now, program);
+
     public static byte[] EncodePng(BitmapSource bitmap)
     {
         var encoder = new PngBitmapEncoder();
@@ -27,15 +33,17 @@ internal static class CaptureOutput
     }
 
     /// <summary>
-    /// Grava a captura na pasta, com a data e a hora no nome, no formato de <see cref="Extension"/> e com a
-    /// qualidade de <see cref="JpegQuality"/> (ou as passadas). Com o <paramref name="png"/> já codificado, o PNG não é refeito.
+    /// Grava a captura na pasta, com o nome do modelo (<see cref="NameTemplate"/>), no formato de <see cref="Extension"/>
+    /// e com a qualidade de <see cref="JpegQuality"/> (ou os passados). Com o <paramref name="png"/> já codificado, o PNG
+    /// não é refeito. Nome que já existe ganha " (2)", " (3)"…
     /// </summary>
-    public static string SaveFile(BitmapSource bitmap, string folder, byte[]? png = null, string? extension = null, int? quality = null)
+    /// <param name="program">O programa da frente na hora da captura, para o {programa} do modelo.</param>
+    public static string SaveFile(BitmapSource bitmap, string folder, byte[]? png = null, string? extension = null, int? quality = null, string? program = null)
     {
         extension ??= Extension;
         var data = extension == ".jpg" ? ImageFiles.Encode(bitmap, "captura.jpg", quality: quality ?? JpegQuality) : png ?? EncodePng(bitmap);
         Directory.CreateDirectory(folder);
-        var name = $"Captura {DateTime.Now:yyyy-MM-dd HH.mm.ss}";
+        var name = NewName(program);
         var path = Path.Combine(folder, name + extension);
         for (var i = 2; File.Exists(path); i++)
             path = Path.Combine(folder, $"{name} ({i}){extension}");

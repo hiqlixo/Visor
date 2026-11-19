@@ -14,6 +14,18 @@ internal abstract record Annotation
 {
     public abstract Rect Bounds { get; }
 
+    /// <summary>
+    /// Já existia quando a imagem foi recortada: fica cortada pelo recorte e não aumenta a tela (as novas, que
+    /// passam da borda, aumentam; ver <see cref="EditorDocument.Extent"/>).
+    /// </summary>
+    public bool Clipped { get; init; }
+
+    /// <summary>
+    /// Desenhada para fora da imagem, aumenta a tela. As que mexem nos pixels da imagem (esconder, borracha,
+    /// holofote) e o marca-texto não: fora da imagem não teriam o que marcar.
+    /// </summary>
+    public virtual bool GrowsCanvas => true;
+
     public abstract Annotation Offset(Vector delta);
 
     /// <summary>
@@ -407,6 +419,8 @@ internal sealed record EllipseAnnotation(Rect Rect, Color Color, double Thicknes
 /// <summary>Marca-texto: retângulo translúcido por cima do conteúdo.</summary>
 internal sealed record HighlightAnnotation(Rect Rect, Color Color) : BoxAnnotation(Rect)
 {
+    public override bool GrowsCanvas => false;
+
     public override Annotation WithColor(Color color) => this with { Color = color };
 
     public override void Render(DrawingContext dc, ImagePixels image) =>
@@ -420,6 +434,8 @@ internal sealed record HighlightAnnotation(Rect Rect, Color Color) : BoxAnnotati
 /// </summary>
 internal sealed record PixelateAnnotation(Rect Rect, int BlockSize, bool TextOnly = false) : BoxAnnotation(Rect)
 {
+    public override bool GrowsCanvas => false;
+
     private static readonly ConditionalWeakTable<PixelateAnnotation, PixelsCache> Cache = new();
 
     public override Annotation Map(Matrix m) =>
@@ -442,6 +458,8 @@ internal sealed record PixelateAnnotation(Rect Rect, int BlockSize, bool TextOnl
 /// </summary>
 internal sealed record BlurAnnotation(Rect Rect, int Radius, bool TextOnly = false) : BoxAnnotation(Rect)
 {
+    public override bool GrowsCanvas => false;
+
     private static readonly ConditionalWeakTable<BlurAnnotation, PixelsCache> Cache = new();
 
     public override Annotation Map(Matrix m) =>
@@ -461,6 +479,8 @@ internal sealed record BlurAnnotation(Rect Rect, int Radius, bool TextOnly = fal
 /// <summary>Borracha inteligente: cobre a região com o fundo em volta dela (ver <see cref="Eraser"/>).</summary>
 internal sealed record EraseAnnotation(Rect Rect) : BoxAnnotation(Rect)
 {
+    public override bool GrowsCanvas => false;
+
     private static readonly ConditionalWeakTable<EraseAnnotation, PixelsCache> Cache = new();
 
     public override void Render(DrawingContext dc, ImagePixels image)
@@ -558,6 +578,8 @@ internal sealed record CounterAnnotation(Point Center, int Number, Color Color, 
 /// </summary>
 internal sealed record SpotlightAnnotation(Rect Rect, int Level = 1) : BoxAnnotation(Rect)
 {
+    public override bool GrowsCanvas => false;
+
     public override Annotation WithSize(int level) => this with { Level = level };
 
     public override void Render(DrawingContext dc, ImagePixels image)

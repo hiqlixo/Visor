@@ -2,8 +2,10 @@
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Media;
+using System.Windows.Threading;
 using Captura.Editor;
 using Captura.Infrastructure;
+using Captura.Output;
 using Captura.Ui;
 
 namespace Captura.Settings;
@@ -66,7 +68,7 @@ internal sealed class SettingsWindow : DarkDialog
         ("Ctrl+C", "copiar", true), ("Ctrl+V", "colar", true), ("Ctrl+X", "recortar", true), ("Ctrl+Z", "desfazer", true),
         ("Ctrl+A", "selecionar tudo", true), ("Ctrl+S", "salvar", true), ("Ctrl+Y", "refazer", true),
         ("Ctrl+Shift+C", "copiar o texto (OCR) no editor", false), ("Ctrl+Shift+S", "salvar como no editor", false),
-        ("Ctrl+Shift+Z", "refazer no editor", false), ("Ctrl+E", "ajustes no editor", false), ("Ctrl+R", "girar no editor", false),
+        ("Ctrl+Shift+Z", "refazer no editor", false), ("Ctrl+E", "ajustes no editor", false), ("Ctrl+Shift+E", "achatar as anotações no editor", false), ("Ctrl+R", "girar no editor", false),
         ("Ctrl+Shift+R", "girar para a esquerda no editor", false), ("Ctrl+O", "abrir imagem no editor", false),
         ("Ctrl+W", "fechar o editor", false), ("Ctrl+0", "ajustar à janela no editor", false), ("Ctrl+1", "zoom 100% no editor", false),
         ("F11", "tela cheia no editor", false),
@@ -83,6 +85,9 @@ internal sealed class SettingsWindow : DarkDialog
     private readonly TextBlock _hotkeyNote;
     private readonly FrameworkElement _thumbnailRow;
     private readonly FrameworkElement _qualityRow;
+    private readonly TextBox _fileName;
+    private readonly TextBlock _fileNamePreview;
+    private readonly DispatcherTimer _fileNameTimer = new() { Interval = TimeSpan.FromMilliseconds(500) };
     private int _lastThumbnail;
     private string? _recordedNote; // o que aconteceu com o último atalho gravado
 
@@ -108,15 +113,32 @@ internal sealed class SettingsWindow : DarkDialog
         page.Children.Add(Section("Depois de capturar"));
         page.Children.Add(Row("Copiar para a área de transferência", "A imagem fica pronta para colar com Ctrl+V.",
             Switch(settings.CopyToClipboard, on => Change(s => s.CopyToClipboard = on))));
-        page.Children.Add(Row("Salvar cada captura em arquivo", "Na pasta abaixo, com a data e a hora no nome.",
+        page.Children.Add(Row("Salvar cada captura em arquivo", "Na pasta abaixo, com o nome do modelo mais abaixo.",
             Switch(settings.SaveToFile, on => Change(s => s.SaveToFile = on))));
         _folder = new TextBlock { Text = settings.SaveFolder, Foreground = Theme.Dim, FontSize = 12, TextTrimming = TextTrimming.CharacterEllipsis, ToolTip = settings.SaveFolder };
         page.Children.Add(Row("Pasta das capturas", _folder,
             Buttons(("Mudar…", ChangeFolder), ("Abrir", () => host.OpenFolder(_settings.SaveFolder)))));
+        // O modelo do nome vale depois de meio segundo sem digitar (cada mudança regrava o settings.json e os atalhos).
+        _fileName = new TextBox { Style = Theme.Field, Text = settings.FileName, Width = 240, ToolTip = "Vazio volta ao padrão: " + FileNameTemplate.Default };
+        _fileNamePreview = new TextBlock { Foreground = Theme.Dim, FontSize = 12, TextWrapping = TextWrapping.Wrap };
+        _fileNameTimer.Tick += (_, _) => ApplyFileName();
+        _fileName.TextChanged += (_, _) =>
+        {
+            UpdateFileNamePreview();
+            _fileNameTimer.Stop();
+            _fileNameTimer.Start();
+        };
+        _fileName.LostKeyboardFocus += (_, _) => ApplyFileName();
+        UpdateFileNamePreview();
+        page.Children.Add(Row("Nome do arquivo", _fileNamePreview, _fileName));
         page.Children.Add(Row("Formato do arquivo",
             "PNG deixa letras e linhas nítidas. JPEG fica bem menor, bom para fotos, jogos e vídeos, mas borra um pouco o texto. Copiar sempre leva a imagem sem perda.",
             MakeChoice([.. FileFormats.Select(f => f.Label)], Math.Max(0, Array.FindIndex(FileFormats, f => f.Value == settings.CaptureFormat)),
-                i => Change(s => s.CaptureFormat = FileFormats[i].Value))));
+                i =>
+                {
+                    Change(s => s.CaptureFormat = FileFormats[i].Value);
+                    UpdateFileNamePreview(); // a extensão do exemplo
+                })));
         // Só vale com JPEG; com PNG fica apagada, como o tempo da miniatura quando ela está desligada.
         _qualityRow = Row("Qualidade do JPEG", "Mais alta deixa a imagem mais nítida e o arquivo maior. 90 é um bom equilíbrio.",
             MakeChoice([.. JpegQualities.Select(q => $"{q}")], Nearest(JpegQualities, settings.JpegQuality),
@@ -198,6 +220,7 @@ internal sealed class SettingsWindow : DarkDialog
         Loaded += (_, _) => ShowRefused(_host.Apply(_settings));
         Closed += (_, _) =>
         {
+            ApplyFileName(); // digitado logo antes de fechar
             if (_open == this)
                 _open = null;
         };
@@ -258,6 +281,33 @@ internal sealed class SettingsWindow : DarkDialog
     });
 
     private void UpdateThumbnailRow() => _thumbnailRow.IsEnabled = AfterCapture() == 0;
+
+    /// <summary>O modelo digitado passa a valer (só se mudou: vazio é o padrão).</summary>
+    private void ApplyFileName()
+    {
+        _fileNameTimer.Stop();
+        var template = string.IsNullOrWhiteSpace(_fileName.Text) ? FileNameTemplate.Default : _fileName.Text.Trim();
+        if (template != _settings.FileName)
+            Change(s => s.FileName = template);
+    }
+
+    /// <summary>Exemplo do nome com o modelo da caixa e a lista das palavras que ele aceita.</summary>
+    private void UpdateFileNamePreview()
+    {
+        var example = FileNameTemplate.Preview(_fileName.Text, DateTime.Now) + _settings.CaptureExtension();
+        var tokens = string.Join(", ", FileNameTemplate.Tokens.Select(t => $"{t.Token} ({t.Example})"));
+        _fileNamePreview.Text = $"Fica assim: {example}. Use {tokens}. Nome repetido ganha \"(2)\".";
+    }
+
+    /// <summary>Só para os testes: o exemplo que aparece embaixo do nome do arquivo.</summary>
+    internal string FileNamePreview => _fileNamePreview.Text;
+
+    /// <summary>Só para os testes: digita na caixa do nome do arquivo e confirma (como sair da caixa).</summary>
+    internal void TypeFileName(string text)
+    {
+        _fileName.Text = text;
+        ApplyFileName();
+    }
 
     private void UpdateQualityRow() => _qualityRow.IsEnabled = _settings.CaptureFormat == AppSettings.FormatJpeg;
 

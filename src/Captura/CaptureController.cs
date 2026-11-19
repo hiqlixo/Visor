@@ -39,6 +39,7 @@ internal sealed class CaptureController(AppSettings settings, AppState state, Tr
 {
     private bool _busy;
     private bool _hdrWarned;
+    private string? _program; // o programa da frente quando a captura começou (o {programa} do nome do arquivo)
 
     public AppSettings Settings { get; set; } = settings;
 
@@ -59,6 +60,7 @@ internal sealed class CaptureController(AppSettings settings, AppState state, Tr
         _busy = true;
         try
         {
+            RememberProgram();
             WarnIfHdr();
             if (DisplayState.IsFullScreenGame())
             {
@@ -81,10 +83,12 @@ internal sealed class CaptureController(AppSettings settings, AppState state, Tr
                     break;
                 case CaptureAction.FullScreenDelayed:
                     await CountdownWindow.RunAsync(Settings.DelaySeconds);
+                    RememberProgram(); // a espera serve para abrir outra coisa
                     await CaptureFullScreenAsync();
                     break;
                 case CaptureAction.AreaDelayed:
                     await CountdownWindow.RunAsync(Settings.DelaySeconds);
+                    RememberProgram();
                     await CaptureAreaAsync();
                     break;
                 case CaptureAction.Ocr:
@@ -137,6 +141,20 @@ internal sealed class CaptureController(AppSettings settings, AppState state, Tr
             GC.WaitForPendingFinalizers(); // libera também a memória nativa das imagens do WPF
             GC.Collect();
         });
+    }
+
+    /// <summary>O programa da frente agora, antes da seleção cobrir a tela (null se não der para saber).</summary>
+    private void RememberProgram()
+    {
+        try
+        {
+            _program = WindowList.ProgramName(NativeMethods.GetForegroundWindow());
+        }
+        catch (Exception ex)
+        {
+            _program = null;
+            Log.Warn($"Não deu para saber o programa da frente: {ex.Message}");
+        }
     }
 
     /// <summary>Uma vez por execução: com HDR ligado, a captura por GDI pode sair com cores lavadas.</summary>
@@ -291,6 +309,7 @@ internal sealed class CaptureController(AppSettings settings, AppState state, Tr
     private async Task DeliverAsync(BitmapSource bitmap, PixelRect bounds, string label, Stopwatch clock, bool quiet = false)
     {
         var settings = Settings;
+        var program = _program;
         var png = await Task.Run(() => CaptureOutput.EncodePng(bitmap));
         // Cada destino falha sozinho: a área de transferência ocupada por outro programa (ou um disco
         // cheio) não pode fazer a captura sumir sem miniatura nem arquivo.
@@ -312,7 +331,7 @@ internal sealed class CaptureController(AppSettings settings, AppState state, Tr
         {
             try
             {
-                path = await Task.Run(() => CaptureOutput.SaveFile(bitmap, settings.SaveFolder, png, settings.CaptureExtension(), settings.JpegQuality));
+                path = await Task.Run(() => CaptureOutput.SaveFile(bitmap, settings.SaveFolder, png, settings.CaptureExtension(), settings.JpegQuality, program));
             }
             catch (Exception ex)
             {

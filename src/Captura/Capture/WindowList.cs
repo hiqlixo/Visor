@@ -92,6 +92,50 @@ internal static class WindowList
         return new string(buffer, 0, GetWindowText(hwnd, buffer, 256));
     }
 
+    /// <summary>
+    /// O nome do programa de uma janela, para o {programa} do nome do arquivo: a descrição do .exe ("Google
+    /// Chrome", "Microsoft Word") ou, sem ela, o nome do arquivo ("chrome"). Apps da loja moram dentro do
+    /// ApplicationFrameHost: para eles vale o título da janela ("Calculadora"). Null para o próprio Visor
+    /// ou se não der para saber. O caminho vem com PROCESS_QUERY_LIMITED_INFORMATION, que funciona também
+    /// com programas abertos como administrador (o Process.MainModule não).
+    /// </summary>
+    public static unsafe string? ProgramName(IntPtr hwnd)
+    {
+        if (hwnd == IntPtr.Zero)
+            return null;
+        GetWindowThreadProcessId(hwnd, out var processId);
+        if (processId == 0 || processId == (uint)Environment.ProcessId)
+            return null;
+        var process = OpenProcess(ProcessQueryLimitedInformation, false, processId);
+        if (process == IntPtr.Zero)
+            return null;
+        string path;
+        try
+        {
+            var buffer = stackalloc char[1024];
+            var size = 1024u;
+            if (!QueryFullProcessImageName(process, 0, buffer, ref size))
+                return null;
+            path = new string(buffer, 0, (int)size);
+        }
+        finally
+        {
+            CloseHandle(process);
+        }
+        var file = Path.GetFileNameWithoutExtension(path);
+        if (file.Equals("ApplicationFrameHost", StringComparison.OrdinalIgnoreCase))
+            return ReadTitle(hwnd) is { Length: > 0 } title ? title : null;
+        try
+        {
+            var description = System.Diagnostics.FileVersionInfo.GetVersionInfo(path).FileDescription?.Trim();
+            return string.IsNullOrEmpty(description) ? file : description;
+        }
+        catch (Exception)
+        {
+            return file;
+        }
+    }
+
     private static unsafe string ReadClassName(IntPtr hwnd)
     {
         var buffer = stackalloc char[256];
