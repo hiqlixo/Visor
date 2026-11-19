@@ -276,8 +276,7 @@ internal sealed class OverlaySurface : FrameworkElement
     private (int X, int Y) ToPixel(Point p)
     {
         var s = VisualTreeHelper.GetDpi(this).DpiScaleX;
-        return (Math.Clamp((int)Math.Floor(p.X * s), 0, _local.Width - 1),
-                Math.Clamp((int)Math.Floor(p.Y * s), 0, _local.Height - 1));
+        return (SelectionMath.ToPixel(p.X, s, _local.Width), SelectionMath.ToPixel(p.Y, s, _local.Height));
     }
 
     private void DrawDim(DrawingContext dc, PixelRect? focus, Brush brush)

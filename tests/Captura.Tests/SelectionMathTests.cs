@@ -30,6 +30,36 @@ public class SelectionMathTests
         Assert.Equal(new PixelRect(-30, -30, 41, 41), SelectionMath.FromPixels(10, 10, -30, 0, square: true));
     }
 
+    /// <summary>
+    /// O WPF entrega a posição do mouse em DIPs (pixel inteiro × 1/escala). De volta em pixels, tem de dar o
+    /// mesmo pixel em qualquer escala: a 150% o Floor puro errava 1 px em ~15% das posições.
+    /// </summary>
+    [Theory]
+    [InlineData(96)]
+    [InlineData(120)]
+    [InlineData(144)]
+    [InlineData(168)]
+    [InlineData(192)]
+    [InlineData(216)]
+    [InlineData(240)]
+    [InlineData(288)]
+    public void MousePositionComesBackToTheSamePixel(int dpi)
+    {
+        var scale = dpi / 96.0;
+        var fromDevice = 1.0 / scale; // o HwndTarget.TransformFromDevice do WPF
+        for (var x = 0; x < 7680; x++)
+            Assert.Equal(x, SelectionMath.ToPixel(x * fromDevice, scale, 7680));
+    }
+
+    [Fact]
+    public void ToPixelKeepsThePixelUnderAFractionalPointAndStaysInside()
+    {
+        Assert.Equal(10, SelectionMath.ToPixel(10.6, 1.0, 100));
+        Assert.Equal(15, SelectionMath.ToPixel(10.6, 1.5, 100));
+        Assert.Equal(0, SelectionMath.ToPixel(-3, 1.0, 100));
+        Assert.Equal(99, SelectionMath.ToPixel(250, 1.0, 100));
+    }
+
     [Fact]
     public void ClampMoveStopsAtTheEdges()
     {

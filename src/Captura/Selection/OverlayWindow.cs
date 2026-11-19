@@ -22,7 +22,7 @@ internal sealed class OverlayWindow : Window
         ShowInTaskbar = false;
         Topmost = true;
         Background = Brushes.Black;
-        Cursor = Cursors.Cross;
+        Cursor = CrossCursor.For(monitor.Scale); // a Cursors.Cross do Windows fica meio pixel ao lado da guia
         // Posição aproximada em DIPs; a exata, em pixels, vem do SetWindowPos.
         WindowStartupLocation = WindowStartupLocation.Manual;
         Left = monitor.Bounds.X / monitor.Scale;
