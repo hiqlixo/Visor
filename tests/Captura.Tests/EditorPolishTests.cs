@@ -108,9 +108,9 @@ public class EditorPolishTests
                 Assert.Equal("Georgia", text.Font);
                 Assert.False(text.Bold);
 
-                // A alça "Aa" aumenta a letra (o canto muda a largura).
+                // Puxar o canto aumenta a letra (os lados mudam a largura).
                 var size = text.FontSize;
-                var corner = text.Bounds.BottomRight + AnnotationHandles.ScaleOffset(text);
+                var corner = text.Bounds.BottomRight;
                 Drag(canvas, corner.X, corner.Y, corner.X + text.Bounds.Width, corner.Y + text.Bounds.Height);
                 Assert.InRange(((TextAnnotation)document.Annotations[0]).FontSize, size * 1.9, size * 2.1);
 

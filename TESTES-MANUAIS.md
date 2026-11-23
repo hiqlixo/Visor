@@ -17,7 +17,7 @@ Lembrete: se outro programa já usa o PrtSc, os atalhos do Visor são Ctrl+Shift
 - [ ] **Caneta (1.6.1):** com a caneta (D), desenhe um risco e logo comece outro em cima dele: sai um risco novo (antes o primeiro se mexia). Escreva uma palavra à mão: o traço sai liso, sem o tremido. Em Configurações → "Suavizar o traço da caneta", compare Desligada e Forte.
 - [ ] **Texto, cantos:** selecione um texto e puxe **qualquer um dos quatro cantos**: a letra cresce ou diminui junto, e o canto oposto fica parado.
 - [ ] **Texto, mover sem trocar de ferramenta:** com a ferramenta de texto (T), arraste um texto pronto: ele muda de lugar. Um clique sem arrastar abre a edição.
-- [ ] **Texto, alças da digitação:** enquanto digita, há uma alça azul em cima (arraste para mover a caixa) e quadradinhos nos cantos e nos lados: arrastar muda a largura e as linhas quebram entre as palavras, com a letra do mesmo tamanho; a alça azul "Aa", por fora do canto de baixo à direita, muda a letra. Num texto pronto, as alças fazem o mesmo. Soltar volta à digitação, sem confirmar o texto.
+- [ ] **Texto, alças da digitação:** enquanto digita, há uma alça azul em cima (arraste para mover a caixa) e quadradinhos nos lados e nos cantos: pelos lados, a largura muda e as linhas quebram entre as palavras, com a letra do mesmo tamanho; pelos cantos, a letra muda, com o canto oposto parado. Num texto pronto, as alças fazem o mesmo. Soltar volta à digitação, sem confirmar o texto.
 
 ## ⭐ Novidades de 19/11, o resto do Shottr 1.10 (versão 1.5.0; teste estas primeiro)
 

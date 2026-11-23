@@ -301,31 +301,20 @@ public class RequestsNovemberTests
     }
 
     [Fact]
-    public void TheLetterHandleScalesTheLetterAndTheTopLeftStays()
+    public void EveryTextCornerScalesTheLetterAndTheOppositeStays()
     {
         Sta.Run(() =>
         {
             var text = new TextAnnotation(new Point(100, 100), "Texto", System.Windows.Media.Colors.Red, 40);
-            var handles = AnnotationHandles.Of(text);
-            Assert.Equal(7, handles.Count); // os quatro cantos, os dois lados e a "Aa"
+            Assert.Equal(6, AnnotationHandles.Of(text).Count); // os quatro cantos e os dois lados
             var b = text.Bounds;
-            var letter = handles.Single(h => h.Kind == Handle.Scale).At;
-            Assert.True(letter.X > b.Right + 10 && letter.Y > b.Bottom + 10, "a alça da letra fica por fora do canto");
-            Assert.Equal(Handle.Scale, AnnotationHandles.At(text, letter, 7));
-            Assert.Equal(Handle.BottomRight, AnnotationHandles.At(text, b.BottomRight, 7));
-
-            // Pegar a alça e não mexer não muda nada; puxar o tamanho da caixa dobra a letra, e o canto de cima fica.
-            Assert.Equal(text, AnnotationHandles.Drag(text, Handle.Scale, letter, shift: false, snap: 1));
-            var doubled = (TextAnnotation)AnnotationHandles.Drag(text, Handle.Scale, letter + (b.BottomRight - b.TopLeft), shift: false, snap: 1);
+            var doubled = (TextAnnotation)AnnotationHandles.Drag(text, Handle.TopLeft, b.TopLeft - (b.BottomRight - b.TopLeft), shift: false, snap: 1);
             Assert.InRange(doubled.FontSize, 79, 81);
-            Assert.True((doubled.Bounds.TopLeft - b.TopLeft).Length < 0.01, "o canto de cima à esquerda fica parado");
-            var half = (TextAnnotation)AnnotationHandles.Drag(text, Handle.Scale, letter - (b.BottomRight - b.TopLeft) * 0.5, shift: false, snap: 1);
+            Assert.True((doubled.Bounds.BottomRight - b.BottomRight).Length < 0.01, "o canto de baixo à direita fica parado");
+            var half = (TextAnnotation)AnnotationHandles.Drag(text, Handle.BottomLeft, b.BottomLeft + (b.TopRight - b.BottomLeft) * 0.5, shift: false, snap: 1);
             Assert.InRange(half.FontSize, 19.5, 20.5);
-
-            // O canto, com ou sem Shift, só muda a largura.
-            var corner = (TextAnnotation)AnnotationHandles.Drag(text, Handle.BottomRight, b.BottomRight + new Vector(60, 60), shift: true, snap: 1);
-            Assert.Equal(40, corner.FontSize);
-            Assert.NotNull(corner.Width);
+            Assert.True((half.Bounds.TopRight - b.TopRight).Length < 0.01, "o canto de cima à direita fica parado");
+            Assert.Null(half.Width); // o canto não fixa a largura
         });
     }
 
@@ -344,18 +333,16 @@ public class RequestsNovemberTests
             Assert.True(narrow.Bounds.Height > b.Height * 2.5, $"altura {narrow.Bounds.Height} de {b.Height}: não quebrou");
             Assert.Equal(b.Left, narrow.Bounds.Left, 3); // o lado esquerdo fica
 
-            // O canto sem Shift faz o mesmo que o lado; o lado esquerdo deixa o direito parado.
-            var corner = (TextAnnotation)AnnotationHandles.Drag(text, Handle.BottomRight, new Point(b.Left + b.Width / 3, b.Bottom + 50), shift: false, snap: 1);
-            Assert.Equal(narrow, corner);
+            // O lado esquerdo deixa o direito parado.
             var fromLeft = (TextAnnotation)AnnotationHandles.Drag(text, Handle.Left, new Point(b.Right - b.Width / 3, b.Top), shift: false, snap: 1);
             Assert.Equal(b.Right, fromLeft.Bounds.Right, 3);
             Assert.True(fromLeft.Bounds.Height > b.Height * 2.5);
 
-            // Nunca mais estreita que uma letra e meia; a largura vai junto com a letra na alça "Aa".
+            // Nunca mais estreita que uma letra e meia; a largura vai junto com a letra no canto.
             var tiny = (TextAnnotation)AnnotationHandles.Drag(text, Handle.Right, new Point(b.Left - 500, b.Top), shift: false, snap: 1);
             Assert.Equal(tiny.MinWidth, tiny.Width);
             var nb = narrow.Bounds;
-            var bigger = (TextAnnotation)AnnotationHandles.Drag(narrow, Handle.Scale, nb.BottomRight + AnnotationHandles.ScaleOffset(narrow) + (nb.BottomRight - nb.TopLeft), shift: false, snap: 1);
+            var bigger = (TextAnnotation)AnnotationHandles.Drag(narrow, Handle.BottomRight, nb.BottomRight + (nb.BottomRight - nb.TopLeft), shift: false, snap: 1);
             Assert.InRange(bigger.Width!.Value / narrow.Width!.Value, 1.95, 2.05);
             Assert.InRange(bigger.Bounds.Height / nb.Height, 1.9, 2.1); // as mesmas linhas
         });
@@ -376,13 +363,13 @@ public class RequestsNovemberTests
                 var box = window.ActiveTextBox!;
                 box.Text = "Alças";
                 EditorWindowTests.Pump();
-                Assert.Equal(8, window.TextGrips.Count); // mover, os quatro cantos, os dois lados e a da letra
+                Assert.Equal(7, window.TextGrips.Count); // mover, os quatro cantos e os dois lados
                 window.MoveTypedText(box, new Point(420, 380));
                 var size = EditorPalette.TextSize[canvas.SizeLevel];
                 var diagonal = window.TypedBox(box);
                 var width = window.TypedWidth(box);
                 Assert.Equal(TextWrapping.NoWrap, box.TextWrapping); // sem largura, a caixa segue o texto
-                // A alça da letra (no canto de baixo à direita) puxada o tamanho da caixa: a letra dobra, o de cima à esquerda fica.
+                // O canto de baixo à direita puxado o tamanho da caixa: a letra dobra, o de cima à esquerda fica.
                 window.ScaleTypedText(box, Handle.BottomRight, new Point(420, 380), size, width, diagonal, diagonal);
                 EditorWindowTests.Pump();
                 // A conta pelo canto de cima à esquerda, puxado de volta até a metade: a letra volta, e o de baixo à direita fica.
