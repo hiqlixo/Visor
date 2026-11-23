@@ -265,6 +265,42 @@ public class RequestsNovemberTests
     }
 
     [Fact]
+    public void PenSmoothsTheShakeAndEndsWhereTheMouseStopped()
+    {
+        Sta.Run(() =>
+        {
+            var window = Offscreen(EditorWindow.Create(EditorWindowTests.SampleImage(), null));
+            try
+            {
+                var canvas = window.Surface;
+                window.HandleKeyPress(Key.D, ModifierKeys.None);
+                // Uma linha reta em y = 500 com a mão tremendo 4 px para cima e para baixo.
+                double Shake(int level)
+                {
+                    EditorCanvas.PenSmoothing = level;
+                    canvas.PointerDown(new Point(100, 500));
+                    for (var i = 1; i <= 60; i++)
+                        canvas.PointerMove(new Point(100 + i * 8, 500 + (i % 2 == 0 ? 4 : -4)), shift: false);
+                    canvas.PointerMove(new Point(600, 500), shift: false);
+                    canvas.PointerUp();
+                    var stroke = (FreehandAnnotation)window.Document.Annotations[^1];
+                    Assert.Equal(new Point(600, 500), stroke.Points[^1]); // termina onde o mouse soltou
+                    return stroke.Points.Skip(5).SkipLast(2).Max(q => Math.Abs(q.Y - 500));
+                }
+                var raw = Shake(0);
+                var smooth = Shake(2);
+                Assert.InRange(raw, 3.5, 4.5);
+                Assert.True(smooth < raw / 2, $"suavizado {smooth:0.00} px, sem {raw:0.00} px");
+            }
+            finally
+            {
+                EditorCanvas.PenSmoothing = 2;
+                window.CloseWithoutSaving();
+            }
+        });
+    }
+
+    [Fact]
     public void EveryTextCornerScalesTheLetterAndTheOppositeStays()
     {
         Sta.Run(() =>

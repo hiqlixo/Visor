@@ -186,6 +186,9 @@ internal sealed class SettingsWindow : DarkDialog
             $"Ao fechar o editor, o {AppInfo.Name} guarda a imagem e as anotações das últimas {EditSessions.Keep} capturas editadas. "
             + "Abrir o arquivo de novo (capturas recentes, Ctrl+Shift+9, Explorer) traz tudo editável. Desligar apaga as guardadas.",
             Switch(settings.KeepEdits, on => Change(s => s.KeepEdits = on))));
+        page.Children.Add(Row("Suavizar o traço da caneta",
+            "Tira o tremido da mão nos riscos à mão livre. Mais forte deixa o traço mais liso, mas ele segue o mouse com um pequeno atraso.",
+            MakeChoice(["Desligada", "Leve", "Média", "Forte"], settings.PenSmoothing, i => Change(s => s.PenSmoothing = i))));
         page.Children.Add(Row("Juntar as linhas do texto copiado (OCR)",
             "Parágrafos de PDF e slides saem corridos, e palavras partidas no fim da linha voltam inteiras. Listas e linhas curtas ficam como estão.",
             Switch(settings.OcrJoinLines, on => Change(s => s.OcrJoinLines = on))));
