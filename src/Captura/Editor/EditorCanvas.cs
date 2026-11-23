@@ -835,22 +835,11 @@ internal sealed class EditorCanvas : FrameworkElement
             var half = 4.5 / k;
             if (kind == Handle.Bend)
                 dc.DrawEllipse(accent, ring, at, half, half);   // a do meio da seta: azul, para entortar
-            else if (kind == Handle.Scale && annotation is TextAnnotation)
-                DrawLetterHandle(dc, at, k);
             else if (AnnotationHandles.IsPoint(kind))
                 dc.DrawEllipse(Brushes.White, outline, at, half, half);
             else
                 dc.DrawRoundedRectangle(Brushes.White, outline, new Rect(at.X - half, at.Y - half, 2 * half, 2 * half), 1.5 / k, 1.5 / k);
         }
-    }
-
-    /// <summary>A alça do tamanho da letra: um quadrado azul com "Aa", do tamanho de 18 px na tela.</summary>
-    private static void DrawLetterHandle(DrawingContext dc, Point at, double k)
-    {
-        var half = 9 / k;
-        dc.DrawRoundedRectangle(new SolidColorBrush(Accent), new Pen(Brushes.White, 1 / k), new Rect(at.X - half, at.Y - half, 2 * half, 2 * half), 4 / k, 4 / k);
-        var label = new FormattedText("Aa", CultureInfo.InvariantCulture, FlowDirection.LeftToRight, TextAnnotation.FaceOf(TextAnnotation.DefaultFont, true), 9.5 / k, Brushes.White, 1.0);
-        dc.DrawText(label, new Point(at.X - label.Width / 2, at.Y - label.Height / 2));
     }
 
     /// <summary>Área do OCR sendo marcada: o resto escurece. (No conta-gotas não há área: nada a desenhar.)</summary>
