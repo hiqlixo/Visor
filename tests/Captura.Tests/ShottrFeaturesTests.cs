@@ -145,6 +145,7 @@ public class ShottrFeaturesTests
             {
                 var canvas = window.Surface;
                 var document = window.Document;
+                EditorCanvas.PenSmoothing = 0; // os pontos conferidos são os do mouse (a suavização tem teste próprio)
                 window.HandleKeyPress(Key.D, ModifierKeys.None);
                 window.HandleKeyPress(Key.OemPlus, ModifierKeys.None); // traço grosso: o pixel conferido fica longe da borda
                 Assert.Equal(EditorTool.Pen, canvas.Tool);
@@ -163,16 +164,26 @@ public class ShottrFeaturesTests
                 Assert.True(stroke.HitTest(middle, 1));
                 Assert.Equal(Red, PixelOf(rendered, (int)Math.Round(middle.X), (int)Math.Round(middle.Y)));
 
+                // Desenhar começando em cima do risco selecionado faz outro risco, não move o primeiro.
+                canvas.PointerDown(middle);
+                canvas.PointerMove(middle + new Vector(0, 40), shift: false);
+                canvas.PointerMove(middle + new Vector(0, 80), shift: false);
+                canvas.PointerUp();
+                Assert.Equal(2, document.Annotations.Count);
+                Assert.Equal(stroke, document.Annotations[0]);
+                document.Undo();
+
                 // Um clique sem arrastar é um ponto.
                 canvas.PointerDown(new Point(800, 640));
                 canvas.PointerUp();
-                var dot = Assert.IsType<FreehandAnnotation>(document.Annotations[1]);
+                var dot = Assert.IsType<FreehandAnnotation>(document.Annotations[^1]);
                 Assert.Single(dot.Points);
                 Assert.Equal(Red, PixelOf(EditorRenderer.Render(document), 800, 640));
                 EditorWindowTests.SaveWindow(window, "editor-caneta.png");
             }
             finally
             {
+                EditorCanvas.PenSmoothing = 2;
                 window.CloseWithoutSaving();
             }
         });

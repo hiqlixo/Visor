@@ -118,6 +118,9 @@ internal sealed class AppSettings
     /// </summary>
     public bool SmartSelection { get; set; } = true;
 
+    /// <summary>Suavização do traço da caneta do editor: 0 desligada, 1 leve, 2 média (o padrão), 3 forte.</summary>
+    public int PenSmoothing { get; set; } = 2;
+
     public static AppSettings Load(out bool created)
     {
         created = false;
@@ -175,6 +178,7 @@ internal sealed class AppSettings
         settings.ThumbnailSeconds = Math.Clamp(settings.ThumbnailSeconds, 0, 60);
         settings.DelaySeconds = Math.Clamp(settings.DelaySeconds, 1, 30);
         settings.JpegQuality = Math.Clamp(settings.JpegQuality, 10, 100);
+        settings.PenSmoothing = Math.Clamp(settings.PenSmoothing, 0, 3);
         if (settings.EditorClose is not (CloseCopy or CloseCopyAndSave or CloseAsk))
         {
             settings.EditorClose = CloseCopy;

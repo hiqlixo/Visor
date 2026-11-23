@@ -31,6 +31,23 @@ internal sealed class EditorCanvas : FrameworkElement
     private int? _hiddenIndex;
     private Vector _move;
     private bool _moving;               // arrastando a anotação selecionada
+    private Point _penPoint, _penRaw; // caneta: o ponto suavizado do traço e o último do mouse
+
+    /// <summary>
+    /// Suavização do traço da caneta, de 0 (desligada) a 3 (forte); o App põe a das configurações
+    /// ("Suavizar o traço da caneta").
+    /// </summary>
+    public static int PenSmoothing { get; set; } = 2;
+
+    /// <summary>Quanto do caminho até o mouse o traço anda a cada movimento, para cada nível de suavização.</summary>
+    internal static double Follow(int level) => level switch
+    {
+        <= 0 => 1,
+        1 => 0.5,
+        2 => 0.3,
+        _ => 0.18,
+    };
+
     private int? _editOnClick;          // ferramenta de texto num texto: soltar sem arrastar edita (arrastando, move)
     private Handle _handle;             // alça sendo arrastada
     private Annotation? _handleStart;   // a anotação como estava quando a alça foi pega
@@ -412,7 +429,9 @@ internal sealed class EditorCanvas : FrameworkElement
             }
             return StartMove(p, duplicate);
         }
-        if (SelectedAnnotation is { } current && current.HitStroke(p, HitTolerance))
+        // Com a caneta, todo clique começa um traço: desenhando por cima do último risco, ele se mexia em vez de
+        // desenhar (pedido de 23/11). Para mover um risco, a seleção.
+        if (_tool != EditorTool.Pen && SelectedAnnotation is { } current && current.HitStroke(p, HitTolerance))
             return StartMove(p, duplicate);
         Select(null);
         if (_tool == EditorTool.Counter)
@@ -431,6 +450,7 @@ internal sealed class EditorCanvas : FrameworkElement
         if (_tool == EditorTool.Pen)
         {
             _stroke = [p];
+            _penPoint = _penRaw = p;
             _preview = new FreehandAnnotation([p], Color, EditorPalette.Stroke[SizeLevel]);
         }
         _dragging = true;
@@ -515,6 +535,11 @@ internal sealed class EditorCanvas : FrameworkElement
     /// <summary>Caneta: mais um ponto do traço (os muito próximos do anterior não contam).</summary>
     private void Draw(Point p)
     {
+        // Estabilizador: o traço anda só uma fração do caminho até o mouse a cada movimento (média exponencial),
+        // e o tremido da mão some; ao soltar, ele vai até onde o mouse parou.
+        _penRaw = p;
+        _penPoint += (p - _penPoint) * Follow(PenSmoothing);
+        p = _penPoint;
         if ((p - _stroke![^1]).Length < 0.6 / DipsPerPixel)
             return;
         _stroke.Add(p);
@@ -587,6 +612,8 @@ internal sealed class EditorCanvas : FrameworkElement
         }
         else if (_preview is FreehandAnnotation stroke)
         {
+            if ((_penRaw - _stroke![^1]).Length >= 0.6 / DipsPerPixel)
+                _stroke.Add(_penRaw); // o fim do traço é onde o mouse foi solto
             // Menos pontos: some o tremido do mouse, e o desenho passa curvas suaves pelos que ficam.
             _document.Add(stroke with { Points = Geometry2D.Simplify(_stroke!, 0.5 / DipsPerPixel) });
             Select(_document.Annotations.Count - 1);
@@ -621,7 +648,7 @@ internal sealed class EditorCanvas : FrameworkElement
                 Cursor = AnnotationHandles.CursorFor(handle);
                 return;
             }
-            if (_tool is not (EditorTool.Select or EditorTool.Text) && selected.HitStroke(p, HitTolerance))
+            if (_tool is not (EditorTool.Select or EditorTool.Text or EditorTool.Pen) && selected.HitStroke(p, HitTolerance))
             {
                 Cursor = Cursors.SizeAll;
                 return;
