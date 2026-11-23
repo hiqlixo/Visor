@@ -253,6 +253,9 @@ internal partial class EditorWindow : Window
 
     internal TextBox? ActiveTextBox => _textBox;
 
+    /// <summary>Onde fica e o tamanho da letra do texto em digitação (para os testes).</summary>
+    internal (Point Position, double Size) TypedText => (_textPosition, _textSize);
+
     internal bool HasUnsavedChanges => _document.Version != _cleanVersion;
 
     /// <summary>Troca a Lixeira nos testes (para não mandar arquivos de teste para a Lixeira de verdade).</summary>
@@ -2396,49 +2399,69 @@ internal partial class EditorWindow : Window
 
     internal void CommitText() => EndText(commit: true);
 
-    // As alças da caixa de digitação: a de cima à esquerda move o texto, a de baixo à direita muda o tamanho da letra
-    // (como os cantos de um texto pronto). Assim dá para ajustar sem confirmar e sem trocar de ferramenta.
+    // As alças da caixa de digitação: os quatro cantos mudam o tamanho da letra com o canto oposto parado (como os
+    // de um texto pronto), e a de cima, com a seta, move o texto. Assim dá para ajustar sem confirmar e sem trocar de
+    // ferramenta.
 
     private readonly List<Border> _textGrips = [];
 
-    /// <summary>As alças da caixa de digitação aberta (para os testes).</summary>
+    /// <summary>As alças da caixa de digitação aberta (para os testes): a de mover e os quatro cantos.</summary>
     internal IReadOnlyList<Border> TextGrips => _textGrips;
-    private (Border Grip, Point From, Point Position, double Size)? _textGrip; // arrasto de uma alça em andamento
+
+    // Arrasto de uma alça em andamento: de onde o mouse saiu, e o texto (posição, letra e caixa em pixels da imagem) no começo.
+    private (Border Grip, Point From, Point Position, double Size, Vector Box)? _textGrip;
 
     private void AddTextGrips(TextBox box)
     {
-        MakeTextGrip("\uE7C2", Cursors.SizeAll, "Arraste para mover o texto");
-        var scale = MakeTextGrip("\uE740", Cursors.SizeNWSE, "Arraste para mudar o tamanho da letra");
-        scale.Tag = "scale";
+        MakeTextGrip(null);
+        foreach (var corner in (Handle[])[Handle.TopLeft, Handle.TopRight, Handle.BottomRight, Handle.BottomLeft])
+            MakeTextGrip(corner);
         box.SizeChanged += (_, _) => PlaceTextGrips();
         PlaceTextGrips();
     }
 
-    private Border MakeTextGrip(string glyph, Cursor cursor, string tip)
+    /// <summary>Uma alça: <paramref name="corner"/> null é a de mover.</summary>
+    private Border MakeTextGrip(Handle? corner)
     {
-        var grip = new Border
-        {
-            Width = 18,
-            Height = 18,
-            CornerRadius = new CornerRadius(4),
-            Background = (Brush)FindResource("Accent"),
-            Cursor = cursor,
-            ToolTip = tip,
-            Focusable = false,
-            Child = new TextBlock
+        var accent = (Brush)FindResource("Accent");
+        var grip = corner is null
+            ? new Border
             {
-                Text = glyph,
-                FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"),
-                FontSize = 10,
-                Foreground = Brushes.White,
-                HorizontalAlignment = HorizontalAlignment.Center,
-                VerticalAlignment = VerticalAlignment.Center,
-            },
-        };
+                Width = 18,
+                Height = 18,
+                CornerRadius = new CornerRadius(4),
+                Background = accent,
+                Cursor = Cursors.SizeAll,
+                ToolTip = "Arraste para mover o texto",
+                Child = new TextBlock
+                {
+                    Text = "\uE7C2",
+                    FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"),
+                    FontSize = 10,
+                    Foreground = Brushes.White,
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Center,
+                },
+            }
+            : new Border
+            {
+                // Como as alças quadradas do canvas, um pouco maiores (fica mais fácil de pegar em cima da caixa).
+                Width = 11,
+                Height = 11,
+                Background = Brushes.White,
+                BorderBrush = accent,
+                BorderThickness = new Thickness(1.5),
+                Cursor = AnnotationHandles.CursorFor(corner.Value),
+                ToolTip = "Arraste para mudar o tamanho da letra",
+            };
+        grip.Tag = corner;
+        grip.Focusable = false;
         grip.MouseLeftButtonDown += (_, e) =>
         {
             e.Handled = true; // não chega ao canvas (que confirmaria o texto) nem ao fundo (que desenharia)
-            _textGrip = (grip, e.GetPosition(_canvas), _textPosition, _textSize);
+            if (_textBox is not { } box)
+                return;
+            _textGrip = (grip, e.GetPosition(_canvas), _textPosition, _textSize, TypedBox(box));
             grip.CaptureMouse();
         };
         grip.MouseMove += (_, e) =>
@@ -2446,8 +2469,8 @@ internal partial class EditorWindow : Window
             if (_textGrip is not { } drag || drag.Grip != grip || _textBox is not { } box)
                 return;
             var delta = (e.GetPosition(_canvas) - drag.From) / _canvas.DipsPerPixel; // em pixels da imagem
-            if (grip.Tag is "scale")
-                ScaleTypedText(box, drag.Size, delta);
+            if (grip.Tag is Handle handle)
+                ScaleTypedText(box, handle, drag.Position, drag.Size, drag.Box, delta);
             else
                 MoveTypedText(box, drag.Position + delta);
         };
@@ -2461,6 +2484,10 @@ internal partial class EditorWindow : Window
         TextLayer.Children.Add(grip);
         return grip;
     }
+
+    /// <summary>O tamanho da caixa de digitação em pixels da imagem.</summary>
+    internal Vector TypedBox(TextBox box) =>
+        new Vector(Math.Max(1, box.ActualWidth), Math.Max(1, box.ActualHeight)) / _canvas.DipsPerPixel;
 
     /// <summary>O mouse está na caixa de digitação ou numa das alças dela (o clique é delas, não do fundo).</summary>
     private bool OverTextBox => _textBox?.IsMouseOver == true || _textGrips.Any(g => g.IsMouseOver);
@@ -2485,28 +2512,43 @@ internal partial class EditorWindow : Window
     }
 
     /// <summary>
-    /// A alça de baixo andou <paramref name="delta"/> (pixels da imagem) desde o começo do arrasto: a letra cresce na
-    /// proporção do quanto a diagonal da caixa aumentou, entre 6 e 400 px, como no canto de um texto pronto.
+    /// O canto <paramref name="corner"/> andou <paramref name="delta"/> (pixels da imagem) desde o começo do arrasto,
+    /// quando o texto estava em <paramref name="startPosition"/>, com a letra <paramref name="startSize"/> e a caixa
+    /// <paramref name="startBox"/>: a letra muda na proporção do quanto a diagonal andou (entre 6 e 400 px), e o
+    /// canto oposto fica onde estava. Conta tudo a partir do começo do arrasto (o tamanho da caixa na tela só muda
+    /// depois do layout).
     /// </summary>
-    internal void ScaleTypedText(TextBox box, double startSize, Vector delta)
+    internal void ScaleTypedText(TextBox box, Handle corner, Point startPosition, double startSize, Vector startBox, Vector delta)
     {
-        var size = new Vector(Math.Max(1, box.ActualWidth), Math.Max(1, box.ActualHeight)) / _canvas.DipsPerPixel;
-        var startDiagonal = size * (startSize / _textSize); // a caixa como era no começo do arrasto
-        var ratio = Vector.Multiply(startDiagonal + delta, startDiagonal) / startDiagonal.LengthSquared;
+        var start = new Rect(startPosition, new Size(startBox.X, startBox.Y));
+        var (from, anchor) = AnnotationHandles.Diagonal(start, corner);
+        var diagonal = from - anchor;
+        var ratio = Vector.Multiply(from + delta - anchor, diagonal) / diagonal.LengthSquared;
         _textSize = Math.Clamp(startSize * ratio, 6, 400);
+        var grown = startBox * (_textSize / startSize);
+        var left = corner is Handle.TopLeft or Handle.BottomLeft ? anchor.X - grown.X : anchor.X;
+        var top = corner is Handle.TopLeft or Handle.TopRight ? anchor.Y - grown.Y : anchor.Y;
         StyleTextBox(box);
+        MoveTypedText(box, new Point(left, top));
     }
 
     private void PlaceTextGrips()
     {
         if (_textBox is not { } box)
             return;
-        double left = Canvas.GetLeft(box), top = Canvas.GetTop(box);
+        double left = Canvas.GetLeft(box), top = Canvas.GetTop(box), right = left + box.ActualWidth, bottom = top + box.ActualHeight;
         foreach (var grip in _textGrips)
         {
-            var scale = grip.Tag is "scale";
-            Canvas.SetLeft(grip, scale ? left + box.ActualWidth - 4 : left - grip.Width - 2);
-            Canvas.SetTop(grip, scale ? top + box.ActualHeight - 4 : top - grip.Height - 2);
+            var (x, y) = grip.Tag switch
+            {
+                Handle.TopLeft => (left, top),
+                Handle.TopRight => (right, top),
+                Handle.BottomRight => (right, bottom),
+                Handle.BottomLeft => (left, bottom),
+                _ => (left + grip.Width / 2, top - grip.Height / 2 - 8), // a de mover: em cima, longe do canto
+            };
+            Canvas.SetLeft(grip, x - grip.Width / 2);
+            Canvas.SetTop(grip, y - grip.Height / 2);
         }
     }
 

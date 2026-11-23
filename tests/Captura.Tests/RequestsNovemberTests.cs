@@ -332,11 +332,21 @@ public class RequestsNovemberTests
                 var box = window.ActiveTextBox!;
                 box.Text = "Alças";
                 EditorWindowTests.Pump();
-                Assert.Equal(2, window.TextGrips.Count);
+                Assert.Equal(5, window.TextGrips.Count); // mover e os quatro cantos
                 window.MoveTypedText(box, new Point(420, 380));
                 var size = EditorPalette.TextSize[canvas.SizeLevel];
-                var diagonal = new Vector(box.ActualWidth, box.ActualHeight) / canvas.DipsPerPixel;
-                window.ScaleTypedText(box, size, diagonal); // puxou a alça o tamanho da caixa: a letra dobra
+                var diagonal = window.TypedBox(box);
+                // O canto de baixo à direita puxado o tamanho da caixa: a letra dobra, o de cima à esquerda fica.
+                window.ScaleTypedText(box, Handle.BottomRight, new Point(420, 380), size, diagonal, diagonal);
+                EditorWindowTests.Pump();
+                // O de cima à esquerda puxado de volta até a metade: a letra volta, e o de baixo à direita fica.
+                var grown = window.TypedBox(box);
+                var bottomRight = new Point(420, 380) + grown;
+                window.ScaleTypedText(box, Handle.TopLeft, new Point(420, 380), size * 2, grown, grown / 2);
+                Assert.InRange(window.TypedText.Size, size * 0.95, size * 1.05);
+                var back = window.TypedText.Position + grown / 2;
+                Assert.InRange((back - bottomRight).Length, 0, 1);
+                window.ScaleTypedText(box, Handle.BottomRight, new Point(420, 380), size, diagonal, diagonal);
                 window.CommitText();
                 var text = (TextAnnotation)window.Document.Annotations[0];
                 Assert.Equal(new Point(420, 380), text.Position);

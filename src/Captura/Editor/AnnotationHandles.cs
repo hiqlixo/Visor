@@ -163,7 +163,7 @@ internal static class AnnotationHandles
     }
 
     /// <summary>O canto da alça e o oposto, que fica parado.</summary>
-    private static (Point Corner, Point Anchor) Diagonal(Rect r, Handle handle) => handle switch
+    internal static (Point Corner, Point Anchor) Diagonal(Rect r, Handle handle) => handle switch
     {
         Handle.TopLeft => (r.TopLeft, r.BottomRight),
         Handle.TopRight => (r.TopRight, r.BottomLeft),
