@@ -32,7 +32,7 @@ Captura de tela, editor e visualizador de imagens para o Windows 11, inspirado n
 - Copiar, colar e duplicar anotações (Ctrl+C/Ctrl+V, Ctrl+D, Alt + arrastar); cores próprias e conta-gotas (Tab); desfazer sem limite.
 - Ctrl + clique com o retângulo, o marca-texto, o esconder, o holofote, o recorte ou a seleção pega sozinho a área de uma cor em volta do clique (um botão, um campo, um cartão).
 - Desenhe para fora da imagem (seta, texto, contador): a tela cresce até o desenho, com a cor da borda da imagem. Ctrl+Shift+E achata as anotações na imagem.
-- Com a ferramenta de texto, arrastar um texto move e clicar edita; os quatro cantos mudam o tamanho da letra, e a caixa de digitação tem alças para mover e aumentar sem confirmar.
+- Com a ferramenta de texto, arrastar um texto move e clicar edita; puxar os lados ou os cantos da caixa muda a largura e as linhas quebram sozinhas, como no PowerPoint (a alça "Aa", fora do canto, muda o tamanho da letra); a caixa de digitação tem as mesmas alças e uma para mover, sem confirmar.
 - Teclas das ferramentas nas configurações (de fábrica, as letras do Shottr e o 1 na seleção). "Salvar e fechar" grava e fecha; Ctrl+S só grava.
 - Fechar o editor de uma captura copia a imagem editada (dá para trocar nas configurações).
 - Reabrir uma captura (pelas recentes ou Ctrl+Shift+9) traz as anotações de volta, ainda editáveis: dá para corrigir um erro de digitação numa etiqueta sem refazer o print. Ficam guardadas as 30 capturas editadas mais recentes.

@@ -687,7 +687,11 @@ internal enum TextLook
     Plain,
 }
 
-/// <summary>Texto com estilo (contorno, etiqueta, sombra ou simples), fonte e negrito escolhidos na barra do texto.</summary>
+/// <summary>
+/// Texto com estilo (contorno, etiqueta, sombra ou simples), fonte e negrito escolhidos na barra do texto.
+/// <paramref name="Width"/> é a largura da caixa em pixels da imagem: com ela, as linhas quebram sozinhas entre as
+/// palavras (como no PowerPoint); null é a caixa do tamanho do texto, que só quebra no Enter.
+/// </summary>
 internal sealed record TextAnnotation(
     Point Position,
     string Text,
@@ -695,9 +699,13 @@ internal sealed record TextAnnotation(
     double FontSize,
     TextLook Look = TextLook.Outline,
     string Font = TextAnnotation.DefaultFont,
-    bool Bold = true) : Annotation
+    bool Bold = true,
+    double? Width = null) : Annotation
 {
     public const string DefaultFont = "Segoe UI";
+
+    /// <summary>A caixa mais estreita: uma letra larga e meia (menos que isso, cada letra numa linha).</summary>
+    public double MinWidth => FontSize * 1.5;
 
     /// <summary>As fontes da barra do texto (todas vêm com o Windows).</summary>
     public static readonly (string Name, string Label)[] Fonts =
@@ -746,11 +754,11 @@ internal sealed record TextAnnotation(
     public override Annotation Map(Matrix m)
     {
         // O texto continua na horizontal: quem acompanha a imagem é o centro dele.
-        var text = Format();
-        var size = new Vector(text.WidthIncludingTrailingWhitespace, text.Height);
+        var rect = TextRect(Format());
+        var size = new Vector(rect.Width, rect.Height);
         var center = m.Transform(Position + size / 2);
         var scale = Scale(m);
-        return this with { Position = center - size * scale / 2, FontSize = FontSize * scale };
+        return this with { Position = center - size * scale / 2, FontSize = FontSize * scale, Width = Width * scale };
     }
 
     public override Annotation WithColor(Color color) => this with { Color = color };
@@ -809,9 +817,17 @@ internal sealed record TextAnnotation(
         }
     }
 
-    private Rect TextRect(FormattedText text) =>
-        new(Position, new Size(Math.Max(1, text.WidthIncludingTrailingWhitespace), text.Height));
+    /// <summary>O retângulo do texto, sem a folga do estilo: com largura, a da caixa (as alças não pulam a cada letra).</summary>
+    public Rect TextRect() => TextRect(Format());
 
-    private FormattedText Format() =>
-        new(Text, CultureInfo.CurrentCulture, FlowDirection.LeftToRight, FaceOf(Font, Bold), FontSize, Brushes.Black, 1.0);
+    private Rect TextRect(FormattedText text) =>
+        new(Position, new Size(Width ?? Math.Max(1, text.WidthIncludingTrailingWhitespace), text.Height));
+
+    private FormattedText Format()
+    {
+        var text = new FormattedText(Text, CultureInfo.CurrentCulture, FlowDirection.LeftToRight, FaceOf(Font, Bold), FontSize, Brushes.Black, 1.0);
+        if (Width is double width)
+            text.MaxTextWidth = Math.Max(width, MinWidth); // quebra entre as palavras (uma palavra mais larga quebra no meio)
+        return text;
+    }
 }
