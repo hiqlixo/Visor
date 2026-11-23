@@ -22,8 +22,12 @@ internal sealed class HotkeyBox : Border
     private bool _refused;
     private string? _partial; // modificadores já apertados enquanto grava ("Ctrl+Shift+…")
 
-    public HotkeyBox(string? value)
+    /// <param name="singleKey">
+    /// Grava uma tecla só (A–Z ou 0–9, sem Ctrl nem Alt), para as ferramentas do editor; sem isso, um atalho global.
+    /// </param>
+    public HotkeyBox(string? value, bool singleKey = false)
     {
+        SingleKey = singleKey;
         Value = value;
         Focusable = true;
         FocusVisualStyle = null;
@@ -36,6 +40,9 @@ internal sealed class HotkeyBox : Border
         Child = _text;
         Refresh();
     }
+
+    /// <summary>Uma tecla só, de ferramenta do editor ("V", "1").</summary>
+    public bool SingleKey { get; }
 
     /// <summary>O atalho no formato do settings.json ("Ctrl+Shift+2"), ou null.</summary>
     public string? Value { get; private set; }
@@ -59,9 +66,12 @@ internal sealed class HotkeyBox : Border
     public event Action? RecordingEnded;
 
     /// <summary>Troca o valor sem avisar (quando o mesmo atalho vai para outra ação).</summary>
-    public void Clear()
+    public void Clear() => SetValue(null);
+
+    /// <summary>Põe um valor sem avisar (voltar às teclas de fábrica).</summary>
+    public void SetValue(string? value)
     {
-        Value = null;
+        Value = value;
         Refused = false;
     }
 
@@ -147,6 +157,21 @@ internal sealed class HotkeyBox : Border
                 Finish();
                 return true;
         }
+        if (SingleKey)
+        {
+            if (IsModifier(key))
+                return true;
+            if (modifiers != ModifierKeys.None || Editor.EditorShortcuts.Name(key) is not { } single)
+            {
+                _partial = "Só uma letra ou um número";
+                Refresh();
+                return true;
+            }
+            Value = single;
+            Recorded?.Invoke(this);
+            Finish();
+            return true;
+        }
         if (IsModifier(key))
         {
             _partial = Describe(modifiers) + "…";
@@ -207,7 +232,7 @@ internal sealed class HotkeyBox : Border
     {
         if (_recording)
         {
-            _text.Text = _partial ?? "Aperte o atalho…";
+            _text.Text = _partial ?? (SingleKey ? "Aperte a tecla…" : "Aperte o atalho…");
             _text.Foreground = Brushes.White;
             BorderBrush = Theme.Accent;
             ToolTip = "Delete apaga · Esc desiste";
@@ -216,7 +241,7 @@ internal sealed class HotkeyBox : Border
         _text.Text = Value is null ? "Nenhum" : Display(Value);
         _text.Foreground = Value is null ? Theme.Faint : Brushes.White;
         BorderBrush = _refused ? Theme.Warning : Idle;
-        ToolTip = _refused ? "Outro programa já usa este atalho: escolha outro" : "Clique e aperte a combinação";
+        ToolTip = _refused ? "Outro programa já usa este atalho: escolha outro" : SingleKey ? "Clique e aperte uma letra ou um número" : "Clique e aperte a combinação";
     }
 
     private static string Display(string value) => value.Replace("PrintScreen", "PrtSc", StringComparison.OrdinalIgnoreCase);

@@ -106,6 +106,18 @@ internal sealed class AppSettings
     /// </summary>
     public Dictionary<string, string[]> Hotkeys { get; set; } = DefaultHotkeys();
 
+    /// <summary>
+    /// Ferramenta do editor → teclas (até duas; uma letra ou um número, sem Ctrl). Ferramentas: select, arrow, line,
+    /// rectangle, ellipse, pen, text, highlight, pixelate, erase, counter, spotlight, crop. Lista vazia = sem tecla.
+    /// </summary>
+    public Dictionary<string, string[]> ToolKeys { get; set; } = Editor.EditorShortcuts.Defaults();
+
+    /// <summary>
+    /// Na seleção de área, reconhecer as caixas em volta do mouse (um botão, um campo, um cartão, um painel): o clique
+    /// pega a menor, e a roda passa para as maiores, a janela e o monitor. Desligado, o clique pega a janela, como antes.
+    /// </summary>
+    public bool SmartSelection { get; set; } = true;
+
     public static AppSettings Load(out bool created)
     {
         created = false;
@@ -152,6 +164,9 @@ internal sealed class AppSettings
         foreach (var (action, keys) in DefaultHotkeys())
             rewrite |= hotkeys.TryAdd(action, keys);
         settings.Hotkeys = hotkeys;
+        var tools = new Dictionary<string, string[]>(settings.ToolKeys ?? new(), StringComparer.OrdinalIgnoreCase);
+        rewrite |= Editor.EditorShortcuts.Repair(tools);
+        settings.ToolKeys = tools;
         if (string.IsNullOrWhiteSpace(settings.SaveFolder))
         {
             settings.SaveFolder = AppPaths.DefaultSaveFolder;

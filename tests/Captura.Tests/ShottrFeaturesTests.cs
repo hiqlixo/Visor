@@ -361,8 +361,8 @@ public class ShottrFeaturesTests
                 Drag(canvas, 100, 450, 300, 550);
                 Assert.Equal(steelBlue, ((ArrowAnnotation)window.Document.Annotations[0]).Color);
 
-                // 1 volta ao vermelho (e pinta a selecionada); 7 volta à cor própria.
-                window.HandleKeyPress(Key.D1, ModifierKeys.None);
+                // A 1ª cor volta ao vermelho (e pinta a selecionada); 7 volta à cor própria. O 1 agora é a seleção.
+                window.SetColor(0);
                 Assert.Equal(Red, ((ArrowAnnotation)window.Document.Annotations[0]).Color);
                 window.HandleKeyPress(Key.D7, ModifierKeys.None);
                 Assert.Equal(steelBlue, canvas.Color);

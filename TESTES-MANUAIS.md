@@ -8,6 +8,16 @@ Lembrete: se outro programa já usa o PrtSc, os atalhos do Visor são Ctrl+Shift
 
 ---
 
+## ⭐ Novidades de 23/11 (versão 1.6.0; teste estas primeiro)
+
+- [ ] **Reconhecer áreas:** na seleção de área (Ctrl+Shift+2), pare o mouse sobre um botão do Chrome ou do Explorer: a moldura azul marca só o botão. Gire a roda para cima: passa para o painel em volta, depois a janela inteira e a tela; para baixo, volta. Clique: a captura é a área marcada. Em cima de uma foto ou vídeo, fica a janela. Em Configurações → "Reconhecer áreas na seleção" desligado, o clique volta a pegar a janela.
+- [ ] **Salvar e fechar:** no editor, o botão da direita agora diz "Salvar e fechar": grava e fecha a janela. Ctrl+S continua só gravando. Numa foto do PC fora da pasta das capturas, a pergunta "Substituir?" com Cancelar deixa a janela aberta.
+- [ ] **1 = seleção:** no editor, a tecla **1** volta para a seleção (o "mouse"); V também. Os números 2 a 6 continuam nas cores; o vermelho fica no clique (ou tire o 1 da seleção nas configurações e ele volta ao vermelho).
+- [ ] **Teclas das ferramentas:** em Configurações → "Teclas das ferramentas do editor", clique na caixa do Retângulo e aperte **Q**. Num editor aberto, Q passa a ser o retângulo. Ponha o **V** no Texto: ele sai da seleção, e a nota diz isso. "Voltar às teclas de fábrica" desfaz. As dicas dos botões mostram as teclas novas nos editores abertos depois.
+- [ ] **Texto, cantos:** selecione um texto e puxe **qualquer um dos quatro cantos**: a letra cresce ou diminui junto, e o canto oposto fica parado.
+- [ ] **Texto, mover sem trocar de ferramenta:** com a ferramenta de texto (T), arraste um texto pronto: ele muda de lugar. Um clique sem arrastar abre a edição.
+- [ ] **Texto, alças da digitação:** enquanto digita, há uma alça azul em cima à esquerda (arraste para mover a caixa) e uma embaixo à direita (arraste para aumentar a letra). Soltar volta à digitação, sem confirmar o texto.
+
 ## ⭐ Novidades de 19/11, o resto do Shottr 1.10 (versão 1.5.0; teste estas primeiro)
 
 - [ ] **Lupa:** na seleção de área (Ctrl+Shift+2), aperte **L**: a lupa some; L de novo, volta. Feche e abra a seleção: ela lembra a última escolha.
@@ -138,7 +148,7 @@ Lembrete: se outro programa já usa o PrtSc, os atalhos do Visor são Ctrl+Shift
 ## 6. Editor (anotar prints)
 
 - [ ] Ferramentas pelas letras: **A** seta, **L** linha, **R** retângulo, **E** elipse, **T** texto, **H** marca-texto, **P** pixelizar, **C** recortar, **N** contador (1, 2, 3…), **S** holofote, **B** borracha, **V** selecionar.
-- [ ] Cores pelas teclas **1 a 6**; espessura com **-** e **+**.
+- [ ] Cores pelas teclas **2 a 6** (o 1 é a seleção); espessura com **-** e **+**.
 - [ ] Com **V**, selecionar uma anotação: mover, trocar a cor, **Delete** apaga.
 - [ ] **Ctrl+Z / Ctrl+Y** desfazem e refazem tudo, inclusive recorte e moldura.
 - [ ] Texto: digitar com acentos; clicar fora termina.

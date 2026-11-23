@@ -8,7 +8,7 @@ Captura de tela, editor e visualizador de imagens para o Windows 11, inspirado n
 
 ![Seleção de área sobre a tela congelada, com o tamanho e a lupa](docs/imagens/selecao.png)
 
-- Área (Ctrl+Shift+2, ou PrtSc se estiver livre), sobre a tela congelada, com lupa (L esconde) e tamanho em pixels; um clique pega a janela inteira. Para acertar a borda: setas ou WASD andam 1 px, Z segurado amplia a tela 10× e Ctrl segurado deixa o ponteiro 4× mais lento.
+- Área (Ctrl+Shift+2, ou PrtSc se estiver livre), sobre a tela congelada, com lupa (L esconde) e tamanho em pixels. A seleção reconhece as caixas em volta do mouse (um botão, um campo, um cartão): um clique pega a área marcada, e a roda do mouse passa para as maiores, a janela inteira e a tela. Para acertar a borda: setas ou WASD andam 1 px, Z segurado amplia a tela 10× e Ctrl segurado deixa o ponteiro 4× mais lento.
 - Tela inteira (Ctrl+Shift+1) do monitor onde está o mouse (ou de todos juntos, nas configurações), repetir a última área (Ctrl+Shift+3), a janela da frente e com atraso.
 - Captura com rolagem (Ctrl+Shift+7): você rola ou ela rola sozinha, e costura a página inteira.
 - Texto da tela por OCR, em português e inglês, e QR codes (Ctrl+Shift+4).
@@ -32,6 +32,8 @@ Captura de tela, editor e visualizador de imagens para o Windows 11, inspirado n
 - Copiar, colar e duplicar anotações (Ctrl+C/Ctrl+V, Ctrl+D, Alt + arrastar); cores próprias e conta-gotas (Tab); desfazer sem limite.
 - Ctrl + clique com o retângulo, o marca-texto, o esconder, o holofote, o recorte ou a seleção pega sozinho a área de uma cor em volta do clique (um botão, um campo, um cartão).
 - Desenhe para fora da imagem (seta, texto, contador): a tela cresce até o desenho, com a cor da borda da imagem. Ctrl+Shift+E achata as anotações na imagem.
+- Com a ferramenta de texto, arrastar um texto move e clicar edita; os quatro cantos mudam o tamanho da letra, e a caixa de digitação tem alças para mover e aumentar sem confirmar.
+- Teclas das ferramentas nas configurações (de fábrica, as letras do Shottr e o 1 na seleção). "Salvar e fechar" grava e fecha; Ctrl+S só grava.
 - Fechar o editor de uma captura copia a imagem editada (dá para trocar nas configurações).
 - Reabrir uma captura (pelas recentes ou Ctrl+Shift+9) traz as anotações de volta, ainda editáveis: dá para corrigir um erro de digitação numa etiqueta sem refazer o print. Ficam guardadas as 30 capturas editadas mais recentes.
 

@@ -66,7 +66,7 @@ public class EditorWindowTests
                 Press(Key.D2);
                 Drag(95, 176, 545, 210);                                   // marca-texto amarelo na linha 3
                 Press(Key.T);
-                Press(Key.D1);
+                window.SetColor(0);                                        // vermelho (o 1 agora é a seleção)
                 canvas.PointerDown(new Point(840, 545));                   // texto vermelho
                 Pump();
                 Assert.NotNull(window.ActiveTextBox);

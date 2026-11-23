@@ -219,7 +219,7 @@ internal sealed class CaptureController(AppSettings settings, AppState state, Tr
         var clock = Stopwatch.StartNew();
         var snapshot = ScreenSnapshot.Take(includeWindows: mode == SelectionMode.Area, scrollAreas);
         Log.Info($"Tela congelada em {clock.ElapsedMilliseconds} ms");
-        var result = await SelectionSession.RunAsync(snapshot, clock, mode, hint);
+        var result = await SelectionSession.RunAsync(snapshot, clock, mode, hint, smart: !scrollAreas);
         if (result is null)
         {
             Log.Info("Seleção cancelada");

@@ -210,44 +210,44 @@
             <DockPanel LastChildFill="False">
                 <StackPanel x:Name="LeftBar" DockPanel.Dock="Left" Orientation="Horizontal">
                     <StackPanel x:Name="Tools" Orientation="Horizontal">
-                        <RadioButton GroupName="Tool" Tag="Select" ToolTip="Selecionar, mover e apagar (V) · arraste no vazio para marcar um trecho: Ctrl+C copia só ele, Enter recorta (com zoom, Shift+arraste) · Ctrl+clique marca a área de uma cor · Alt+arraste duplica" Style="{StaticResource ToolButton}">
+                        <RadioButton GroupName="Tool" Tag="Select" ToolTip="Selecionar, mover e apagar ([select]) · arraste no vazio para marcar um trecho: Ctrl+C copia só ele, Enter recorta (com zoom, Shift+arraste) · Ctrl+clique marca a área de uma cor · Alt+arraste duplica" Style="{StaticResource ToolButton}">
                             <Path Style="{StaticResource Icon}" Fill="White" StrokeThickness="1" Data="M6,3 L6,16 L9.2,12.9 L11.4,17.6 L13.4,16.7 L11.2,12.1 L15.5,12.1 Z" />
                         </RadioButton>
-                        <RadioButton GroupName="Tool" Tag="Arrow" ToolTip="Seta (A) · linha (L) · Shift: ângulos de 45° · na barra: uma ponta, duas pontas ou linha" Style="{StaticResource ToolButton}">
+                        <RadioButton GroupName="Tool" Tag="Arrow" ToolTip="Seta ([arrow]) · linha ([line]) · Shift: ângulos de 45° · na barra: uma ponta, duas pontas ou linha" Style="{StaticResource ToolButton}">
                             <Path Style="{StaticResource Icon}" Data="M4.5,15.5 L15,5 M8.5,5 L15,5 L15,11.5" />
                         </RadioButton>
-                        <RadioButton GroupName="Tool" Tag="Rectangle" ToolTip="Retângulo (R) · Shift: quadrado · Ctrl+clique: em volta da área de uma cor (um botão, um campo) · na barra: só contorno, cheio ou translúcido" Style="{StaticResource ToolButton}">
+                        <RadioButton GroupName="Tool" Tag="Rectangle" ToolTip="Retângulo ([rectangle]) · Shift: quadrado · Ctrl+clique: em volta da área de uma cor (um botão, um campo) · na barra: só contorno, cheio ou translúcido" Style="{StaticResource ToolButton}">
                             <Path Style="{StaticResource Icon}" Data="M3.5,5.5 L16.5,5.5 L16.5,14.5 L3.5,14.5 Z" />
                         </RadioButton>
-                        <RadioButton GroupName="Tool" Tag="Ellipse" ToolTip="Elipse (E) · Shift: círculo · Ctrl+clique: na área de uma cor · na barra: só contorno, cheia ou translúcida" Style="{StaticResource ToolButton}">
+                        <RadioButton GroupName="Tool" Tag="Ellipse" ToolTip="Elipse ([ellipse]) · Shift: círculo · Ctrl+clique: na área de uma cor · na barra: só contorno, cheia ou translúcida" Style="{StaticResource ToolButton}">
                             <Path Style="{StaticResource Icon}" Data="M2.5,10 A7.5,5.5 0 1 1 17.5,10 A7.5,5.5 0 1 1 2.5,10 Z" />
                         </RadioButton>
-                        <RadioButton GroupName="Tool" Tag="Pen" ToolTip="Caneta: desenho à mão livre (D) · um clique faz um ponto" Style="{StaticResource ToolButton}">
+                        <RadioButton GroupName="Tool" Tag="Pen" ToolTip="Caneta: desenho à mão livre ([pen]) · um clique faz um ponto" Style="{StaticResource ToolButton}">
                             <Path Style="{StaticResource Icon}" Data="M3,15.5 C5.5,10 7.5,16.5 10,12 C12,8.5 13.5,9 17,4.5" />
                         </RadioButton>
-                        <RadioButton GroupName="Tool" Tag="Text" ToolTip="Texto (T) · Enter confirma, Shift+Enter quebra a linha" Style="{StaticResource ToolButton}">
+                        <RadioButton GroupName="Tool" Tag="Text" ToolTip="Texto ([text]) · Enter confirma, Shift+Enter quebra a linha · arraste um texto para movê-lo, clique para editar · os cantos mudam o tamanho" Style="{StaticResource ToolButton}">
                             <Path Style="{StaticResource Icon}" Data="M4.5,4.5 L15.5,4.5 M10,4.5 L10,16" />
                         </RadioButton>
-                        <RadioButton GroupName="Tool" Tag="Highlight" ToolTip="Marca-texto (H) · Ctrl+clique: na área de uma cor" Style="{StaticResource ToolButton}">
+                        <RadioButton GroupName="Tool" Tag="Highlight" ToolTip="Marca-texto ([highlight]) · Ctrl+clique: na área de uma cor" Style="{StaticResource ToolButton}">
                             <Path Style="{StaticResource Icon}" StrokeThickness="6" Opacity="0.75" StrokeStartLineCap="Flat" StrokeEndLineCap="Flat" Data="M3,10 L17,10" />
                         </RadioButton>
-                        <RadioButton GroupName="Tool" Tag="Pixelate" ToolTip="Esconder dados (P) · Ctrl+clique: a área de uma cor (um campo inteiro) · na barra: pixelizar ou desfocar, e só o texto" Style="{StaticResource ToolButton}">
+                        <RadioButton GroupName="Tool" Tag="Pixelate" ToolTip="Esconder dados ([pixelate]) · Ctrl+clique: a área de uma cor (um campo inteiro) · na barra: pixelizar ou desfocar, e só o texto" Style="{StaticResource ToolButton}">
                             <Path Style="{StaticResource Icon}" Fill="White" StrokeThickness="0" Data="M3,3 H8 V8 H3 Z M12,3 H17 V8 H12 Z M8,8 H12 V12 H8 Z M3,12 H8 V17 H3 Z M12,12 H17 V17 H12 Z" />
                         </RadioButton>
-                        <RadioButton GroupName="Tool" Tag="Erase" ToolTip="Borracha inteligente: apaga preenchendo com o fundo em volta (B) · Ctrl+clique: a área de uma cor" Style="{StaticResource ToolButton}">
+                        <RadioButton GroupName="Tool" Tag="Erase" ToolTip="Borracha inteligente: apaga preenchendo com o fundo em volta ([erase]) · Ctrl+clique: a área de uma cor" Style="{StaticResource ToolButton}">
                             <Path Style="{StaticResource Icon}" Data="M8.5,16.5 L3.5,11.5 L10.5,4.5 L15.5,9.5 Z M6,9 L11,14 M8.5,16.5 L16.5,16.5" />
                         </RadioButton>
-                        <RadioButton GroupName="Tool" Tag="Counter" ToolTip="Contador numerado: cada clique põe o próximo número (N) · na barra: escolher o número" Style="{StaticResource ToolButton}">
+                        <RadioButton GroupName="Tool" Tag="Counter" ToolTip="Contador numerado: cada clique põe o próximo número ([counter]) · na barra: escolher o número" Style="{StaticResource ToolButton}">
                             <Grid Width="20" Height="20">
                                 <Ellipse Stroke="White" StrokeThickness="1.6" />
                                 <TextBlock Text="1" Foreground="White" FontSize="11" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center" />
                             </Grid>
                         </RadioButton>
-                        <RadioButton GroupName="Tool" Tag="Spotlight" ToolTip="Holofote: escurece o resto da imagem (S) · Ctrl+clique: na área de uma cor · os tamanhos mudam o quanto escurece" Style="{StaticResource ToolButton}">
+                        <RadioButton GroupName="Tool" Tag="Spotlight" ToolTip="Holofote: escurece o resto da imagem ([spotlight]) · Ctrl+clique: na área de uma cor · os tamanhos mudam o quanto escurece" Style="{StaticResource ToolButton}">
                             <Path Style="{StaticResource Icon}" Fill="White" StrokeThickness="0" Opacity="0.85"
                                   Data="F0 M2,3.5 L18,3.5 L18,16.5 L2,16.5 Z M6.5,7 L13.5,7 L13.5,13 L6.5,13 Z" />
                         </RadioButton>
-                        <RadioButton GroupName="Tool" Tag="Crop" ToolTip="Recortar (C) · Shift: quadrado · Ctrl+clique: na área de uma cor · na barra: proporção fixa e aparar bordas" Style="{StaticResource ToolButton}">
+                        <RadioButton GroupName="Tool" Tag="Crop" ToolTip="Recortar ([crop]) · Shift: quadrado · Ctrl+clique: na área de uma cor · na barra: proporção fixa e aparar bordas" Style="{StaticResource ToolButton}">
                             <Path Style="{StaticResource Icon}" Data="M6,2.5 L6,14 L17.5,14 M2.5,6 L14,6 L14,17.5" />
                         </RadioButton>
                     </StackPanel>
@@ -307,10 +307,10 @@
                             <TextBlock x:Name="CopyLabel" Text="Copiar" Margin="6,0,0,0" VerticalAlignment="Center" />
                         </StackPanel>
                     </Button>
-                    <Button x:Name="SaveButton" Style="{StaticResource ActionButton}" ToolTip="Salvar (Ctrl+S) · Salvar como (Ctrl+Shift+S)">
+                    <Button x:Name="SaveButton" Style="{StaticResource ActionButton}" ToolTip="Salvar e fechar o editor · Ctrl+S salva sem fechar · Salvar como (Ctrl+Shift+S)">
                         <StackPanel Orientation="Horizontal">
                             <TextBlock Style="{StaticResource Glyph}" Text="&#xE74E;" />
-                            <TextBlock x:Name="SaveLabel" Text="Salvar" Margin="6,0,0,0" VerticalAlignment="Center" />
+                            <TextBlock x:Name="SaveLabel" Text="Salvar e fechar" Margin="6,0,0,0" VerticalAlignment="Center" />
                         </StackPanel>
                     </Button>
                 </StackPanel>

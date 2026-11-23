@@ -43,7 +43,13 @@ internal sealed class OverlaySurface : FrameworkElement
     private bool _dragging;
     private bool _selecting;              // arrastou além do limite de clique
     private WindowInfo? _hover;
-    private PixelRect _hoverRect;         // janela sob o mouse, recortada ao monitor
+    private PixelRect _hoverRect;         // o que um clique pega (a área marcada), recortado ao monitor
+    private readonly SmartArea? _smart;   // reconhecer áreas: null quando desligado
+    private List<PixelRect> _areas = [];  // as caixas em volta do mouse (coordenadas virtuais), da menor para a maior
+    private PixelRect _areasWithin;       // a janela (cortada ao monitor) em que elas foram achadas
+    private int _level;                   // a escolhida com a roda: 0 = a menor; depois delas, a janela e o monitor
+    private ((int X, int Y) Point, PixelRect Within)? _areasWanted; // pedido que espera a conta em andamento
+    private bool _areasRunning;
 
     public OverlaySurface(SelectionSession session, MonitorInfo monitor, (int X, int Y) cursor)
     {
@@ -56,6 +62,8 @@ internal sealed class OverlaySurface : FrameworkElement
         _image = cropped;
         _local = new PixelRect(0, 0, monitor.Bounds.Width, monitor.Bounds.Height);
         _hoverRect = _local;
+        if (session.Smart)
+            _smart = new SmartArea(snapshot.Pixels, snapshot.Bounds);
         Focusable = true;
         // A lupa amplia pixels sem suavizar; a imagem principal é desenhada 1:1, então não muda nada nela.
         RenderOptions.SetBitmapScalingMode(this, BitmapScalingMode.NearestNeighbor);
@@ -256,9 +264,7 @@ internal sealed class OverlaySurface : FrameworkElement
             return;
         }
 
-        var area = _selecting
-            ? Selection.Offset(_monitor.Bounds.X, _monitor.Bounds.Y)
-            : _hover?.Bounds.Intersect(_session.Snapshot.Bounds) ?? _monitor.Bounds; // clique: a janela inteira, mesmo se passar para outro monitor
+        var area = _selecting ? Selection.Offset(_monitor.Bounds.X, _monitor.Bounds.Y) : ClickArea();
         _session.Complete(new SelectionResult(area.IsEmpty ? _monitor.Bounds : area));
     }
 
@@ -270,6 +276,62 @@ internal sealed class OverlaySurface : FrameworkElement
     {
         e.Handled = true;
         _session.Complete(null);
+    }
+
+    /// <summary>
+    /// O que um clique pega: a área marcada pela roda (uma caixa reconhecida), a janela inteira (mesmo se passar
+    /// para outro monitor) ou o monitor.
+    /// </summary>
+    private PixelRect ClickArea() => Levels()[CurrentLevel] switch
+    {
+        (HoverKind.Area, var area) => area,
+        (HoverKind.Window, _) when _hover is not null => _hover.Bounds.Intersect(_session.Snapshot.Bounds),
+        _ => _monitor.Bounds,
+    };
+
+    private enum HoverKind
+    {
+        Area,
+        Window,
+        Monitor,
+    }
+
+    /// <summary>Os níveis da roda, do menor ao maior (coordenadas virtuais): as caixas reconhecidas, a janela e o monitor.</summary>
+    private List<(HoverKind Kind, PixelRect Rect)> Levels()
+    {
+        var levels = _areas.Select(a => (HoverKind.Area, a)).ToList();
+        if (_hover is not null)
+            levels.Add((HoverKind.Window, _hover.Bounds.Intersect(_monitor.Bounds)));
+        if (_hover is null || levels[^1].Item2 != _monitor.Bounds)
+            levels.Add((HoverKind.Monitor, _monitor.Bounds));
+        return levels;
+    }
+
+    private int CurrentLevel => Math.Clamp(_level, 0, Levels().Count - 1);
+
+    /// <summary>A área que um clique pegaria agora (testes), em coordenadas virtuais.</summary>
+    internal PixelRect HoverArea => ClickArea();
+
+    /// <summary>As caixas reconhecidas em volta do mouse agora, da menor para a maior (coordenadas virtuais).</summary>
+    internal IReadOnlyList<PixelRect> Areas => _areas;
+
+    /// <summary>Roda para cima: a área seguinte, maior (até a janela e o monitor); para baixo, a menor.</summary>
+    internal void ChangeLevel(int delta)
+    {
+        if (Mode != SelectionMode.Area || _dragging)
+            return;
+        var level = Math.Clamp(CurrentLevel + delta, 0, Levels().Count - 1);
+        if (level == CurrentLevel)
+            return;
+        _level = level;
+        ApplyHoverRect();
+        InvalidateVisual();
+    }
+
+    protected override void OnMouseWheel(MouseWheelEventArgs e)
+    {
+        e.Handled = true;
+        ChangeLevel(e.Delta > 0 ? 1 : -1);
     }
 
     protected override void OnMouseLeave(MouseEventArgs e) => ClearCursor();
@@ -399,9 +461,83 @@ internal sealed class OverlaySurface : FrameworkElement
 
     private void UpdateHover((int X, int Y) p)
     {
-        _hover = SelectionMath.WindowAt(_session.Snapshot.Windows, p.X + _monitor.Bounds.X, p.Y + _monitor.Bounds.Y);
-        var rect = _hover is null ? _local : _hover.Bounds.Intersect(_monitor.Bounds).Offset(-_monitor.Bounds.X, -_monitor.Bounds.Y);
+        int vx = p.X + _monitor.Bounds.X, vy = p.Y + _monitor.Bounds.Y;
+        var hover = SelectionMath.WindowAt(_session.Snapshot.Windows, vx, vy);
+        var within = hover?.Bounds.Intersect(_monitor.Bounds) ?? _monitor.Bounds;
+        if (within.IsEmpty)
+            within = _monitor.Bounds;
+        if (hover != _hover)
+            _level = 0;
+        _hover = hover;
+        if (_smart is not null)
+        {
+            // Dentro da menor caixa já achada (e na mesma janela), as caixas continuam valendo: a conta só é
+            // refeita quando o mouse sai dela, e a roda não volta para a menor a cada movimento.
+            var still = _areas.Count > 0 && _areasWithin == within && _areas[0].Contains(vx, vy);
+            if (!still)
+            {
+                if (_areas.Count > 0)
+                    _level = 0;
+                _areas = [];
+                RequestAreas((vx, vy), within);
+            }
+        }
+        ApplyHoverRect();
+    }
+
+    private void ApplyHoverRect()
+    {
+        var rect = Levels()[CurrentLevel].Rect.Intersect(_monitor.Bounds).Offset(-_monitor.Bounds.X, -_monitor.Bounds.Y);
         _hoverRect = rect.IsEmpty ? _local : rect;
+    }
+
+    /// <summary>
+    /// Acha as caixas em volta do ponto. Sem janelas (testes), na hora; na tela, numa thread à parte, uma conta de
+    /// cada vez (o fundo de uma página inteira leva dezenas de ms): enquanto isso fica o encaixe na janela, e o mouse
+    /// que andou durante a conta pede de novo para onde está.
+    /// </summary>
+    private void RequestAreas((int X, int Y) point, PixelRect within)
+    {
+        if (_session.Detached)
+        {
+            ReceiveAreas(point, within, _smart!.Find(point.X, point.Y, within));
+            return;
+        }
+        _areasWanted = (point, within);
+        if (_areasRunning)
+            return;
+        _areasWanted = null;
+        _areasRunning = true;
+        var smart = _smart!;
+        Task.Run(() => smart.Find(point.X, point.Y, within)).ContinueWith(task => Dispatcher.BeginInvoke(() =>
+        {
+            _areasRunning = false;
+            if (task.IsCompletedSuccessfully)
+                ReceiveAreas(point, within, task.Result);
+            else if (task.Exception is { } ex)
+                Infrastructure.Log.Error("Falha ao reconhecer as áreas da seleção", ex);
+            if (_areasWanted is { } next)
+            {
+                _areasWanted = null;
+                if (_areas.Count == 0 || !_areas[0].Contains(next.Point.X, next.Point.Y))
+                    RequestAreas(next.Point, next.Within);
+            }
+        }), TaskScheduler.Default);
+    }
+
+    private void ReceiveAreas((int X, int Y) point, PixelRect within, List<PixelRect> areas)
+    {
+        if (_dragging || _cursor is not { } c || areas.Count == 0)
+            return;
+        // O mouse saiu da janela, ou da caixa, enquanto a conta corria: fica para o pedido seguinte.
+        int vx = c.X + _monitor.Bounds.X, vy = c.Y + _monitor.Bounds.Y;
+        if (SelectionMath.WindowAt(_session.Snapshot.Windows, vx, vy) != _hover || !areas[0].Contains(vx, vy))
+            return;
+        _areas = areas;
+        _areasWithin = within;
+        _level = 0;
+        ApplyHoverRect();
+        InvalidateVisual();
     }
 
     /// <summary>Pixel da imagem sob uma posição do mouse (em DIPs); com o zoom, desfaz a ampliação.</summary>
@@ -469,10 +605,12 @@ internal sealed class OverlaySurface : FrameworkElement
 
     private void DrawWindowLabel(DrawingContext dc, Rect hover, double s)
     {
-        if (_hover is null)
-            return;
-        var size = _hover.Bounds.Intersect(_session.Snapshot.Bounds);
-        var title = _hover.Title.Length > 60 ? _hover.Title[..59] + "…" : _hover.Title;
+        var kind = Levels()[CurrentLevel].Kind;
+        if (kind == HoverKind.Monitor && _hover is null && _areas.Count == 0)
+            return; // o papel de parede: o monitor, como antes
+        var size = ClickArea();
+        var title = kind == HoverKind.Window ? _hover!.Title : "";
+        title = title.Length > 60 ? title[..59] + "…" : title;
         var text = Text(title.Length > 0 ? $"{title}   {size.Width} × {size.Height}" : $"{size.Width} × {size.Height}", 12 * s, Brushes.White);
         var (w, h) = PillSize(text, s);
         var x = Math.Clamp(hover.X + 8 * s, 0, Math.Max(0, _local.Width - w));

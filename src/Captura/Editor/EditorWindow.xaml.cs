@@ -25,21 +25,22 @@ namespace Captura.Editor;
 /// </summary>
 internal partial class EditorWindow : Window
 {
-    private static readonly Dictionary<Key, EditorTool> ToolKeys = new()
+    private static Dictionary<string, string[]> _toolShortcuts = EditorShortcuts.Defaults();
+    private static Dictionary<string, string> _toolMap = EditorShortcuts.Map(_toolShortcuts);
+
+    /// <summary>
+    /// As teclas das ferramentas (configurações → "Teclas das ferramentas do editor"); o App põe as do settings.json.
+    /// Valem para os editores abertos a partir da próxima tecla; as dicas dos botões, nos que abrirem depois.
+    /// </summary>
+    internal static Dictionary<string, string[]> ToolShortcuts
     {
-        [Key.V] = EditorTool.Select,
-        [Key.R] = EditorTool.Rectangle,
-        [Key.E] = EditorTool.Ellipse,
-        [Key.O] = EditorTool.Ellipse,
-        [Key.D] = EditorTool.Pen,
-        [Key.T] = EditorTool.Text,
-        [Key.H] = EditorTool.Highlight,
-        [Key.P] = EditorTool.Pixelate,
-        [Key.B] = EditorTool.Erase,
-        [Key.N] = EditorTool.Counter,
-        [Key.S] = EditorTool.Spotlight,
-        [Key.C] = EditorTool.Crop,
-    };
+        get => _toolShortcuts;
+        set
+        {
+            _toolShortcuts = value;
+            _toolMap = EditorShortcuts.Map(value);
+        }
+    }
 
     private readonly EditorDocument _document;
     private readonly EditorCanvas _canvas;
@@ -106,6 +107,9 @@ internal partial class EditorWindow : Window
         BuildToolOptions();
         foreach (var button in Tools.Children.OfType<RadioButton>())
         {
+            // As dicas dizem as teclas escolhidas nas configurações: "[select]" vira "1 ou V".
+            if (button.ToolTip is string tip)
+                button.ToolTip = EditorShortcuts.Tools.Aggregate(tip, (t, tool) => t.Replace($"[{tool.Id}]", EditorShortcuts.Describe(ToolShortcuts, tool.Id)));
             button.Checked += (_, _) =>
             {
                 CommitText();
@@ -140,7 +144,7 @@ internal partial class EditorWindow : Window
             _document.Redo();
         };
         CopyButton.Click += (_, _) => Copy();
-        SaveButton.Click += (_, _) => Save();
+        SaveButton.Click += (_, _) => SaveAndClose();
         TextButton.Click += (_, _) => CopyText();
         FrameButton.Click += (_, _) => OpenFramePanel();
         PinButton.Click += (_, _) => PinWindow.Open(Export().Image);
@@ -760,7 +764,7 @@ internal partial class EditorWindow : Window
     private static double? ParseRatio(string tag) =>
         tag.Split(':') is [var width, var height] ? double.Parse(width, CultureInfo.InvariantCulture) / double.Parse(height, CultureInfo.InvariantCulture) : null;
 
-    private void SetColor(int index) => ((RadioButton)Swatches.Children[index]).IsChecked = true;
+    internal void SetColor(int index) => ((RadioButton)Swatches.Children[index]).IsChecked = true;
 
     private void SetSize(int level) => ((RadioButton)Sizes.Children[Math.Clamp(level, 0, Sizes.Children.Count - 1)]).IsChecked = true;
 
@@ -1188,6 +1192,23 @@ internal partial class EditorWindow : Window
     private void OnKeyDown(object sender, KeyEventArgs e) =>
         e.Handled = HandleKeyPress(e.Key == Key.System ? e.SystemKey : e.Key, Keyboard.Modifiers);
 
+    private void UseToolKey(string id)
+    {
+        if (id is "arrow" or "line")
+        {
+            // Seta e linha são a mesma ferramenta: a linha é a seta sem ponta; a tecla da seta volta a ter ponta.
+            // Como as outras teclas, tira a seleção antes (senão a seta recém-desenhada viraria linha).
+            _canvas.Select(null);
+            SetTool(EditorTool.Arrow);
+            if (id == "line")
+                SetArrowEnds(ArrowEnds.Line);
+            else if (_canvas.ArrowEnds == ArrowEnds.Line)
+                SetArrowEnds(ArrowEnds.One);
+            return;
+        }
+        SetTool(EditorShortcuts.Tools.First(t => t.Id == id).Tool);
+    }
+
     /// <summary>Atalhos do editor; retorna false para teclas que ele não usa.</summary>
     internal bool HandleKeyPress(Key key, ModifierKeys modifiers)
     {
@@ -1264,23 +1285,14 @@ internal partial class EditorWindow : Window
 
     private bool HandleKey(Key key)
     {
-        if (ToolKeys.TryGetValue(key, out var tool))
+        // As teclas das ferramentas vêm antes das fixas: um número que é de ferramenta não escolhe a cor.
+        if (EditorShortcuts.Name(key) is { } name && _toolMap.TryGetValue(name, out var id))
         {
-            SetTool(tool);
+            UseToolKey(id);
             return true;
         }
         switch (key)
         {
-            case Key.A or Key.L:
-                // Seta e linha são a mesma ferramenta: L é a seta sem ponta; A volta a ter ponta. Como as
-                // outras letras, tira a seleção antes (senão a seta recém-desenhada viraria linha).
-                _canvas.Select(null);
-                SetTool(EditorTool.Arrow);
-                if (key == Key.L)
-                    SetArrowEnds(ArrowEnds.Line);
-                else if (_canvas.ArrowEnds == ArrowEnds.Line)
-                    SetArrowEnds(ArrowEnds.One);
-                return true;
             case >= Key.D1 and <= Key.D6:
                 SetColor(key - Key.D1);
                 return true;
@@ -1452,7 +1464,7 @@ internal partial class EditorWindow : Window
     /// <summary>Clique no fundo escuro em volta da imagem: as ferramentas de desenho começam ali (a tela cresce até o desenho).</summary>
     private void OnOutsideDown(object sender, MouseButtonEventArgs e)
     {
-        if (e.Handled || _panFrom is not null || !_canvas.DrawsOutside || _textBox?.IsMouseOver == true)
+        if (e.Handled || _panFrom is not null || !_canvas.DrawsOutside || OverTextBox)
             return;
         var at = e.GetPosition(Scroller);
         if (at.X >= Scroller.ViewportWidth || at.Y >= Scroller.ViewportHeight)
@@ -1485,7 +1497,7 @@ internal partial class EditorWindow : Window
         if (_panFrom is not null || _canvas.IsBusy)
             return;
         var at = e.GetPosition(Scroller);
-        if (at.X >= Scroller.ViewportWidth || at.Y >= Scroller.ViewportHeight || _textBox?.IsMouseOver == true)
+        if (at.X >= Scroller.ViewportWidth || at.Y >= Scroller.ViewportHeight || OverTextBox)
             return; // barras de rolagem e a caixa de texto ficam com o clique
         var left = e.ChangedButton == MouseButton.Left;
         // Com a seleção, arrastar no vazio move a vista quando há o que rolar; com a imagem toda à
@@ -2368,9 +2380,15 @@ internal partial class EditorWindow : Window
                 EndText(commit: false);
             }
         };
-        box.LostKeyboardFocus += (_, _) => CommitText();
+        box.LostKeyboardFocus += (_, _) =>
+        {
+            // Arrastar uma das alças da caixa não confirma o texto (o mouse fica preso nela, e o foco volta ao soltar).
+            if (_textGrip is null)
+                CommitText();
+        };
         _textBox = box;
         TextLayer.Children.Add(box);
+        AddTextGrips(box);
         box.Focus();
         box.CaretIndex = box.Text.Length;
         UpdateTextBar();
@@ -2378,12 +2396,130 @@ internal partial class EditorWindow : Window
 
     internal void CommitText() => EndText(commit: true);
 
+    // As alças da caixa de digitação: a de cima à esquerda move o texto, a de baixo à direita muda o tamanho da letra
+    // (como os cantos de um texto pronto). Assim dá para ajustar sem confirmar e sem trocar de ferramenta.
+
+    private readonly List<Border> _textGrips = [];
+
+    /// <summary>As alças da caixa de digitação aberta (para os testes).</summary>
+    internal IReadOnlyList<Border> TextGrips => _textGrips;
+    private (Border Grip, Point From, Point Position, double Size)? _textGrip; // arrasto de uma alça em andamento
+
+    private void AddTextGrips(TextBox box)
+    {
+        MakeTextGrip("\uE7C2", Cursors.SizeAll, "Arraste para mover o texto");
+        var scale = MakeTextGrip("\uE740", Cursors.SizeNWSE, "Arraste para mudar o tamanho da letra");
+        scale.Tag = "scale";
+        box.SizeChanged += (_, _) => PlaceTextGrips();
+        PlaceTextGrips();
+    }
+
+    private Border MakeTextGrip(string glyph, Cursor cursor, string tip)
+    {
+        var grip = new Border
+        {
+            Width = 18,
+            Height = 18,
+            CornerRadius = new CornerRadius(4),
+            Background = (Brush)FindResource("Accent"),
+            Cursor = cursor,
+            ToolTip = tip,
+            Focusable = false,
+            Child = new TextBlock
+            {
+                Text = glyph,
+                FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"),
+                FontSize = 10,
+                Foreground = Brushes.White,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center,
+            },
+        };
+        grip.MouseLeftButtonDown += (_, e) =>
+        {
+            e.Handled = true; // não chega ao canvas (que confirmaria o texto) nem ao fundo (que desenharia)
+            _textGrip = (grip, e.GetPosition(_canvas), _textPosition, _textSize);
+            grip.CaptureMouse();
+        };
+        grip.MouseMove += (_, e) =>
+        {
+            if (_textGrip is not { } drag || drag.Grip != grip || _textBox is not { } box)
+                return;
+            var delta = (e.GetPosition(_canvas) - drag.From) / _canvas.DipsPerPixel; // em pixels da imagem
+            if (grip.Tag is "scale")
+                ScaleTypedText(box, drag.Size, delta);
+            else
+                MoveTypedText(box, drag.Position + delta);
+        };
+        grip.MouseLeftButtonUp += (_, e) =>
+        {
+            e.Handled = true;
+            EndTextGrip(grip);
+        };
+        grip.LostMouseCapture += (_, _) => EndTextGrip(grip);
+        _textGrips.Add(grip);
+        TextLayer.Children.Add(grip);
+        return grip;
+    }
+
+    /// <summary>O mouse está na caixa de digitação ou numa das alças dela (o clique é delas, não do fundo).</summary>
+    private bool OverTextBox => _textBox?.IsMouseOver == true || _textGrips.Any(g => g.IsMouseOver);
+
+    private void EndTextGrip(Border grip)
+    {
+        if (_textGrip?.Grip != grip)
+            return;
+        _textGrip = null;
+        grip.ReleaseMouseCapture();
+        _textBox?.Focus();
+    }
+
+    /// <summary>A caixa de digitação vai para <paramref name="position"/> (pixels da imagem).</summary>
+    internal void MoveTypedText(TextBox box, Point position)
+    {
+        _textPosition = position;
+        var at = _canvas.FromImage(_textPosition);
+        Canvas.SetLeft(box, at.X - 3);
+        Canvas.SetTop(box, at.Y - 1);
+        PlaceTextGrips();
+    }
+
+    /// <summary>
+    /// A alça de baixo andou <paramref name="delta"/> (pixels da imagem) desde o começo do arrasto: a letra cresce na
+    /// proporção do quanto a diagonal da caixa aumentou, entre 6 e 400 px, como no canto de um texto pronto.
+    /// </summary>
+    internal void ScaleTypedText(TextBox box, double startSize, Vector delta)
+    {
+        var size = new Vector(Math.Max(1, box.ActualWidth), Math.Max(1, box.ActualHeight)) / _canvas.DipsPerPixel;
+        var startDiagonal = size * (startSize / _textSize); // a caixa como era no começo do arrasto
+        var ratio = Vector.Multiply(startDiagonal + delta, startDiagonal) / startDiagonal.LengthSquared;
+        _textSize = Math.Clamp(startSize * ratio, 6, 400);
+        StyleTextBox(box);
+    }
+
+    private void PlaceTextGrips()
+    {
+        if (_textBox is not { } box)
+            return;
+        double left = Canvas.GetLeft(box), top = Canvas.GetTop(box);
+        foreach (var grip in _textGrips)
+        {
+            var scale = grip.Tag is "scale";
+            Canvas.SetLeft(grip, scale ? left + box.ActualWidth - 4 : left - grip.Width - 2);
+            Canvas.SetTop(grip, scale ? top + box.ActualHeight - 4 : top - grip.Height - 2);
+        }
+    }
+
     private void EndText(bool commit)
     {
         if (_textBox is not { } box)
             return;
         _textBox = null; // antes de remover a caixa: a perda de foco chama de novo
         TextLayer.Children.Remove(box);
+        foreach (var grip in _textGrips)
+            TextLayer.Children.Remove(grip);
+        _textGrips.Clear();
+        _textGrip = null;
         _canvas.HiddenIndex = null;
         var text = box.Text.TrimEnd();
         if (commit)
@@ -2701,6 +2837,16 @@ internal partial class EditorWindow : Window
             DarkMessage.Tell(this, "Não deu para salvar", ex.Message);
             return false;
         }
+    }
+
+    /// <summary>
+    /// O botão "Salvar e fechar": salva (ou abre o "Salvar como", nos formatos que o Windows não grava) e fecha a
+    /// janela. Se salvar não deu (Cancelar, erro), a janela fica. O Ctrl+S continua só salvando.
+    /// </summary>
+    internal void SaveAndClose()
+    {
+        if (Save())
+            Close();
     }
 
     private bool SaveAs()

@@ -34,9 +34,10 @@ internal static class AnnotationHandles
         ArrowAnnotation arrow => [(Handle.Start, arrow.From), (Handle.End, arrow.To), (Handle.Bend, arrow.Middle)],
         LineAnnotation line => [(Handle.Start, line.From), (Handle.End, line.To)],
         // Imagem colada: só os cantos, que mantêm a proporção (os lados a deformariam).
-        ImageAnnotation image => [.. Box(image.Rect).Where(h => h.Item1 is Handle.TopLeft or Handle.TopRight or Handle.BottomRight or Handle.BottomLeft)],
+        ImageAnnotation image => [.. Box(image.Rect).Where(h => IsCorner(h.Item1))],
         BoxAnnotation box => Box(box.Rect),
-        TextAnnotation text => [(Handle.Scale, text.Bounds.BottomRight)],
+        // Texto: os quatro cantos mudam o tamanho da letra (o canto oposto fica parado).
+        TextAnnotation text => [.. Box(text.Bounds).Where(h => IsCorner(h.Item1))],
         CounterAnnotation counter => [(Handle.Scale, counter.Center + new Vector(counter.Radius, counter.Radius) * 0.7071)],
         _ => [],
     };
@@ -71,7 +72,7 @@ internal static class AnnotationHandles
         LineAnnotation line when handle == Handle.Start => line with { From = shift ? Geometry2D.SnapAngle(line.To, point) : point },
         LineAnnotation line when handle == Handle.End => line with { To = shift ? Geometry2D.SnapAngle(line.From, point) : point },
         BoxAnnotation box => box with { Rect = Resize(box.Rect, handle, point, keepRatio: box is ImageAnnotation ? !shift : shift) },
-        TextAnnotation text when handle == Handle.Scale => ScaleText(text, point),
+        TextAnnotation text when handle == Handle.Scale || IsCorner(handle) => ScaleText(text, handle, point),
         CounterAnnotation counter when handle == Handle.Scale =>
             counter with { Radius = Math.Clamp((point - counter.Center).Length, 6, 240) },
         _ => original,
@@ -85,6 +86,8 @@ internal static class AnnotationHandles
         Handle.Left or Handle.Right => Cursors.SizeWE,
         _ => Cursors.Hand,
     };
+
+    private static bool IsCorner(Handle handle) => handle is Handle.TopLeft or Handle.TopRight or Handle.BottomRight or Handle.BottomLeft;
 
     /// <summary>Alças redondas (pontos) ou quadradas (cantos e lados de caixas)?</summary>
     public static bool IsPoint(Handle handle) => handle is Handle.Start or Handle.End or Handle.Bend or Handle.Scale;
@@ -143,16 +146,28 @@ internal static class AnnotationHandles
     }
 
     /// <summary>
-    /// Puxar o canto do texto muda o tamanho da letra na mesma proporção. Conta só o quanto o ponto
-    /// andou na direção da diagonal: passar para trás do canto de cima diminui, não aumenta de novo.
+    /// Puxar um canto do texto muda o tamanho da letra na mesma proporção, e o canto oposto fica onde estava (como
+    /// redimensionar uma caixa). Conta só o quanto o ponto andou na direção da diagonal: passar para trás do canto
+    /// oposto diminui, não aumenta de novo. <see cref="Handle.Scale"/> é o canto de baixo à direita.
     /// </summary>
-    private static TextAnnotation ScaleText(TextAnnotation text, Point point)
+    private static TextAnnotation ScaleText(TextAnnotation text, Handle handle, Point point)
     {
         var bounds = text.Bounds;
-        var diagonal = bounds.BottomRight - bounds.TopLeft;
+        var (corner, anchor) = Diagonal(bounds, handle);
+        var diagonal = corner - anchor;
         if (diagonal.LengthSquared < 1)
             return text;
-        var ratio = Vector.Multiply(point - bounds.TopLeft, diagonal) / diagonal.LengthSquared;
-        return text with { FontSize = Math.Clamp(text.FontSize * ratio, 6, 400) };
+        var ratio = Vector.Multiply(point - anchor, diagonal) / diagonal.LengthSquared;
+        var scaled = text with { FontSize = Math.Clamp(text.FontSize * ratio, 6, 400) };
+        return scaled with { Position = scaled.Position + (anchor - Diagonal(scaled.Bounds, handle).Anchor) };
     }
+
+    /// <summary>O canto da alça e o oposto, que fica parado.</summary>
+    private static (Point Corner, Point Anchor) Diagonal(Rect r, Handle handle) => handle switch
+    {
+        Handle.TopLeft => (r.TopLeft, r.BottomRight),
+        Handle.TopRight => (r.TopRight, r.BottomLeft),
+        Handle.BottomLeft => (r.BottomLeft, r.TopRight),
+        _ => (r.BottomRight, r.TopLeft),
+    };
 }
