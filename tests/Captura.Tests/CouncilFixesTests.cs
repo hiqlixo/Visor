@@ -106,9 +106,11 @@ public class CouncilFixesTests
             var text = new TextAnnotation(new Point(100, 100), "Texto", Colors.Red, 40);
             var topLeft = text.Bounds.TopLeft;
             var diagonal = text.Bounds.BottomRight - topLeft;
-            var half = (TextAnnotation)AnnotationHandles.Drag(text, Handle.Scale, topLeft + diagonal * 0.5, shift: false, snap: 1);
+            // A alça "Aa" fica por fora do canto: as contas são do canto, deslocadas por ela.
+            var offset = AnnotationHandles.ScaleOffset(text);
+            var half = (TextAnnotation)AnnotationHandles.Drag(text, Handle.Scale, topLeft + diagonal * 0.5 + offset, shift: false, snap: 1);
             Assert.InRange(half.FontSize, 19.5, 20.5);
-            var behind = (TextAnnotation)AnnotationHandles.Drag(text, Handle.Scale, topLeft - diagonal * 0.5, shift: false, snap: 1);
+            var behind = (TextAnnotation)AnnotationHandles.Drag(text, Handle.Scale, topLeft - diagonal * 0.5 + offset, shift: false, snap: 1);
             Assert.Equal(6, behind.FontSize);              // antes, passar para trás do canto voltava a crescer
         });
     }
