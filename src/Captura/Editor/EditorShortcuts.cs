@@ -26,6 +26,7 @@ internal static class EditorShortcuts
         ("counter", "Contador numerado", EditorTool.Counter),
         ("spotlight", "Holofote", EditorTool.Spotlight),
         ("crop", "Recortar", EditorTool.Crop),
+        ("magnifier", "Lupa", EditorTool.Magnifier), // por último: nas teclas já gravadas, quem tinha o M continua com ele
     ];
 
     /// <summary>
@@ -47,6 +48,7 @@ internal static class EditorShortcuts
         ["counter"] = ["N"],
         ["spotlight"] = ["S"],
         ["crop"] = ["C"],
+        ["magnifier"] = ["M"],
     };
 
     /// <summary>A tecla como vai para o settings.json ("A", "7"); null se não serve para ferramenta.</summary>

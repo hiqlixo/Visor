@@ -75,6 +75,7 @@ public class ShottrTenTests
                 new ImageAnnotation(new Rect(100, 400, 200, 120), pastedSmall),
                 new CounterAnnotation(new Point(600, 600), 3, EditorPalette.Swatches[2], 15),
                 new SpotlightAnnotation(new Rect(820, 120, 300, 180), 2),
+                new MagnifierAnnotation(new Rect(300, 700, 120, 120), EditorPalette.Swatches[3], 0),
                 new FreehandAnnotation([new Point(5, 5), new Point(6.5, 9), new Point(20, 12)], Red, 5),
                 new TextAnnotation(new Point(50, 620), "Ação: \"conferir\"\nlinha 2", Colors.White, 26, TextLook.Box, "Georgia", Bold: false),
             ];

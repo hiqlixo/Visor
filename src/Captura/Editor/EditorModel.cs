@@ -20,6 +20,7 @@ internal enum EditorTool
     Counter,
     Spotlight,
     Crop,
+    Magnifier,
 }
 
 /// <summary>Pontas da ferramenta de seta: uma, duas ou nenhuma (linha).</summary>

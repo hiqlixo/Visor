@@ -108,7 +108,7 @@ internal sealed class AppSettings
 
     /// <summary>
     /// Ferramenta do editor → teclas (até duas; uma letra ou um número, sem Ctrl). Ferramentas: select, arrow, line,
-    /// rectangle, ellipse, pen, text, highlight, pixelate, erase, counter, spotlight, crop. Lista vazia = sem tecla.
+    /// rectangle, ellipse, pen, text, highlight, pixelate, erase, counter, spotlight, crop, magnifier. Lista vazia = sem tecla.
     /// </summary>
     public Dictionary<string, string[]> ToolKeys { get; set; } = Editor.EditorShortcuts.Defaults();
 

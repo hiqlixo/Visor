@@ -587,6 +587,76 @@ internal sealed record SpotlightAnnotation(Rect Rect, int Level = 1) : BoxAnnota
     }
 }
 
+/// <summary>
+/// Lupa: um círculo (ou elipse, puxada pelas alças com Shift) que mostra ampliado o pedaço da imagem em volta do
+/// centro dele, com uma borda na cor da barra. Amplia a imagem base, não as anotações; mover a lupa muda o que ela
+/// mostra. <paramref name="Level"/> (0 a 2, os tamanhos da barra) é o aumento: 1,5×, 2× e 3×.
+/// </summary>
+internal sealed record MagnifierAnnotation(Rect Rect, Color Color, int Level = 1) : BoxAnnotation(Rect)
+{
+    public static readonly double[] Zooms = [1.5, 2, 3];
+
+    private static readonly Brush Paper = Brush(Colors.White);
+
+    /// <summary>Fora da imagem não há o que ampliar.</summary>
+    public override bool GrowsCanvas => false;
+
+    public double Zoom => Zooms[Math.Clamp(Level, 0, Zooms.Length - 1)];
+
+    /// <summary>A borda acompanha o tamanho da lupa (de 2 a 8 px).</summary>
+    public double Border => Math.Clamp(Math.Min(Rect.Width, Rect.Height) / 30, 2, 8);
+
+    public override Rect Bounds
+    {
+        get
+        {
+            var bounds = Rect;
+            bounds.Inflate(Border / 2, Border / 2);
+            return bounds;
+        }
+    }
+
+    public override Annotation WithColor(Color color) => this with { Color = color };
+
+    public override Annotation WithSize(int level) => this with { Level = level };
+
+    public override bool HitTest(Point point, double tolerance)
+    {
+        double rx = Math.Max(1, Rect.Width / 2), ry = Math.Max(1, Rect.Height / 2);
+        var dx = (point.X - (Rect.X + rx)) / (rx + tolerance);
+        var dy = (point.Y - (Rect.Y + ry)) / (ry + tolerance);
+        return dx * dx + dy * dy <= 1;
+    }
+
+    /// <summary>Só a borda (como a elipse): com a ferramenta, clicar dentro de uma lupa faz outra.</summary>
+    public override bool HitStroke(Point point, double tolerance)
+    {
+        double rx = Math.Max(1, Rect.Width / 2), ry = Math.Max(1, Rect.Height / 2);
+        var dx = (point.X - (Rect.X + rx)) / rx;
+        var dy = (point.Y - (Rect.Y + ry)) / ry;
+        var off = Math.Abs(Math.Sqrt(dx * dx + dy * dy) - 1) * Math.Min(rx, ry);
+        return off <= Border / 2 + tolerance;
+    }
+
+    public override void Render(DrawingContext dc, ImagePixels image)
+    {
+        if (Rect.Width < 1 || Rect.Height < 1)
+            return;
+        var center = new Point(Rect.X + Rect.Width / 2, Rect.Y + Rect.Height / 2);
+        var lens = new EllipseGeometry(center, Rect.Width / 2, Rect.Height / 2);
+        lens.Freeze();
+        dc.PushClip(lens);
+        dc.DrawRectangle(Paper, null, Rect); // onde a imagem acaba (perto da borda), branco
+        var group = new DrawingGroup { Transform = new ScaleTransform(Zoom, Zoom, center.X, center.Y) };
+        RenderOptions.SetBitmapScalingMode(group, BitmapScalingMode.HighQuality);
+        using (var inner = group.Open())
+            inner.DrawImage(image.Bitmap, new Rect(0, 0, image.Width, image.Height));
+        dc.DrawDrawing(group);
+        dc.Pop();
+        dc.DrawEllipse(null, Stroke(Color, Border), center, Rect.Width / 2, Rect.Height / 2);
+    }
+}
+
 internal static class Spotlights
 {
     private static readonly Brush[] Dims = [FrozenDim(0x55), FrozenDim(0x8C), FrozenDim(0xC4)];

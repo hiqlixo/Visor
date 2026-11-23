@@ -345,6 +345,7 @@ internal static class EditSessions
             ["type"] = "counter", ["center"] = Pt(a.Center), ["number"] = a.Number, ["color"] = Hex(a.Color), ["radius"] = a.Radius,
         },
         SpotlightAnnotation a => new() { ["type"] = "spotlight", ["rect"] = Box(a.Rect), ["level"] = a.Level },
+        MagnifierAnnotation a => new() { ["type"] = "magnifier", ["rect"] = Box(a.Rect), ["color"] = Hex(a.Color), ["level"] = a.Level },
         FreehandAnnotation a => new()
         {
             ["type"] = "pen", ["points"] = Points(a.Points), ["color"] = Hex(a.Color), ["thickness"] = a.Thickness,
@@ -377,6 +378,7 @@ internal static class EditSessions
         "image" => new ImageAnnotation(Box(o["rect"]), loadPasted(FileName(o["image"]))),
         "counter" => new CounterAnnotation(Pt(o["center"]), Int(o["number"]), Hex(o["color"]), Num(o["radius"])),
         "spotlight" => new SpotlightAnnotation(Box(o["rect"]), Int(o["level"])),
+        "magnifier" => new MagnifierAnnotation(Box(o["rect"]), Hex(o["color"]), Int(o["level"])),
         "pen" => new FreehandAnnotation([.. o["points"]!.AsArray().Select(n => Pt(n))], Hex(o["color"]), Num(o["thickness"])),
         "text" => new TextAnnotation(Pt(o["position"]), o["text"]!.GetValue<string>(), Hex(o["color"]), Num(o["fontSize"]),
             Enum.Parse<TextLook>(o["look"]!.GetValue<string>()), o["font"]!.GetValue<string>(), o["bold"]!.GetValue<bool>(),
