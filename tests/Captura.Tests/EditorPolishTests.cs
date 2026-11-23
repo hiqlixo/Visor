@@ -108,10 +108,10 @@ public class EditorPolishTests
                 Assert.Equal("Georgia", text.Font);
                 Assert.False(text.Bold);
 
-                // Puxar o canto aumenta a letra.
+                // Shift + canto aumenta a letra (sem o Shift, o canto muda a largura).
                 var size = text.FontSize;
                 var corner = text.Bounds.BottomRight;
-                Drag(canvas, corner.X, corner.Y, corner.X + (corner.X - text.Bounds.X), corner.Y + (corner.Y - text.Bounds.Y));
+                Drag(canvas, corner.X, corner.Y, corner.X + (corner.X - text.Bounds.X), corner.Y + (corner.Y - text.Bounds.Y), shift: true);
                 Assert.InRange(((TextAnnotation)document.Annotations[0]).FontSize, size * 1.9, size * 2.1);
 
                 // Outro texto herda o estilo escolhido por último.
@@ -175,11 +175,11 @@ public class EditorPolishTests
         });
     }
 
-    internal static void Drag(EditorCanvas canvas, double x0, double y0, double x1, double y1)
+    internal static void Drag(EditorCanvas canvas, double x0, double y0, double x1, double y1, bool shift = false)
     {
         canvas.PointerDown(new Point(x0, y0));
         for (var i = 1; i <= 6; i++)
-            canvas.PointerMove(new Point(x0 + (x1 - x0) * i / 6, y0 + (y1 - y0) * i / 6), shift: false);
+            canvas.PointerMove(new Point(x0 + (x1 - x0) * i / 6, y0 + (y1 - y0) * i / 6), shift);
         canvas.PointerUp();
         EditorWindowTests.Pump();
     }

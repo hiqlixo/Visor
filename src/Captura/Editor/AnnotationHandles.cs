@@ -36,8 +36,8 @@ internal static class AnnotationHandles
         // Imagem colada: só os cantos, que mantêm a proporção (os lados a deformariam).
         ImageAnnotation image => [.. Box(image.Rect).Where(h => IsCorner(h.Item1))],
         BoxAnnotation box => Box(box.Rect),
-        // Texto: os quatro cantos mudam o tamanho da letra (o canto oposto fica parado).
-        TextAnnotation text => [.. Box(text.Bounds).Where(h => IsCorner(h.Item1))],
+        // Texto: os lados e os cantos mudam a largura da caixa (as linhas quebram); Shift + canto muda a letra.
+        TextAnnotation text => [.. Box(text.Bounds).Where(h => h.Item1 is not (Handle.Top or Handle.Bottom))],
         CounterAnnotation counter => [(Handle.Scale, counter.Center + new Vector(counter.Radius, counter.Radius) * 0.7071)],
         _ => [],
     };
@@ -72,7 +72,8 @@ internal static class AnnotationHandles
         LineAnnotation line when handle == Handle.Start => line with { From = shift ? Geometry2D.SnapAngle(line.To, point) : point },
         LineAnnotation line when handle == Handle.End => line with { To = shift ? Geometry2D.SnapAngle(line.From, point) : point },
         BoxAnnotation box => box with { Rect = Resize(box.Rect, handle, point, keepRatio: box is ImageAnnotation ? !shift : shift) },
-        TextAnnotation text when handle == Handle.Scale || IsCorner(handle) => ScaleText(text, handle, point),
+        TextAnnotation text when handle == Handle.Scale || (shift && IsCorner(handle)) => ScaleText(text, handle, point),
+        TextAnnotation text when handle is Handle.Left or Handle.Right || IsCorner(handle) => Rewrap(text, handle, point),
         CounterAnnotation counter when handle == Handle.Scale =>
             counter with { Radius = Math.Clamp((point - counter.Center).Length, 6, 240) },
         _ => original,
@@ -146,7 +147,26 @@ internal static class AnnotationHandles
     }
 
     /// <summary>
-    /// Puxar um canto do texto muda o tamanho da letra na mesma proporção, e o canto oposto fica onde estava (como
+    /// Puxar um lado (ou um canto) do texto muda a largura da caixa, e as linhas quebram de novo entre as palavras; o
+    /// tamanho da letra fica. O lado oposto fica parado; a altura acompanha o número de linhas.
+    /// </summary>
+    private static TextAnnotation Rewrap(TextAnnotation text, Handle handle, Point point)
+    {
+        var bounds = text.Bounds;
+        var inner = text.TextRect();
+        if (handle is Handle.Left or Handle.TopLeft or Handle.BottomLeft)
+        {
+            // A borda do estilo (contorno, etiqueta) fica por fora: o ponto é a borda de fora, a conta é por dentro.
+            var right = inner.Right;
+            var left = Math.Min(point.X + (inner.Left - bounds.Left), right - text.MinWidth);
+            return text with { Position = new Point(left, text.Position.Y), Width = right - left };
+        }
+        var width = Math.Max(point.X - (bounds.Right - inner.Right) - inner.Left, text.MinWidth);
+        return text with { Width = width };
+    }
+
+    /// <summary>
+    /// Shift + canto do texto muda o tamanho da letra na mesma proporção, e o canto oposto fica onde estava (como
     /// redimensionar uma caixa). Conta só o quanto o ponto andou na direção da diagonal: passar para trás do canto
     /// oposto diminui, não aumenta de novo. <see cref="Handle.Scale"/> é o canto de baixo à direita.
     /// </summary>
@@ -158,7 +178,9 @@ internal static class AnnotationHandles
         if (diagonal.LengthSquared < 1)
             return text;
         var ratio = Vector.Multiply(point - anchor, diagonal) / diagonal.LengthSquared;
-        var scaled = text with { FontSize = Math.Clamp(text.FontSize * ratio, 6, 400) };
+        var size = Math.Clamp(text.FontSize * ratio, 6, 400);
+        // A caixa com largura cresce junto, para as linhas quebrarem nos mesmos lugares.
+        var scaled = text with { FontSize = size, Width = text.Width * (size / text.FontSize) };
         return scaled with { Position = scaled.Position + (anchor - Diagonal(scaled.Bounds, handle).Anchor) };
     }
 

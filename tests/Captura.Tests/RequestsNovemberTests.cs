@@ -301,19 +301,51 @@ public class RequestsNovemberTests
     }
 
     [Fact]
-    public void EveryTextCornerScalesTheLetterAndTheOppositeStays()
+    public void ShiftAndATextCornerScalesTheLetterAndTheOppositeStays()
     {
         Sta.Run(() =>
         {
             var text = new TextAnnotation(new Point(100, 100), "Texto", System.Windows.Media.Colors.Red, 40);
-            Assert.Equal(4, AnnotationHandles.Of(text).Count);
+            Assert.Equal(6, AnnotationHandles.Of(text).Count); // os quatro cantos e os dois lados
             var b = text.Bounds;
-            var doubled = (TextAnnotation)AnnotationHandles.Drag(text, Handle.TopLeft, b.TopLeft - (b.BottomRight - b.TopLeft), shift: false, snap: 1);
+            var doubled = (TextAnnotation)AnnotationHandles.Drag(text, Handle.TopLeft, b.TopLeft - (b.BottomRight - b.TopLeft), shift: true, snap: 1);
             Assert.InRange(doubled.FontSize, 79, 81);
             Assert.True((doubled.Bounds.BottomRight - b.BottomRight).Length < 0.01, "o canto de baixo à direita fica parado");
-            var half = (TextAnnotation)AnnotationHandles.Drag(text, Handle.BottomLeft, b.BottomLeft + (b.TopRight - b.BottomLeft) * 0.5, shift: false, snap: 1);
+            var half = (TextAnnotation)AnnotationHandles.Drag(text, Handle.BottomLeft, b.BottomLeft + (b.TopRight - b.BottomLeft) * 0.5, shift: true, snap: 1);
             Assert.InRange(half.FontSize, 19.5, 20.5);
             Assert.True((half.Bounds.TopRight - b.TopRight).Length < 0.01, "o canto de cima à direita fica parado");
+        });
+    }
+
+    [Fact]
+    public void TextSidesChangeTheWidthAndTheLinesWrap()
+    {
+        Sta.Run(() =>
+        {
+            var text = new TextAnnotation(new Point(100, 100), "Uma frase com várias palavras", System.Windows.Media.Colors.Red, 30);
+            var b = text.Bounds;
+            // O lado direito puxado até um terço: a letra fica, a caixa estreita e o texto desce em mais linhas.
+            var narrow = (TextAnnotation)AnnotationHandles.Drag(text, Handle.Right, new Point(b.Left + b.Width / 3, b.Top + b.Height / 2), shift: false, snap: 1);
+            Assert.Equal(30, narrow.FontSize);
+            Assert.NotNull(narrow.Width);
+            Assert.True(narrow.Bounds.Width < b.Width * 0.45, $"largura {narrow.Bounds.Width} de {b.Width}");
+            Assert.True(narrow.Bounds.Height > b.Height * 2.5, $"altura {narrow.Bounds.Height} de {b.Height}: não quebrou");
+            Assert.Equal(b.Left, narrow.Bounds.Left, 3); // o lado esquerdo fica
+
+            // O canto sem Shift faz o mesmo que o lado; o lado esquerdo deixa o direito parado.
+            var corner = (TextAnnotation)AnnotationHandles.Drag(text, Handle.BottomRight, new Point(b.Left + b.Width / 3, b.Bottom + 50), shift: false, snap: 1);
+            Assert.Equal(narrow, corner);
+            var fromLeft = (TextAnnotation)AnnotationHandles.Drag(text, Handle.Left, new Point(b.Right - b.Width / 3, b.Top), shift: false, snap: 1);
+            Assert.Equal(b.Right, fromLeft.Bounds.Right, 3);
+            Assert.True(fromLeft.Bounds.Height > b.Height * 2.5);
+
+            // Nunca mais estreita que uma letra e meia; a largura vai junto com a letra no Shift + canto.
+            var tiny = (TextAnnotation)AnnotationHandles.Drag(text, Handle.Right, new Point(b.Left - 500, b.Top), shift: false, snap: 1);
+            Assert.Equal(tiny.MinWidth, tiny.Width);
+            var nb = narrow.Bounds;
+            var bigger = (TextAnnotation)AnnotationHandles.Drag(narrow, Handle.BottomRight, nb.BottomRight + (nb.BottomRight - nb.TopLeft), shift: true, snap: 1);
+            Assert.InRange(bigger.Width!.Value / narrow.Width!.Value, 1.95, 2.05);
+            Assert.InRange(bigger.Bounds.Height / nb.Height, 1.9, 2.1); // as mesmas linhas
         });
     }
 
@@ -332,26 +364,62 @@ public class RequestsNovemberTests
                 var box = window.ActiveTextBox!;
                 box.Text = "Alças";
                 EditorWindowTests.Pump();
-                Assert.Equal(5, window.TextGrips.Count); // mover e os quatro cantos
+                Assert.Equal(7, window.TextGrips.Count); // mover, os quatro cantos e os dois lados
                 window.MoveTypedText(box, new Point(420, 380));
                 var size = EditorPalette.TextSize[canvas.SizeLevel];
                 var diagonal = window.TypedBox(box);
-                // O canto de baixo à direita puxado o tamanho da caixa: a letra dobra, o de cima à esquerda fica.
-                window.ScaleTypedText(box, Handle.BottomRight, new Point(420, 380), size, diagonal, diagonal);
+                var width = window.TypedWidth(box);
+                Assert.Equal(TextWrapping.NoWrap, box.TextWrapping); // sem largura, a caixa segue o texto
+                // Shift + canto de baixo à direita puxado o tamanho da caixa: a letra dobra, o de cima à esquerda fica.
+                window.ScaleTypedText(box, Handle.BottomRight, new Point(420, 380), size, width, diagonal, diagonal);
                 EditorWindowTests.Pump();
-                // O de cima à esquerda puxado de volta até a metade: a letra volta, e o de baixo à direita fica.
+                // Shift + o de cima à esquerda puxado de volta até a metade: a letra volta, e o de baixo à direita fica.
                 var grown = window.TypedBox(box);
                 var bottomRight = new Point(420, 380) + grown;
-                window.ScaleTypedText(box, Handle.TopLeft, new Point(420, 380), size * 2, grown, grown / 2);
+                window.ScaleTypedText(box, Handle.TopLeft, new Point(420, 380), size * 2, width, grown, grown / 2);
                 Assert.InRange(window.TypedText.Size, size * 0.95, size * 1.05);
                 var back = window.TypedText.Position + grown / 2;
                 Assert.InRange((back - bottomRight).Length, 0, 1);
-                window.ScaleTypedText(box, Handle.BottomRight, new Point(420, 380), size, diagonal, diagonal);
+                window.ScaleTypedText(box, Handle.BottomRight, new Point(420, 380), size, width, diagonal, diagonal);
                 window.CommitText();
                 var text = (TextAnnotation)window.Document.Annotations[0];
                 Assert.Equal(new Point(420, 380), text.Position);
                 Assert.InRange(text.FontSize, size * 1.9, size * 2.1);
+                Assert.Null(text.Width); // só a letra mudou: a caixa continua seguindo o texto
                 Assert.Empty(window.TextGrips);
+
+                // Clicar no texto edita; o lado direito puxado para a esquerda estreita a caixa, e as linhas quebram.
+                var middle = new Point(text.Bounds.X + text.Bounds.Width / 2, text.Bounds.Y + text.Bounds.Height / 2);
+                canvas.PointerDown(middle);
+                canvas.PointerUp();
+                EditorWindowTests.Pump();
+                box = window.ActiveTextBox!;
+                box.Text = "Uma frase com várias palavras";
+                EditorWindowTests.Pump();
+                var oneLine = box.ActualHeight;
+                width = window.TypedWidth(box);
+                window.WidenTypedText(box, Handle.Right, text.Position, width, -width * 0.7);
+                EditorWindowTests.Pump();
+                Assert.Equal(TextWrapping.Wrap, box.TextWrapping);
+                Assert.True(box.ActualHeight > oneLine * 1.8, $"a caixa não quebrou ({box.ActualHeight} de {oneLine})");
+                Assert.Equal(text.Position, window.TypedText.Position); // o lado esquerdo fica
+                window.CommitText();
+                var wrapped = (TextAnnotation)window.Document.Annotations[0];
+                Assert.Equal(width * 0.3, wrapped.Width!.Value, 3);
+                Assert.Equal(text.FontSize, wrapped.FontSize);
+                Assert.True(wrapped.Bounds.Height > text.Bounds.Height * 1.8, "o texto pronto quebra como a caixa");
+
+                // O lado esquerdo puxado para a esquerda alarga e deixa o direito parado.
+                canvas.PointerDown(new Point(wrapped.Bounds.X + 20, wrapped.Bounds.Y + wrapped.Bounds.Height / 2)); // longe da alça do lado
+                canvas.PointerUp();
+                EditorWindowTests.Pump();
+                box = window.ActiveTextBox!;
+                Assert.Equal(wrapped.Width, window.TypedWidth(box)); // reabrir mantém a largura
+                window.WidenTypedText(box, Handle.Left, wrapped.Position, wrapped.Width!.Value, -40);
+                window.CommitText();
+                var wider = (TextAnnotation)window.Document.Annotations[0];
+                Assert.Equal(wrapped.Width!.Value + 40, wider.Width!.Value, 3);
+                Assert.Equal(wrapped.Position.X - 40, wider.Position.X, 3);
             }
             finally
             {

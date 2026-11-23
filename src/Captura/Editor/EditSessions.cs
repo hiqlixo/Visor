@@ -352,7 +352,7 @@ internal static class EditSessions
         TextAnnotation a => new()
         {
             ["type"] = "text", ["position"] = Pt(a.Position), ["text"] = a.Text, ["color"] = Hex(a.Color), ["fontSize"] = a.FontSize,
-            ["look"] = a.Look.ToString(), ["font"] = a.Font, ["bold"] = a.Bold,
+            ["look"] = a.Look.ToString(), ["font"] = a.Font, ["bold"] = a.Bold, ["width"] = a.Width,
         },
         _ => throw new NotSupportedException($"Anotação sem formato para guardar: {annotation.GetType().Name}"),
     };
@@ -379,7 +379,8 @@ internal static class EditSessions
         "spotlight" => new SpotlightAnnotation(Box(o["rect"]), Int(o["level"])),
         "pen" => new FreehandAnnotation([.. o["points"]!.AsArray().Select(n => Pt(n))], Hex(o["color"]), Num(o["thickness"])),
         "text" => new TextAnnotation(Pt(o["position"]), o["text"]!.GetValue<string>(), Hex(o["color"]), Num(o["fontSize"]),
-            Enum.Parse<TextLook>(o["look"]!.GetValue<string>()), o["font"]!.GetValue<string>(), o["bold"]!.GetValue<bool>()),
+            Enum.Parse<TextLook>(o["look"]!.GetValue<string>()), o["font"]!.GetValue<string>(), o["bold"]!.GetValue<bool>(),
+            o["width"] is { } width ? Num(width) : null),
         var type => throw new FormatException($"Tipo de anotação desconhecido: {type}"),
     };
 
