@@ -34,12 +34,13 @@ internal sealed class SelectionSession
     private bool _ctrlReleased;      // o Ctrl do atalho (Ctrl+Shift+2) já foi solto: só depois ele deixa o ponteiro lento
     private bool _done;
 
-    private SelectionSession(ScreenSnapshot snapshot, Stopwatch clock, SelectionMode mode, string? hint)
+    private SelectionSession(ScreenSnapshot snapshot, Stopwatch clock, SelectionMode mode, string? hint, bool smart = true)
     {
         Snapshot = snapshot;
         _clock = clock;
         Mode = mode;
-        Hint = hint ?? DefaultHint(mode);
+        Smart = smart && SmartAreas && mode == SelectionMode.Area;
+        Hint = hint ?? DefaultHint(mode, Smart);
         LoupeVisible = !LoupeHidden;
     }
 
@@ -53,6 +54,16 @@ internal sealed class SelectionSession
 
     public static Action<bool>? LoupeHiddenChanged { get; set; }
 
+    /// <summary>
+    /// Reconhecer áreas (<see cref="SmartArea"/>): o encaixe começa na menor caixa em volta do mouse (um botão, um
+    /// cartão), e a roda passa para a maior, a janela e o monitor. Desligado (configurações), só a janela, como antes.
+    /// O App põe a opção; os testes ligam e desligam à vontade.
+    /// </summary>
+    public static bool SmartAreas { get; set; } = true;
+
+    /// <summary>Esta seleção reconhece áreas (só a de área; a da captura com rolagem encaixa nas áreas que rolam).</summary>
+    public bool Smart { get; }
+
     /// <summary>A lupa desta seleção (L liga e desliga).</summary>
     public bool LoupeVisible { get; private set; } = true;
 
@@ -63,9 +74,10 @@ internal sealed class SelectionSession
 
     /// <param name="clock">Iniciado no atalho, para medir quanto a seleção demora a aparecer.</param>
     /// <param name="hint">Dica própria (ex.: no OCR); sem ela, a padrão do modo.</param>
-    public static Task<SelectionResult?> RunAsync(ScreenSnapshot snapshot, Stopwatch clock, SelectionMode mode = SelectionMode.Area, string? hint = null)
+    /// <param name="smart">Reconhecer áreas além das janelas (desligado na captura com rolagem).</param>
+    public static Task<SelectionResult?> RunAsync(ScreenSnapshot snapshot, Stopwatch clock, SelectionMode mode = SelectionMode.Area, string? hint = null, bool smart = true)
     {
-        var session = new SelectionSession(snapshot, clock, mode, hint);
+        var session = new SelectionSession(snapshot, clock, mode, hint, smart);
         session.Open();
         return session._result.Task;
     }
@@ -80,10 +92,11 @@ internal sealed class SelectionSession
     /// </summary>
     internal bool Detached { get; private init; }
 
-    private static string DefaultHint(SelectionMode mode) => mode switch
+    private static string DefaultHint(SelectionMode mode, bool smart) => mode switch
     {
         SelectionMode.Color => "Clique para copiar a cor   ·   Setas: 1 px   ·   Z: ampliar   ·   Ctrl: devagar   ·   Esc: cancelar",
         SelectionMode.Measure => "A régua mede até a cor mudar   ·   Arraste para medir uma área   ·   Clique copia a medida   ·   Z: ampliar   ·   Esc: cancelar",
+        _ when smart => "Arraste para selecionar   ·   Clique: a área marcada   ·   Roda: área maior ou menor   ·   Enter: tela   ·   C: copiar cor   ·   Espaço: mover   ·   Shift: quadrado   ·   Z: ampliar   ·   Ctrl: devagar   ·   L: lupa   ·   Esc: cancelar",
         _ => "Arraste para selecionar   ·   Clique: janela   ·   Enter: tela   ·   C: copiar cor   ·   Espaço: mover   ·   Shift: quadrado   ·   Z: ampliar   ·   Ctrl: devagar   ·   L: lupa   ·   Esc: cancelar",
     };
 

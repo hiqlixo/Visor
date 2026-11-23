@@ -74,6 +74,9 @@ internal sealed class SettingsWindow : DarkDialog
         ("F11", "tela cheia no editor", false),
     ];
 
+    private const string ToolNote = "Clique numa caixa e aperte uma letra ou um número. Delete apaga; Esc desiste. Vale nos editores a partir da próxima tecla."
+        + " Uma tecla de ferramenta ganha das fixas do editor: 1 a 6 são as cores (quando nenhuma ferramenta usa o número), 7 a cor própria, F a moldura, I as informações.";
+
     private const string DefaultNote = "Clique numa caixa e aperte a combinação. Delete apaga; Esc desiste. Cada ação aceita até dois atalhos.";
 
     private static SettingsWindow? _open;
@@ -83,6 +86,8 @@ internal sealed class SettingsWindow : DarkDialog
     private readonly List<(string Action, HotkeyBox Box)> _boxes = [];
     private readonly TextBlock _folder;
     private readonly TextBlock _hotkeyNote;
+    private readonly TextBlock _toolNote;
+    private readonly List<(string Tool, HotkeyBox Box)> _toolBoxes = [];
     private readonly FrameworkElement _thumbnailRow;
     private readonly FrameworkElement _qualityRow;
     private readonly TextBox _fileName;
@@ -166,6 +171,9 @@ internal sealed class SettingsWindow : DarkDialog
             "Só o monitor onde está o mouse, ou todos juntos numa imagem só. Na seleção de área, Enter também pega o monitor do mouse.",
             MakeChoice(["Monitor do mouse", "Todos os monitores"], settings.FullScreenAllMonitors ? 1 : 0,
                 i => Change(s => s.FullScreenAllMonitors = i == 1))));
+        page.Children.Add(Row("Reconhecer áreas na seleção",
+            "Com o mouse parado, a seleção marca a caixa em volta dele (um botão, um campo, um cartão): o clique pega essa área, e a roda do mouse passa para as maiores, a janela e a tela. Desligado, o clique pega a janela.",
+            Switch(settings.SmartSelection, on => Change(s => s.SmartSelection = on))));
         UpdateThumbnailRow();
         UpdateQualityRow();
 
@@ -197,6 +205,19 @@ internal sealed class SettingsWindow : DarkDialog
             Margin = new Thickness(2, 8, 0, 0),
         };
         page.Children.Add(_hotkeyNote);
+
+        page.Children.Add(Section("Teclas das ferramentas do editor"));
+        page.Children.Add(BuildToolKeys());
+        _toolNote = new TextBlock
+        {
+            Text = ToolNote,
+            Foreground = Theme.Faint,
+            FontSize = 12,
+            TextWrapping = TextWrapping.Wrap,
+            Margin = new Thickness(2, 8, 0, 0),
+        };
+        page.Children.Add(_toolNote);
+        page.Children.Add(Buttons(("Voltar às teclas de fábrica", ResetToolKeys)));
 
         page.Children.Add(Section("Sistema"));
         var autostart = Switch(settings.StartWithWindows, on => Change(s => s.StartWithWindows = on));
@@ -388,6 +409,83 @@ internal sealed class SettingsWindow : DarkDialog
                 + " (como / ? ° ¹ ² ³ £ ¢ ¬ §) de todos os programas.";
         }
         UpdateNote();
+    }
+
+    // Teclas das ferramentas do editor
+
+    private Border BuildToolKeys()
+    {
+        var list = new StackPanel();
+        for (var i = 0; i < EditorShortcuts.Tools.Length; i++)
+        {
+            var (id, label, _) = EditorShortcuts.Tools[i];
+            var keys = _settings.ToolKeys.GetValueOrDefault(id) ?? [];
+            var grid = new Grid { Margin = new Thickness(16, 7, 12, 7) };
+            grid.ColumnDefinitions.Add(new ColumnDefinition());
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(120) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(120) });
+            grid.Children.Add(new TextBlock { Text = label, VerticalAlignment = VerticalAlignment.Center });
+            for (var slot = 0; slot < 2; slot++)
+            {
+                var box = new HotkeyBox(slot < keys.Length ? keys[slot] : null, singleKey: true) { Margin = new Thickness(8, 0, 0, 0) };
+                box.Recorded += OnToolKeyRecorded;
+                Grid.SetColumn(box, slot + 1);
+                grid.Children.Add(box);
+                _toolBoxes.Add((id, box));
+            }
+            if (i > 0)
+                list.Children.Add(new Border { Height = 1, Background = Theme.Line, Margin = new Thickness(16, 0, 16, 0) });
+            list.Children.Add(grid);
+        }
+        return Card(list, new Thickness(0, 0, 0, 0));
+    }
+
+    /// <summary>As caixas das teclas das ferramentas (para os testes).</summary>
+    internal IReadOnlyList<(string Tool, HotkeyBox Box)> ToolKeyBoxes => _toolBoxes;
+
+    private void OnToolKeyRecorded(HotkeyBox recorded)
+    {
+        var tool = _toolBoxes.First(b => b.Box == recorded).Tool;
+        // A mesma tecla em outra ferramenta sai de lá (uma tecla, uma ferramenta).
+        string? movedFrom = null;
+        foreach (var (other, box) in _toolBoxes)
+        {
+            if (box != recorded && recorded.Value is not null && box.Value == recorded.Value)
+            {
+                box.Clear();
+                if (other != tool)
+                    movedFrom = EditorShortcuts.Tools.First(t => t.Id == other).Label;
+            }
+        }
+        SaveToolKeys();
+        var label = EditorShortcuts.Tools.First(t => t.Id == tool).Label;
+        _toolNote.Text = recorded.Value is null ? "Tecla apagada."
+            : movedFrom is not null ? $"{recorded.Value} saiu de \"{movedFrom}\" e agora é de \"{label}\"."
+            : $"Pronto: {recorded.Value} escolhe \"{label}\" no editor.";
+        _toolNote.Foreground = Theme.Dim;
+    }
+
+    private void SaveToolKeys()
+    {
+        var keys = new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (id, _, _) in EditorShortcuts.Tools)
+            keys[id] = [.. _toolBoxes.Where(b => b.Tool == id && b.Box.Value is not null).Select(b => b.Box.Value!)];
+        Change(s => s.ToolKeys = keys);
+    }
+
+    private void ResetToolKeys()
+    {
+        var defaults = EditorShortcuts.Defaults();
+        foreach (var (id, _, _) in EditorShortcuts.Tools)
+        {
+            var boxes = _toolBoxes.Where(b => b.Tool == id).Select(b => b.Box).ToList();
+            var keys = defaults[id];
+            for (var slot = 0; slot < boxes.Count; slot++)
+                boxes[slot].SetValue(slot < keys.Length ? keys[slot] : null);
+        }
+        SaveToolKeys();
+        _toolNote.Text = "As teclas voltaram às de fábrica (1 ou V na seleção).";
+        _toolNote.Foreground = Theme.Dim;
     }
 
     /// <summary>Ctrl+Alt (sem Shift nem Win) com letra, número ou tecla de símbolo: o AltGr de muitos teclados.</summary>

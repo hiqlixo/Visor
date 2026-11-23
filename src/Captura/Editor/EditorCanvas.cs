@@ -31,6 +31,7 @@ internal sealed class EditorCanvas : FrameworkElement
     private int? _hiddenIndex;
     private Vector _move;
     private bool _moving;               // arrastando a anotação selecionada
+    private int? _editOnClick;          // ferramenta de texto num texto: soltar sem arrastar edita (arrastando, move)
     private Handle _handle;             // alça sendo arrastada
     private Annotation? _handleStart;   // a anotação como estava quando a alça foi pega
     private Annotation? _handlePreview; // e como fica com a alça onde está agora
@@ -173,6 +174,9 @@ internal sealed class EditorCanvas : FrameworkElement
 
     private double HitTolerance => 4 / DipsPerPixel;
 
+    /// <summary>Até quanto (em pixels da imagem) um arrasto ainda conta como clique.</summary>
+    private double ClickSlop => 3 / DipsPerPixel;
+
     private double BendSnap => 6 / DipsPerPixel;
 
     // O canto do elemento é o da moldura, ou o da tela (o recorte, aumentado pelas anotações de fora).
@@ -251,6 +255,7 @@ internal sealed class EditorCanvas : FrameworkElement
         _move = default;
         _moving = false;
         _duplicating = false;
+        _editOnClick = null;
         _stroke = null;
         _handle = Handle.None;
         _handleStart = _handlePreview = null;
@@ -377,11 +382,14 @@ internal sealed class EditorCanvas : FrameworkElement
             return false;
         if (_tool == EditorTool.Text)
         {
-            // Clicar num texto que já existe edita esse texto.
-            if (HitTest(p) is int hit && _document.Annotations[hit] is TextAnnotation existing)
-                TextRequested?.Invoke(existing.Position, hit);
-            else
-                TextRequested?.Invoke(p, null);
+            // Num texto que já existe: arrastar move (sem voltar à seleção), e um clique sem arrastar edita.
+            if (HitTest(p) is int hit && _document.Annotations[hit] is TextAnnotation)
+            {
+                Select(hit);
+                _editOnClick = hit;
+                return StartMove(p, duplicate);
+            }
+            TextRequested?.Invoke(p, null);
             return false;
         }
         if (_tool == EditorTool.Select)
@@ -520,6 +528,7 @@ internal sealed class EditorCanvas : FrameworkElement
         _dragging = false;
         if (IsMouseCaptured)
             ReleaseMouseCapture();
+        int? editText = null;
 
         if (_pick is not null)
         {
@@ -548,7 +557,12 @@ internal sealed class EditorCanvas : FrameworkElement
         }
         else if (_moving)
         {
-            if (_selected is int index && _move.Length > 0)
+            // Texto com a ferramenta de texto: soltou quase no lugar, é um clique (editar); senão, moveu.
+            if (_editOnClick is int clicked && _move.Length < ClickSlop)
+            {
+                editText = clicked;
+            }
+            else if (_selected is int index && _move.Length > 0)
             {
                 var moved = _document.Annotations[index].Offset(_move);
                 if (_duplicating)
@@ -563,6 +577,7 @@ internal sealed class EditorCanvas : FrameworkElement
             }
             _moving = false;
             _duplicating = false;
+            _editOnClick = null;
         }
         else if (_tool == EditorTool.Crop && _cropPreview is { } area)
         {
@@ -586,6 +601,8 @@ internal sealed class EditorCanvas : FrameworkElement
         _cropPreview = null;
         _move = default;
         InvalidateVisual();
+        if (editText is int edit && edit < _document.Annotations.Count && _document.Annotations[edit] is TextAnnotation text)
+            TextRequested?.Invoke(text.Position, edit);
     }
 
     /// <summary>O cursor diz o que o clique vai fazer: alça (redimensionar), traço da selecionada (mover) ou a ferramenta.</summary>
@@ -613,7 +630,8 @@ internal sealed class EditorCanvas : FrameworkElement
         Cursor = _tool switch
         {
             EditorTool.Select => HitTest(p) is null ? Cursors.Arrow : Cursors.SizeAll,
-            EditorTool.Text => Cursors.IBeam,
+            // Em cima de um texto: arrastar move, clicar edita.
+            EditorTool.Text => HitTest(p) is int hit && _document.Annotations[hit] is TextAnnotation ? Cursors.SizeAll : Cursors.IBeam,
             _ => Cursors.Cross,
         };
     }

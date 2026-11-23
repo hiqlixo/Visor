@@ -368,6 +368,8 @@ public partial class App : Application
         EditorWindow.CloseAction = _settings.EditorClose;
         EditorWindow.JoinOcrLines = _settings.OcrJoinLines;
         EditorWindow.OcrLanguage = _settings.OcrDictionary();
+        EditorWindow.ToolShortcuts = _settings.ToolKeys;
+        Selection.SelectionSession.SmartAreas = _settings.SmartSelection;
         // Reabrir capturas com as anotações editáveis; desligado, as edições guardadas são apagadas.
         var edits = Path.Combine(AppPaths.DataDir, "edicoes");
         EditSessions.Folder = _settings.KeepEdits ? edits : null;
