@@ -10,6 +10,10 @@ Lembrete: se outro programa já usa o PrtSc, os atalhos do Visor são Ctrl+Shift
 
 ## ⭐ Novidades de 23/11 (versão 1.6.0; teste estas primeiro)
 
+- [ ] **Lupa (1.6.5):** no editor, escolha a lupa (**M**, o ícone de lupa depois do holofote) e arraste sobre um texto pequeno: sai um círculo que mostra ampliado o que está embaixo dele. Mova o círculo: ele amplia o novo ponto. Os três tamanhos da barra mudam o aumento (1,5×, 2× e 3×) e a cor muda a borda. Pelos cantos, a lupa cresce e continua redonda (com Shift, vira elipse).
+- [ ] **Imprimir (1.6.5):** o botão da impressora na barra de cima (ou **Ctrl+P**, ou o clique direito → "Imprimir…") abre a janela de impressão do Windows. Escolha "Microsoft Print to PDF": o PDF tem a imagem com as anotações, centralizada; print largo sugere a folha deitada.
+- [ ] **Barra mais limpa (1.6.5):** os botões "Fixar na tela" (alfinete) e o de arrastar (três risquinhos) saíram da barra do editor. Fixar continua na miniatura e nas capturas recentes; arrastar para outro app, pela miniatura ou pelas recentes.
+
 - [ ] **Reconhecer áreas:** na seleção de área (Ctrl+Shift+2), pare o mouse sobre um botão do Chrome ou do Explorer: a moldura azul marca só o botão. Gire a roda para cima: passa para o painel em volta, depois a janela inteira e a tela; para baixo, volta. Clique: a captura é a área marcada. Em cima de uma foto ou vídeo, fica a janela. Em Configurações → "Reconhecer áreas na seleção" desligado, o clique volta a pegar a janela.
 - [ ] **Salvar e fechar:** no editor, o botão da direita agora diz "Salvar e fechar": grava, copia a imagem editada (1.6.4: cole no WhatsApp e confira as anotações) e fecha a janela. Ctrl+S continua só gravando. Numa foto do PC fora da pasta das capturas, a pergunta "Substituir?" com Cancelar deixa a janela aberta.
 - [ ] **1 = seleção:** no editor, a tecla **1** volta para a seleção (o "mouse"); V também. Os números 2 a 6 continuam nas cores; o vermelho fica no clique (ou tire o 1 da seleção nas configurações e ele volta ao vermelho).
@@ -35,7 +39,7 @@ Lembrete: se outro programa já usa o PrtSc, os atalhos do Visor são Ctrl+Shift
 
 - [ ] **Tela inteira de um monitor:** com o mouse no monitor da direita, Ctrl+Shift+1. A captura tem só aquele monitor; com o mouse no outro, só o outro. Em Configurações → "Tela inteira com mais de um monitor" → **Todos os monitores**, volta a sair uma imagem com os dois.
 - [ ] **Reabrir com as anotações:** capture uma área, ponha uma seta e uma etiqueta com um erro de digitação e feche com Esc. Abra a mesma captura pelas recentes (clique esquerdo na bandeja) ou com Ctrl+Shift+9: a seta e a etiqueta voltam selecionáveis, e aparece o aviso "As 2 anotações da última edição voltaram". Corrija o texto e copie. **Ctrl+Z** logo depois de abrir mostra a captura sem as anotações.
-- [ ] **Arrastar depois de reabrir:** numa captura reaberta com anotações, arraste pelo botão de arrastar para o WhatsApp ou o Chrome: chega a imagem **com** as anotações (o arquivo da pasta continua sem elas).
+- [ ] **Arrastar depois de reabrir:** numa captura reaberta com anotações, copie (Ctrl+C) e cole no WhatsApp ou no Chrome: chega a imagem **com** as anotações (o arquivo da pasta continua sem elas).
 - [ ] **Copiar e salvar:** em Configurações → "Ao fechar o editor de uma captura" → **Copiar e salvar**, anote e feche. O arquivo da pasta fica com as anotações; reabrindo, elas continuam móveis (não "grudadas" na imagem). Volte a opção para **Copiar**.
 - [ ] **Arquivo mudado por fora:** abra uma captura reaberta com anotações no Paint, risque algo e salve. Reabrindo no Visor, aparece o arquivo do Paint, sem as anotações antigas por cima.
 - [ ] **Desligar:** em Configurações, desligue "Reabrir capturas com as anotações editáveis" e reabra uma captura anotada: volta sem anotações. Ligue de novo.
@@ -136,7 +140,7 @@ Lembrete: se outro programa já usa o PrtSc, os atalhos do Visor são Ctrl+Shift
 - [ ] Ctrl+Shift+4 sobre um QR code: copia o conteúdo (o link).
 - [ ] **Ctrl+Shift+5 (conta-gotas):** clicar copia a cor (#RRGGBB).
 - [ ] **Ctrl+Shift+6 (régua):** passar o mouse mostra a medida até a cor mudar; clicar copia "largura × altura"; arrastar mede um retângulo.
-- [ ] **Imagem fixada na tela** (pela miniatura ou pelo editor): arrastar move; roda do mouse muda o tamanho; Ctrl+roda deixa transparente; Ctrl+C copia; 0 volta ao normal; Esc ou duplo clique fecha.
+- [ ] **Imagem fixada na tela** (pela miniatura): arrastar move; roda do mouse muda o tamanho; Ctrl+roda deixa transparente; Ctrl+C copia; 0 volta ao normal; Esc ou duplo clique fecha.
 
 ## 5. ⭐ Captura com rolagem
 
@@ -156,7 +160,7 @@ Lembrete: se outro programa já usa o PrtSc, os atalhos do Visor são Ctrl+Shift
 - [ ] **Borracha (B)** sobre um texto num fundo liso: o texto some sem deixar mancha.
 - [ ] **Moldura (F ou botão):** os fundos do painel (degradês, cores lisas e "Da imagem"); Ctrl+Z tira.
 - [ ] **Ctrl+Shift+C** copia o texto da imagem.
-- [ ] Copiar (**Ctrl+C**), Salvar (**Ctrl+S**), Salvar como PNG ou JPG (**Ctrl+Shift+S**) e o botão de arrastar para outro app.
+- [ ] Copiar (**Ctrl+C**), Salvar (**Ctrl+S**), Salvar como PNG ou JPG (**Ctrl+Shift+S**) e Imprimir (**Ctrl+P** ou o botão da impressora; escolha "Microsoft Print to PDF" para testar sem papel).
 - [ ] Zoom: Ctrl+roda, **Ctrl+0** ajusta à janela, **Ctrl+1** 100%, clique no número do zoom.
 - [ ] Fechar uma foto do PC com alterações não salvas pergunta antes; **Cancelar** deixa a janela aberta, também ao escolher **Sair** na bandeja (uma captura copia a imagem editada sem perguntar).
 

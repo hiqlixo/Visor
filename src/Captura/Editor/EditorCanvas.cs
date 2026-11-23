@@ -737,6 +737,8 @@ internal sealed class EditorCanvas : FrameworkElement
                 ? new LineAnnotation(from, end, Color, stroke)
                 : new ArrowAnnotation(from, end, Color, stroke, BothEnds: ArrowEnds == ArrowEnds.Both);
         }
+        if (_tool == EditorTool.Magnifier)
+            return new MagnifierAnnotation(new Rect(from, Geometry2D.SnapSquare(from, to)), Color, SizeLevel); // sempre redonda
         var box = new Rect(from, shift ? Geometry2D.SnapSquare(from, to) : to);
         return _tool switch
         {

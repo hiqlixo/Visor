@@ -73,7 +73,6 @@ internal partial class EditorWindow : Window
     private Point? _panFrom;
     private Vector _panOffset;
     private bool _spaceDown;
-    private bool _draggingOut;
     private bool _closed;
     private (WindowState State, WindowStyle Style, ResizeMode Resize)? _beforeFullScreen;
     private readonly DispatcherTimer _animationTimer = new();
@@ -148,8 +147,7 @@ internal partial class EditorWindow : Window
         SaveButton.Click += (_, _) => SaveAndClose();
         TextButton.Click += (_, _) => CopyText();
         FrameButton.Click += (_, _) => OpenFramePanel();
-        PinButton.Click += (_, _) => PinWindow.Open(Export().Image);
-        DragButton.PreviewMouseLeftButtonDown += OnDragButton;
+        PrintButton.Click += (_, _) => PrintImage();
         OpenButton.Click += (_, _) => OpenDialog();
         PreviousButton.Click += (_, _) => Navigate(-1);
         NextButton.Click += (_, _) => Navigate(1);
@@ -267,6 +265,9 @@ internal partial class EditorWindow : Window
 
     /// <summary>"Copiar caminho"; os testes trocam (para não mexer na área de transferência de quem usa o PC).</summary>
     internal static Action<string> SetClipboardText { get; set; } = Clipboard.SetText;
+
+    /// <summary>"Imprimir": a janela de impressão do Windows; os testes trocam (para não abrir janelas nem imprimir).</summary>
+    internal static Func<BitmapSource, string, bool> Print { get; set; } = ImagePrinting.Print;
 
     internal bool IsAnimating => _animation is not null;
 
@@ -1114,6 +1115,7 @@ internal partial class EditorWindow : Window
                 HighlightAnnotation h => h.Color,
                 TextAnnotation t => t.Color,
                 CounterAnnotation c => c.Color,
+                MagnifierAnnotation m => m.Color,
                 _ => (Color?)null,
             };
             if (color is { } found)
@@ -1130,6 +1132,7 @@ internal partial class EditorWindow : Window
                 PixelateAnnotation p => Nearest([.. EditorPalette.Block.Select(b => (double)b)], p.BlockSize),
                 BlurAnnotation b => Nearest([.. EditorPalette.BlurRadius.Select(r => (double)r)], b.Radius),
                 SpotlightAnnotation s => Math.Clamp(s.Level, 0, 2),
+                MagnifierAnnotation m => Math.Clamp(m.Level, 0, 2),
                 _ => null,
             };
             if (level is int size)
@@ -1268,6 +1271,9 @@ internal partial class EditorWindow : Window
                 return true;
             case Key.W:
                 Close();
+                return true;
+            case Key.P:
+                PrintImage();
                 return true;
             case Key.O:
                 OpenDialog();
@@ -1804,13 +1810,13 @@ internal partial class EditorWindow : Window
 
     private void OnDragOver(object sender, DragEventArgs e)
     {
-        e.Effects = !_draggingOut && DroppedImage(e.Data) is not null ? DragDropEffects.Copy : DragDropEffects.None;
+        e.Effects = DroppedImage(e.Data) is not null ? DragDropEffects.Copy : DragDropEffects.None;
         e.Handled = true;
     }
 
     private void OnDrop(object sender, DragEventArgs e)
     {
-        if (_draggingOut || DroppedImage(e.Data) is not { } file)
+        if (DroppedImage(e.Data) is not { } file)
             return;
         e.Handled = true;
         // Depois do soltar: uma pergunta durante o arraste deixaria o Explorer travado esperando.
@@ -2171,6 +2177,7 @@ internal partial class EditorWindow : Window
             return item;
         }
         var copy = Add("Copiar imagem", Copy, "Ctrl+C");
+        Add("Imprimir…", PrintImage, "Ctrl+P");
         var copyPath = Add("Copiar caminho", CopyPath);
         var reveal = Add("Mostrar no Explorer", RevealFile);
         menu.Items.Add(new Separator());
@@ -2643,6 +2650,23 @@ internal partial class EditorWindow : Window
         return (image, CaptureOutput.EncodePng(image));
     }
 
+    /// <summary>Ctrl+P: imprime a imagem editada inteira (com anotações e moldura), numa página, sem ampliar.</summary>
+    internal void PrintImage()
+    {
+        var (image, _) = Export();
+        var title = _document.Path is { } path ? Path.GetFileName(path) : AppInfo.Name;
+        try
+        {
+            if (Print(image, title))
+                ShowStatus("Enviada para a impressora");
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or System.Printing.PrintSystemException or System.ComponentModel.Win32Exception)
+        {
+            Log.Error("Falha ao imprimir", ex);
+            ShowHint("Não deu para imprimir: confira se há uma impressora instalada.");
+        }
+    }
+
     /// <summary>Ctrl+C: a imagem editada; com um trecho marcado, só ele.</summary>
     internal void Copy()
     {
@@ -3014,38 +3038,6 @@ internal partial class EditorWindow : Window
         if (_fileOrientation is not int original || _document.Turn is not { } turn || !ImageFiles.IsJpeg(path))
             return null;
         return ImageFiles.WithOrientation(File.ReadAllBytes(path), ImageFiles.Combine(original, turn));
-    }
-
-    private void OnDragButton(object sender, MouseButtonEventArgs e)
-    {
-        e.Handled = true;
-        string file;
-        if (_document.Version == _savedVersion && _document.Path is { } path && File.Exists(path))
-        {
-            file = path; // o arquivo já é a versão atual
-        }
-        else
-        {
-            var (image, png) = Export();
-            file = CaptureOutput.SaveFile(image, Path.Combine(Path.GetTempPath(), "Captura"), png);
-        }
-        // Só cópia: "mover" deixaria o Explorer tirar o arquivo da pasta de capturas.
-        _draggingOut = true;
-        DragDropEffects effect;
-        try
-        {
-            effect = DragDrop.DoDragDrop(DragButton, new DataObject(DataFormats.FileDrop, new[] { file }), DragDropEffects.Copy);
-        }
-        finally
-        {
-            _draggingOut = false;
-        }
-        if (effect != DragDropEffects.None)
-        {
-            if (IsCapture) // como no copiar: só a captura conta como usada
-                MarkClean();
-            ShowStatus("Imagem arrastada");
-        }
     }
 
     /// <summary>Antes de trocar de imagem ou fechar: oferece salvar as alterações. False = a pessoa desistiu.</summary>

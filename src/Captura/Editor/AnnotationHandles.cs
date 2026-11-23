@@ -35,6 +35,7 @@ internal static class AnnotationHandles
         LineAnnotation line => [(Handle.Start, line.From), (Handle.End, line.To)],
         // Imagem colada: só os cantos, que mantêm a proporção (os lados a deformariam).
         ImageAnnotation image => [.. Box(image.Rect).Where(h => IsCorner(h.Item1))],
+        MagnifierAnnotation lens => [.. Box(lens.Rect).Where(h => IsCorner(h.Item1))], // continua redonda (Shift solta)
         BoxAnnotation box => Box(box.Rect),
         // Texto: os lados mudam a largura da caixa (as linhas quebram); os cantos mudam a letra.
         TextAnnotation text => [.. Box(text.Bounds).Where(h => h.Item1 is not (Handle.Top or Handle.Bottom))],
@@ -71,7 +72,7 @@ internal static class AnnotationHandles
         ArrowAnnotation arrow when handle == Handle.End => arrow with { To = shift ? Geometry2D.SnapAngle(arrow.From, point) : point },
         LineAnnotation line when handle == Handle.Start => line with { From = shift ? Geometry2D.SnapAngle(line.To, point) : point },
         LineAnnotation line when handle == Handle.End => line with { To = shift ? Geometry2D.SnapAngle(line.From, point) : point },
-        BoxAnnotation box => box with { Rect = Resize(box.Rect, handle, point, keepRatio: box is ImageAnnotation ? !shift : shift) },
+        BoxAnnotation box => box with { Rect = Resize(box.Rect, handle, point, keepRatio: box is ImageAnnotation or MagnifierAnnotation ? !shift : shift) },
         TextAnnotation text when handle == Handle.Scale || IsCorner(handle) => ScaleText(text, handle, point),
         TextAnnotation text when handle is Handle.Left or Handle.Right => Rewrap(text, handle, point),
         CounterAnnotation counter when handle == Handle.Scale =>
