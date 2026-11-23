@@ -36,8 +36,10 @@ internal static class AnnotationHandles
         // Imagem colada: só os cantos, que mantêm a proporção (os lados a deformariam).
         ImageAnnotation image => [.. Box(image.Rect).Where(h => IsCorner(h.Item1))],
         BoxAnnotation box => Box(box.Rect),
-        // Texto: os lados e os cantos mudam a largura da caixa (as linhas quebram); Shift + canto muda a letra.
-        TextAnnotation text => [.. Box(text.Bounds).Where(h => h.Item1 is not (Handle.Top or Handle.Bottom))],
+        // Texto: os lados e os cantos mudam a largura da caixa (as linhas quebram); a alça "Aa", por fora do canto de
+        // baixo à direita, muda a letra.
+        TextAnnotation text =>
+            [.. Box(text.Bounds).Where(h => h.Item1 is not (Handle.Top or Handle.Bottom)), (Handle.Scale, text.Bounds.BottomRight + ScaleOffset(text))],
         CounterAnnotation counter => [(Handle.Scale, counter.Center + new Vector(counter.Radius, counter.Radius) * 0.7071)],
         _ => [],
     };
@@ -72,7 +74,7 @@ internal static class AnnotationHandles
         LineAnnotation line when handle == Handle.Start => line with { From = shift ? Geometry2D.SnapAngle(line.To, point) : point },
         LineAnnotation line when handle == Handle.End => line with { To = shift ? Geometry2D.SnapAngle(line.From, point) : point },
         BoxAnnotation box => box with { Rect = Resize(box.Rect, handle, point, keepRatio: box is ImageAnnotation ? !shift : shift) },
-        TextAnnotation text when handle == Handle.Scale || (shift && IsCorner(handle)) => ScaleText(text, handle, point),
+        TextAnnotation text when handle == Handle.Scale => ScaleText(text, Handle.BottomRight, point - ScaleOffset(text)),
         TextAnnotation text when handle is Handle.Left or Handle.Right || IsCorner(handle) => Rewrap(text, handle, point),
         CounterAnnotation counter when handle == Handle.Scale =>
             counter with { Radius = Math.Clamp((point - counter.Center).Length, 6, 240) },
@@ -166,9 +168,19 @@ internal static class AnnotationHandles
     }
 
     /// <summary>
-    /// Shift + canto do texto muda o tamanho da letra na mesma proporção, e o canto oposto fica onde estava (como
+    /// Onde fica a alça "Aa" do texto em relação ao canto de baixo à direita: por fora, longe o bastante da alça do
+    /// canto (que muda a largura) para não pegar uma no lugar da outra.
+    /// </summary>
+    public static Vector ScaleOffset(TextAnnotation text)
+    {
+        var d = Math.Max(14, text.FontSize * 0.4);
+        return new Vector(d, d);
+    }
+
+    /// <summary>
+    /// A alça "Aa" muda o tamanho da letra na mesma proporção, e o canto de cima à esquerda fica onde estava (como
     /// redimensionar uma caixa). Conta só o quanto o ponto andou na direção da diagonal: passar para trás do canto
-    /// oposto diminui, não aumenta de novo. <see cref="Handle.Scale"/> é o canto de baixo à direita.
+    /// oposto diminui, não aumenta de novo.
     /// </summary>
     private static TextAnnotation ScaleText(TextAnnotation text, Handle handle, Point point)
     {

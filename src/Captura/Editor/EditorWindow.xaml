@@ -223,9 +223,10 @@
                             <Path Style="{StaticResource Icon}" Data="M2.5,10 A7.5,5.5 0 1 1 17.5,10 A7.5,5.5 0 1 1 2.5,10 Z" />
                         </RadioButton>
                         <RadioButton GroupName="Tool" Tag="Pen" ToolTip="Caneta: desenho à mão livre ([pen]) · um clique faz um ponto" Style="{StaticResource ToolButton}">
-                            <Path Style="{StaticResource Icon}" Data="M3,15.5 C5.5,10 7.5,16.5 10,12 C12,8.5 13.5,9 17,4.5" />
+                            <!-- Um lápis deitado na diagonal, com a ponta embaixo à esquerda. -->
+                            <Path Style="{StaticResource Icon}" Data="M3.5,16.5 L4.5,12.5 L13.5,3.5 L16.5,6.5 L7.5,15.5 Z M11.5,5.5 L14.5,8.5 M4.5,12.5 L7.5,15.5" />
                         </RadioButton>
-                        <RadioButton GroupName="Tool" Tag="Text" ToolTip="Texto ([text]) · Enter confirma, Shift+Enter quebra a linha · arraste um texto para movê-lo, clique para editar · os cantos mudam o tamanho" Style="{StaticResource ToolButton}">
+                        <RadioButton GroupName="Tool" Tag="Text" ToolTip="Texto ([text]) · Enter confirma, Shift+Enter quebra a linha · arraste um texto para movê-lo, clique para editar · os lados e os cantos mudam a largura (as linhas quebram) · a alça Aa muda o tamanho da letra" Style="{StaticResource ToolButton}">
                             <Path Style="{StaticResource Icon}" Data="M4.5,4.5 L15.5,4.5 M10,4.5 L10,16" />
                         </RadioButton>
                         <RadioButton GroupName="Tool" Tag="Highlight" ToolTip="Marca-texto ([highlight]) · Ctrl+clique: na área de uma cor" Style="{StaticResource ToolButton}">
