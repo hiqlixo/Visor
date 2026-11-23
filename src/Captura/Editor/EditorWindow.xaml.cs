@@ -2925,13 +2925,22 @@ internal partial class EditorWindow : Window
     }
 
     /// <summary>
-    /// O botão "Salvar e fechar": salva (ou abre o "Salvar como", nos formatos que o Windows não grava) e fecha a
-    /// janela. Se salvar não deu (Cancelar, erro), a janela fica. O Ctrl+S continua só salvando.
+    /// O botão "Salvar e fechar": salva (ou abre o "Salvar como", nos formatos que o Windows não grava), copia a
+    /// imagem editada para a área de transferência e fecha a janela. Se salvar não deu (Cancelar, erro), a janela
+    /// fica; se a cópia falhar (área de transferência ocupada), também fica, já salva, com o aviso. O Ctrl+S
+    /// continua só salvando.
     /// </summary>
     internal void SaveAndClose()
     {
-        if (Save())
-            Close();
+        if (!Save())
+            return;
+        if (!CopyImage())
+        {
+            ShowHint("Salva, mas não deu para copiar: a área de transferência está ocupada por outro programa. Tente de novo.");
+            return;
+        }
+        Log.Info($"Editor fechado pelo \"Salvar e fechar\": imagem salva em {_document.Path} e copiada");
+        Close();
     }
 
     private bool SaveAs()

@@ -211,13 +211,64 @@ public class RequestsNovemberTests
             window.Closed += (_, _) => closed = true;
             EditorPolishTests.Drag(window.Surface, 600, 600, 800, 420);
             var before = File.GetLastWriteTimeUtc(path);
-            window.SaveAndClose();
-            EditorWindowTests.Pump();
+            var copied = new List<byte[]>();
+            var original = EditorWindow.SetClipboardImage;
+            EditorWindow.SetClipboardImage = (_, png) => copied.Add(png);
+            try
+            {
+                window.SaveAndClose();
+                EditorWindowTests.Pump();
+            }
+            finally
+            {
+                EditorWindow.SetClipboardImage = original;
+            }
             Assert.True(closed);
             Assert.True(File.GetLastWriteTimeUtc(path) >= before);
             var saved = BitmapFrame.Create(new Uri(path), BitmapCreateOptions.None, BitmapCacheOption.OnLoad);
             Assert.Equal(EditorWindowTests.SampleImage().PixelWidth, saved.PixelWidth);
+            // A versão editada (com a anotação) foi copiada, igual à gravada.
+            var png = Assert.Single(copied);
+            Assert.Equal(Bgra32Of(saved), Bgra32Of(BitmapFrame.Create(new MemoryStream(png), BitmapCreateOptions.None, BitmapCacheOption.OnLoad)));
+            Assert.NotEqual(Bgra32Of(EditorWindowTests.SampleImage()), Bgra32Of(saved));
         });
+    }
+
+    [Fact]
+    public void SaveButtonStaysOpenWhenCopyFails()
+    {
+        Sta.Run(() =>
+        {
+            var folder = FreshFolder("salvar-e-fechar-ocupada");
+            var path = Path.Combine(folder, "captura.png");
+            File.WriteAllBytes(path, CaptureOutput.EncodePng(EditorWindowTests.SampleImage()));
+            var window = Offscreen(EditorWindow.Create(EditorWindowTests.SampleImage(), path));
+            var closed = false;
+            window.Closed += (_, _) => closed = true;
+            EditorPolishTests.Drag(window.Surface, 600, 600, 800, 420);
+            var original = EditorWindow.SetClipboardImage;
+            EditorWindow.SetClipboardImage = (_, _) => throw new System.ComponentModel.Win32Exception(5);
+            try
+            {
+                window.SaveAndClose();
+                EditorWindowTests.Pump();
+                Assert.False(closed);
+                Assert.False(window.HasUnsavedChanges); // salvou mesmo assim
+            }
+            finally
+            {
+                EditorWindow.SetClipboardImage = original;
+                window.Close();
+            }
+        });
+    }
+
+    private static byte[] Bgra32Of(BitmapSource image)
+    {
+        var converted = new FormatConvertedBitmap(image, System.Windows.Media.PixelFormats.Bgra32, null, 0);
+        var data = new byte[converted.PixelWidth * converted.PixelHeight * 4];
+        converted.CopyPixels(data, converted.PixelWidth * 4, 0);
+        return data;
     }
 
     // Texto
