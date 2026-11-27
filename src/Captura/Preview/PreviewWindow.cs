@@ -419,13 +419,14 @@ internal sealed class PreviewWindow : DarkDialog
 
     private void OpenFile()
     {
-        if (Path is not { } path)
+        // Durante o carregamento de outro arquivo, o conteúdo ainda é o anterior: abrir esperaria o tipo errado.
+        if (_content is not { } content || !string.Equals(content.Path, Path, StringComparison.OrdinalIgnoreCase))
             return;
         Close();
-        if (_content?.Kind == PreviewKind.Image)
-            OpenImage(path);
+        if (content.Kind == PreviewKind.Image)
+            OpenImage(content.Path);
         else
-            OpenWithWindows(path);
+            OpenWithWindows(content.Path);
     }
 
     /// <summary>Teclas com a janela em foco (a pessoa clicou nela). Com o foco no Explorer, quem cuida é o <see cref="ExplorerSpace"/>.</summary>

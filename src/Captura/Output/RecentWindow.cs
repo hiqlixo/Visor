@@ -392,6 +392,7 @@ internal sealed class RecentWindow : DarkDialog
                 await run(command.Command);
                 return;
             }
+            Preview.PreviewWindow.CloseFor(this); // é sempre visível e entraria na captura
             Hide();
             try
             {

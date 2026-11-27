@@ -135,7 +135,8 @@ internal static class FilePreview
     /// <summary>Decodifica o arquivo. Fora da thread da interface; a miniatura do Explorer roda numa thread STA própria.</summary>
     public static async Task<PreviewContent> LoadAsync(string path, int pdfWidth)
     {
-        var kind = KindOf(path);
+        // Fora da thread da interface: numa pasta de rede lenta, até o Directory.Exists demora.
+        var kind = await Task.Run(() => KindOf(path));
         try
         {
             return kind switch
