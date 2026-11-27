@@ -320,8 +320,9 @@ internal sealed class PreviewWindow : DarkDialog
         {
             if (Offscreen)
             {
-                Left = -32000;
-                Top = -32000;
+                // -32000 é onde o Windows põe as janelas minimizadas: lá a janela ficava sem tamanho.
+                Left = -20000;
+                Top = -20000;
             }
             else
             {
@@ -332,8 +333,14 @@ internal sealed class PreviewWindow : DarkDialog
         UpdateLayout();
         if (!Offscreen)
             Place(hadWindow ? before : null);
-        // Depois de posta, a janela é redimensionável e o conteúdo acompanha.
+        // Depois de posta, a janela é redimensionável e o conteúdo acompanha: o tamanho calculado fica fixo na janela.
+        var (finalWidth, finalHeight) = (ActualWidth, ActualHeight);
         SizeToContent = SizeToContent.Manual;
+        if (finalWidth > 0 && finalHeight > 0)
+        {
+            Width = finalWidth;
+            Height = finalHeight;
+        }
         _body.ClearValue(WidthProperty);
         _body.ClearValue(HeightProperty);
     }
