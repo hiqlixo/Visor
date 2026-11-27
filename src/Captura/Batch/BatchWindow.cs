@@ -91,7 +91,12 @@ internal sealed class BatchWindow : DarkDialog
         };
         ScrollViewer.SetHorizontalScrollBarVisibility(_list, ScrollBarVisibility.Disabled);
         _list.PreviewKeyDown += OnListKey;
-        _list.SelectionChanged += (_, _) => UpdateSummary();
+        _list.SelectionChanged += (_, _) =>
+        {
+            UpdateSummary();
+            // Com a pré-visualização aberta, as setas da lista trocam a imagem mostrada.
+            Preview.PreviewWindow.Follow(FocusedPath(), this);
+        };
         _empty = new TextBlock
         {
             Text = "Arraste imagens ou pastas para cá,\nou clique em Adicionar.",
@@ -227,7 +232,11 @@ internal sealed class BatchWindow : DarkDialog
         DragOver += OnDragOver;
         Drop += OnDrop;
         Closing += (_, _) => _cancel?.Cancel(); // o arquivo da vez termina; os outros não começam
-        Closed += (_, _) => _closed = true;
+        Closed += (_, _) =>
+        {
+            _closed = true;
+            Preview.PreviewWindow.CloseFor(this);
+        };
 
         AddFiles(files);
         UpdateSummary();
@@ -458,6 +467,35 @@ internal sealed class BatchWindow : DarkDialog
         _list.ScrollIntoView(item);
     }
 
+    /// <summary>Espaço na lista: pré-visualiza a imagem selecionada (a do cursor, com várias); Espaço de novo fecha.</summary>
+    internal void PreviewSpace()
+    {
+        if (FocusedPath() is { } path)
+            Preview.PreviewWindow.Toggle(path, this, Neighbor);
+        else
+            Preview.PreviewWindow.CloseFor(this);
+    }
+
+    /// <summary>A linha com o cursor do teclado, se está selecionada; senão a primeira selecionada.</summary>
+    private string? FocusedPath()
+    {
+        var item = Keyboard.FocusedElement is ListBoxItem { IsSelected: true } focused && _list.Items.Contains(focused)
+            ? focused
+            : _list.SelectedItem as ListBoxItem;
+        return (item?.Tag as Entry)?.Path;
+    }
+
+    private string? Neighbor(string path, int delta)
+    {
+        var files = Files;
+        var index = files.ToList().FindIndex(f => string.Equals(f, path, StringComparison.OrdinalIgnoreCase));
+        var next = index + delta;
+        if (index < 0 || next < 0 || next >= files.Count)
+            return null;
+        Select(files[next]);
+        return files[next];
+    }
+
     /// <summary>Seleciona uma linha (os testes, no lugar do clique).</summary>
     internal void SelectAt(int index) => _list.SelectedIndex = index;
 
@@ -563,6 +601,8 @@ internal sealed class BatchWindow : DarkDialog
         var key = e.Key == Key.System ? e.SystemKey : e.Key;
         if (key == Key.Delete)
             RemoveSelected();
+        else if (key == Key.Space && Keyboard.Modifiers == ModifierKeys.None)
+            PreviewSpace();
         else if (Keyboard.Modifiers == ModifierKeys.Alt && key is Key.Up or Key.Down)
             MoveSelected(key == Key.Up ? -1 : 1);
         else

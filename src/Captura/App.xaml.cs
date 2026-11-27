@@ -21,6 +21,7 @@ public partial class App : Application
     private TrayIcon? _tray;
     private HotkeyService? _hotkeys;
     private CaptureController? _controller;
+    private Preview.ExplorerSpace? _explorerSpace;
     private string? _appliedJson;     // as configurações como foram lidas ou gravadas por último
     private DateTime? _settingsStamp; // e a data do settings.json naquele momento (mudou = editado à mão)
 
@@ -83,6 +84,7 @@ public partial class App : Application
         _hotkeys = new HotkeyService();
         _hotkeys.Pressed += RunAction;
         RegisterHotkeys(alwaysWarn: firstRun);
+        _explorerSpace = new Preview.ExplorerSpace { Enabled = _settings.ExplorerPreview };
         ApplyAutostart();
         if (Autostart.IsInstalledCopy)
         {
@@ -185,6 +187,7 @@ public partial class App : Application
         if (!EditSessions.Flush(TimeSpan.FromSeconds(10)))
             Log.Warn("Encerrando antes de terminar de guardar as edições do editor");
         _hotkeys?.Dispose();
+        _explorerSpace?.Dispose();
         _tray?.Dispose();
         _instance?.Dispose();
         base.OnExit(e);
@@ -371,6 +374,8 @@ public partial class App : Application
         EditorWindow.ToolShortcuts = _settings.ToolKeys;
         EditorCanvas.PenSmoothing = _settings.PenSmoothing;
         Selection.SelectionSession.SmartAreas = _settings.SmartSelection;
+        if (_explorerSpace is not null)
+            _explorerSpace.Enabled = _settings.ExplorerPreview;
         // Reabrir capturas com as anotações editáveis; desligado, as edições guardadas são apagadas.
         var edits = Path.Combine(AppPaths.DataDir, "edicoes");
         EditSessions.Folder = _settings.KeepEdits ? edits : null;

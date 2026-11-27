@@ -56,6 +56,7 @@ Captura de tela, editor e visualizador de imagens para o Windows 11, inspirado n
 
 ![Os ícones de PNG, JPG, GIF, WebP, HEIC, HEIF, AVIF, JPEG XL, BMP, TIFF e ICO](docs/imagens/icones.png)
 
+- **Espaço pré-visualiza**, como o Quick Look do Mac: com um arquivo selecionado no Explorer ou na área de trabalho, Espaço mostra a imagem (GIF animado também), o PDF ou o texto sem abrir nenhum programa, e as setas passam para o próximo; Espaço ou Esc fecha, Enter abre. Outros arquivos mostram a miniatura do Windows, o tipo e o tamanho. Vale também nas capturas recentes (a que está sob o mouse) e no converter/PDF.
 - Converte várias imagens de uma vez e junta em PDF (também pelo "Enviar para" do Explorer):
 
 ![Converter ou juntar várias imagens em PDF](docs/imagens/lote.png)
@@ -116,6 +117,7 @@ Por dentro o projeto continua se chamando **Captura** (pastas, `Captura.exe`, na
 | `src/Captura/Recognition` | OCR do Windows e leitura de QR codes |
 | `src/Captura/Output` | Miniatura, janela fixada, capturas recentes, área de transferência |
 | `src/Captura/Batch` | Converter imagens e juntar em PDF |
+| `src/Captura/Preview` | Pré-visualização com Espaço (no Explorer e nas listas do app) |
 | `src/Captura/Settings`, `Tray`, `Ui` | Configurações, bandeja e o tema escuro |
 | `tests/Captura.Tests` | Testes automáticos (e o gerador das imagens deste README) |
 | `tools` | Publicar, gerar o instalador e o ícone |
