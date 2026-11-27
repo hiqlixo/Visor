@@ -362,6 +362,72 @@ public class UnifiedToolsTests
             }
         });
     }
+
+    [Fact]
+    public void TheBoardKeysMatchTheEditorAndTheImageOpensOnTheBoardWithItsAnnotations()
+    {
+        Sta.Run(() =>
+        {
+            var folder = Path.Combine(Path.GetTempPath(), "Captura-testes", "teclas-" + Guid.NewGuid().ToString("N")[..8]);
+            Directory.CreateDirectory(folder);
+            var previousFolder = BoardWindow.Folder;
+            var previousAsk = BoardWindow.AskSaveFailed;
+            var previousBoard = EditorWindow.BoardToOpen;
+            BoardWindow.Folder = folder;
+            BoardWindow.AskSaveFailed = _ => System.Windows.MessageBoxResult.No;
+            var board = new BoardWindow(BoardWindow.NewPath()) { Left = -20000, Top = -20000, Width = 1100, Height = 700, ShowActivated = false, ShowInTaskbar = false };
+            board.Show();
+            board.UpdateLayout();
+            EditorWindow.BoardToOpen = () => board;
+            var editor = ViewerTests.Offscreen(EditorWindow.Create(EditorWindowTests.SampleImage(), null));
+            try
+            {
+                // Teclas: o P é do esconder do editor (no quadro não faz nada), L é a seta sem ponta, 2 a 6 são as cores.
+                Assert.False(board.PlainKey(Key.P));
+                Assert.Null(BoardWindow.ToolForKey(Key.P));
+                Assert.True(board.PlainKey(Key.L));
+                Assert.Equal((BoardTool.Arrow, ArrowEnds.Line), (board.Board.Tool, board.Board.ArrowEnds));
+                Assert.Equal(Visibility.Visible, board.EndsGroup.Visibility);
+                board.PlainKey(Key.A);
+                Assert.Equal(ArrowEnds.One, board.Board.ArrowEnds);
+                board.PlainKey(Key.D3);
+                Assert.Equal(EditorPalette.Swatches[2], board.Board.Color); // o 3 é a mesma cor (verde) nas duas telas
+                board.PlainKey(Key.NumPad5);
+                Assert.Equal(EditorPalette.Swatches[4], board.Board.Color); // o 5, o preto
+
+                // As pontas da barra convertem a selecionada: seta ↔ linha.
+                board.Board.AddAndSelect(new ArrowAnnotation(new Point(0, 0), new Point(100, 50), Red, 3));
+                board.Ends.Children.OfType<RadioButton>().Single(b => (string)b.Tag == "Line").IsChecked = true;
+                Assert.IsType<LineAnnotation>(Assert.Single(board.Document.Items));
+                board.Ends.Children.OfType<RadioButton>().Single(b => (string)b.Tag == "Both").IsChecked = true;
+                Assert.True(Assert.IsType<ArrowAnnotation>(Assert.Single(board.Document.Items)).BothEnds);
+                board.Document.Reset([]);
+
+                // Abrir no quadro: a imagem vira um item e as anotações vêm soltas por cima, no mesmo lugar dela.
+                editor.HandleKeyPress(Key.R, ModifierKeys.None);
+                EditorPolishTests.Drag(editor.Surface, 100, 450, 300, 550);
+                editor.HandleKeyPress(Key.B, ModifierKeys.Control);
+                Assert.Equal(2, board.Document.Items.Count);
+                var picture = Assert.IsType<ImageAnnotation>(board.Document.Items[0]);
+                var rectangle = Assert.IsType<RectangleAnnotation>(board.Document.Items[1]);
+                var crop = editor.Document.Crop;
+                Assert.Equal(new Size(crop.Width, crop.Height), picture.Rect.Size);
+                Assert.Equal(100, rectangle.Rect.X - picture.Rect.X, 6);
+                Assert.Equal(450, rectangle.Rect.Y - picture.Rect.Y, 6);
+                Assert.Equal(2, board.Board.Selection.Count);
+                Assert.True(board.Board.VisibleWorld.Contains(new Point(picture.Rect.X + picture.Rect.Width / 2, picture.Rect.Y + picture.Rect.Height / 2)));
+                Assert.True(board.Save(wait: true), board.Status.Text);
+            }
+            finally
+            {
+                EditorWindow.BoardToOpen = previousBoard;
+                BoardWindow.Folder = previousFolder;
+                board.Close();
+                BoardWindow.AskSaveFailed = previousAsk;
+                editor.CloseWithoutSaving();
+            }
+        });
+    }
 }
 
 internal static class BoardWindowTestExtensions

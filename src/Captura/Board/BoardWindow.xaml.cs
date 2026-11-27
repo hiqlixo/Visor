@@ -122,6 +122,12 @@ public partial class BoardWindow : Window
                 if (!_syncingBar)
                     SetSize(int.Parse((string)size.Tag));
             };
+        foreach (var end in Ends.Children.OfType<RadioButton>())
+            end.Checked += (_, _) =>
+            {
+                if (!_syncingBar)
+                    SetArrowEnds(Enum.Parse<ArrowEnds>((string)end.Tag));
+            };
         foreach (var fill in Fills.Children.OfType<RadioButton>())
             fill.Checked += (_, _) =>
             {
@@ -467,6 +473,20 @@ public partial class BoardWindow : Window
             : a.WithSize(level));
     }
 
+    /// <summary>Pontas da próxima seta e das selecionadas (seta ↔ linha), como no editor.</summary>
+    internal void SetArrowEnds(ArrowEnds ends)
+    {
+        Board.ArrowEnds = ends;
+        var syncing = _syncingBar;
+        _syncingBar = true;
+        foreach (var option in Ends.Children.OfType<RadioButton>())
+            option.IsChecked = (string)option.Tag == ends.ToString();
+        _syncingBar = syncing;
+        if (!syncing)
+            Board.ApplyToSelection(a => AnnotationStyle.WithEnds(a, ends));
+        UpdateFillGroup();
+    }
+
     internal void SetFill(ShapeFill fill)
     {
         Board.Fill = fill;
@@ -505,6 +525,8 @@ public partial class BoardWindow : Window
             var texts = chosen.OfType<TextAnnotation>().ToList();
             if (texts.Count > 0 && texts.All(t => t.Look == texts[0].Look && t.Font == texts[0].Font && t.Bold == texts[0].Bold))
                 _textBar.Show(texts[0].Look, texts[0].Font, texts[0].Bold);
+            if (AnnotationStyle.Common(chosen, AnnotationStyle.EndsOf) is { } ends)
+                SetArrowEnds(ends);
             if (AnnotationStyle.Common(chosen, AnnotationStyle.FillOf) is { } fill)
             {
                 Board.Fill = fill;
@@ -548,6 +570,9 @@ public partial class BoardWindow : Window
         var shapes = Board.Tool is BoardTool.Rectangle or BoardTool.Ellipse
             || Board.Selection.Any(i => i < Document.Items.Count && Document.Items[i] is RectangleAnnotation or EllipseAnnotation);
         FillGroup.Visibility = shapes ? Visibility.Visible : Visibility.Collapsed;
+        var arrows = Board.Tool == BoardTool.Arrow
+            || Board.Selection.Any(i => i < Document.Items.Count && Document.Items[i] is ArrowAnnotation or LineAnnotation);
+        EndsGroup.Visibility = arrows ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void UpdateState()
@@ -692,23 +717,50 @@ public partial class BoardWindow : Window
                 Board.ApplyToSelection(a => a.Offset(delta));
                 return;
         }
-        if (mods == ModifierKeys.None && ToolForKey(key) is { } tool)
-        {
-            SetTool(tool);
+        if (mods == ModifierKeys.None && PlainKey(key))
             return;
-        }
         e.Handled = false;
+    }
+
+    /// <summary>
+    /// Uma tecla sem modificador: a ferramenta, a linha (L, a seta sem ponta, como no editor) ou uma cor (2 a 6, os
+    /// mesmos números escolhem as mesmas cores do editor; o 1 é a seleção nas duas telas). false se a tecla não é de nada.
+    /// </summary>
+    internal bool PlainKey(Key key)
+    {
+        if (key is >= Key.D2 and <= Key.D6 or >= Key.NumPad2 and <= Key.NumPad6)
+        {
+            // O número escolhe a cor que ele escolhe no editor (2 amarelo, 3 verde, 4 azul, 5 preto, 6 branco).
+            var color = EditorPalette.Swatches[key >= Key.NumPad2 ? key - Key.NumPad2 + 1 : key - Key.D2 + 1];
+            if (Swatches.Children.OfType<RadioButton>().FirstOrDefault(s => s.Background is SolidColorBrush b && b.Color == color) is { } swatch)
+            {
+                if (swatch.IsChecked == true)
+                    SetColor(color);
+                else
+                    swatch.IsChecked = true;
+            }
+            return true;
+        }
+        if (ToolForKey(key) is not { } tool)
+            return false;
+        if (key is Key.A or Key.L)
+            Board.ClearSelection(); // como no editor: a tecla escolhe a próxima seta, não converte a recém-desenhada
+        SetTool(tool);
+        if (key == Key.L)
+            SetArrowEnds(ArrowEnds.Line);
+        else if (key == Key.A && Board.ArrowEnds == ArrowEnds.Line)
+            SetArrowEnds(ArrowEnds.One); // a tecla da seta volta a ter ponta
+        return true;
     }
 
     internal static BoardTool? ToolForKey(Key key) => key switch
     {
         Key.V or Key.D1 or Key.NumPad1 => BoardTool.Select,
         Key.H => BoardTool.Hand,
-        Key.D or Key.P => BoardTool.Pen,
+        Key.D => BoardTool.Pen, // o P é o esconder do editor: no quadro, a caneta fica só no D
         Key.M => BoardTool.Highlighter,
         Key.B => BoardTool.Eraser,
-        Key.A => BoardTool.Arrow,
-        Key.L => BoardTool.Line,
+        Key.A or Key.L => BoardTool.Arrow,
         Key.R => BoardTool.Rectangle,
         Key.E or Key.O => BoardTool.Ellipse,
         Key.T => BoardTool.Text,
@@ -795,6 +847,25 @@ public partial class BoardWindow : Window
             Log.Warn($"Não deu para ler o texto copiado: {ex.Message}");
         }
         return false;
+    }
+
+    /// <summary>
+    /// Um grupo vindo de fora (o "Abrir no quadro" do editor): no meio da vista, selecionado; se não cabe nela, a vista
+    /// se afasta até ele caber.
+    /// </summary>
+    internal void AddGroup(IReadOnlyList<Annotation> items)
+    {
+        if (items.Count == 0)
+            return;
+        EndText();
+        SetTool(BoardTool.Select);
+        var bounds = AnnotationList.BoundsOf(items);
+        var visible = Board.RenderSize.Width > 0 ? Board.VisibleWorld : new Rect(0, 0, 1600, 1000);
+        var shift = new Point(visible.X + visible.Width / 2, visible.Y + visible.Height / 2) - new Point(bounds.X + bounds.Width / 2, bounds.Y + bounds.Height / 2);
+        Board.AddAndSelect([.. items.Select(a => a.Offset(shift))]);
+        bounds.Offset(shift);
+        if (Board.RenderSize.Width > 0 && (bounds.Width > visible.Width || bounds.Height > visible.Height))
+            Board.View = BoardView.Fit(bounds, Board.RenderSize);
     }
 
     /// <summary>Põe a imagem no quadro, centrada no ponto: no tamanho dela, ou menor se não couber em 80% da vista.</summary>

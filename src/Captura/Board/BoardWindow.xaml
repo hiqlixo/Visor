@@ -182,11 +182,8 @@
                             <Path Style="{StaticResource Icon}" Data="M8.5,16.5 L3.5,11.5 L10.5,4.5 L15.5,9.5 Z M6,9 L11,14 M8.5,16.5 L16.5,16.5" />
                         </RadioButton>
                         <Border Style="{StaticResource Separator}" />
-                        <RadioButton GroupName="Tool" Tag="Arrow" ToolTip="Seta (A) · Shift: ângulos de 45° · puxe o meio da seta selecionada para entortar" Style="{StaticResource ToolButton}">
+                        <RadioButton GroupName="Tool" Tag="Arrow" ToolTip="Seta e linha (A; L para a linha) · Shift: ângulos de 45° · puxe o meio da seta selecionada para entortar · as pontas ficam ao lado das cores" Style="{StaticResource ToolButton}">
                             <Path Style="{StaticResource Icon}" Data="M4.5,15.5 L15,5 M8.5,5 L15,5 L15,11.5" />
-                        </RadioButton>
-                        <RadioButton GroupName="Tool" Tag="Line" ToolTip="Linha (L) · Shift: ângulos de 45°" Style="{StaticResource ToolButton}">
-                            <Path Style="{StaticResource Icon}" Data="M4.5,15.5 L15.5,4.5" />
                         </RadioButton>
                         <RadioButton GroupName="Tool" Tag="Rectangle" ToolTip="Retângulo (R) · Shift: quadrado · um clique faz um do tamanho padrão" Style="{StaticResource ToolButton}">
                             <Path Style="{StaticResource Icon}" Data="M3.5,5.5 L16.5,5.5 L16.5,14.5 L3.5,14.5 Z" />
@@ -214,6 +211,20 @@
                         <RadioButton GroupName="Size" Tag="2" ToolTip="Grosso (letra grande)" Style="{StaticResource ToolButton}">
                             <Ellipse Width="12" Height="12" Fill="White" />
                         </RadioButton>
+                    </StackPanel>
+                    <StackPanel x:Name="EndsGroup" Orientation="Horizontal" Visibility="Collapsed">
+                    <Border Style="{StaticResource Separator}" />
+                    <StackPanel x:Name="Ends" Orientation="Horizontal">
+                        <RadioButton GroupName="Ends" Tag="One" IsChecked="True" ToolTip="Uma ponta (A)" Style="{StaticResource ToolButton}">
+                            <Path Style="{StaticResource Icon}" Data="M4.5,15.5 L15,5 M8.5,5 L15,5 L15,11.5" />
+                        </RadioButton>
+                        <RadioButton GroupName="Ends" Tag="Both" ToolTip="Duas pontas" Style="{StaticResource ToolButton}">
+                            <Path Style="{StaticResource Icon}" Data="M5,15 L15,5 M9.5,5 L15,5 L15,10.5 M5,9.5 L5,15 L10.5,15" />
+                        </RadioButton>
+                        <RadioButton GroupName="Ends" Tag="Line" ToolTip="Linha, sem ponta (L)" Style="{StaticResource ToolButton}">
+                            <Path Style="{StaticResource Icon}" Data="M4.5,15.5 L15.5,4.5" />
+                        </RadioButton>
+                    </StackPanel>
                     </StackPanel>
                     <StackPanel x:Name="FillGroup" Orientation="Horizontal" Visibility="Collapsed">
                     <Border Style="{StaticResource Separator}" />

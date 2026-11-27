@@ -134,6 +134,9 @@ internal sealed class BoardCanvas : FrameworkElement
 
     public double StrokeWidth => EditorPalette.Stroke[SizeLevel];
 
+    /// <summary>Pontas da próxima seta: uma, duas ou nenhuma (a linha, como no editor).</summary>
+    public ArrowEnds ArrowEnds { get; set; }
+
     public Rect VisibleWorld => View.Visible(RenderSize);
 
     public Point CenterWorld => View.ToWorld(new Point(RenderSize.Width / 2, RenderSize.Height / 2));
@@ -437,8 +440,8 @@ internal sealed class BoardCanvas : FrameworkElement
             BoardTool.Rectangle => new RectangleAnnotation(new Rect(from, square), Color, StrokeWidth, Fill),
             BoardTool.Ellipse => new EllipseAnnotation(new Rect(from, square), Color, StrokeWidth, Fill),
             BoardTool.Note => new NoteAnnotation(new Rect(from, square), "", NoteColor),
-            BoardTool.Arrow => new ArrowAnnotation(from, shift ? Geometry2D.SnapAngle(from, to) : to, Color, StrokeWidth),
-            BoardTool.Line => new LineAnnotation(from, shift ? Geometry2D.SnapAngle(from, to) : to, Color, StrokeWidth),
+            BoardTool.Arrow when ArrowEnds == ArrowEnds.Line => new LineAnnotation(from, shift ? Geometry2D.SnapAngle(from, to) : to, Color, StrokeWidth),
+            BoardTool.Arrow => new ArrowAnnotation(from, shift ? Geometry2D.SnapAngle(from, to) : to, Color, StrokeWidth, BothEnds: ArrowEnds == ArrowEnds.Both),
             _ => null,
         };
     }

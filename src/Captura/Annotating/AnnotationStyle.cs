@@ -56,6 +56,23 @@ internal static class AnnotationStyle
         _ => null,
     };
 
+    /// <summary>As pontas que a barra mostra para uma seta ou linha (a linha é a seta sem ponta); null nas outras.</summary>
+    public static ArrowEnds? EndsOf(Annotation item) => item switch
+    {
+        ArrowAnnotation a => a.BothEnds ? ArrowEnds.Both : ArrowEnds.One,
+        LineAnnotation => ArrowEnds.Line,
+        _ => null,
+    };
+
+    /// <summary>A seta ou linha com outras pontas: seta ↔ linha, uma ↔ duas pontas (a curva só existe na seta). As outras ficam.</summary>
+    public static Annotation WithEnds(Annotation item, ArrowEnds ends) => (item, ends) switch
+    {
+        (ArrowAnnotation s, ArrowEnds.Line) => new LineAnnotation(s.From, s.To, s.Color, s.Thickness),
+        (ArrowAnnotation s, _) => s with { BothEnds = ends == ArrowEnds.Both },
+        (LineAnnotation l, not ArrowEnds.Line) => new ArrowAnnotation(l.From, l.To, l.Color, l.Thickness, BothEnds: ends == ArrowEnds.Both),
+        _ => item,
+    };
+
     /// <summary>O valor que todas têm igual (ignorando as que não têm), ou null se diferem ou nenhuma tem.</summary>
     public static T? Common<T>(IEnumerable<Annotation> items, Func<Annotation, T?> read) where T : struct
     {
