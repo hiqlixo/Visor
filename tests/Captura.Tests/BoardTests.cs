@@ -7,7 +7,7 @@ using Captura.Editor;
 
 namespace Captura.Tests;
 
-/// <summary>O quadro branco (27/11/2026, 1.7.0): vista, documento, arquivo .quadro, gestos e a janela.</summary>
+/// <summary>O quadro branco (27/11/2026, 1.8.0): vista, documento, arquivo .quadro, gestos e a janela.</summary>
 [Collection(WindowTests.Name)]
 public class BoardTests
 {

@@ -8,6 +8,20 @@ Lembrete: se outro programa já usa o PrtSc, os atalhos do Visor são Ctrl+Shift
 
 ---
 
+## ⭐ Novidades de 27/11: Espaço pré-visualiza (versão 1.7.0; teste estas primeiro)
+
+- [ ] No Explorer, selecione uma foto e aperte **Espaço**: a janela abre no meio do monitor do Explorer, sem tirar o foco dele. **Espaço** de novo fecha; **Esc** também.
+- [ ] Com a janela aberta, **↑ ↓ ← →** no Explorer: a janela acompanha a seleção (foto, GIF animado, PDF, .txt, um .zip ou .docx com a miniatura do Windows, uma pasta).
+- [ ] **Enter** com a janela em foco (clique nela): imagem abre no Visor, o resto no programa padrão. Duplo clique numa imagem também abre.
+- [ ] PDF de várias páginas: os botões ‹ › e, com a janela em foco, PgUp/PgDn trocam a página.
+- [ ] **F2** (renomear) e um nome com espaço; digitar com espaço na **busca** e na **barra de endereço**: o Espaço continua normal.
+- [ ] Área de trabalho: selecione um ícone e aperte Espaço.
+- [ ] Explorer com **várias abas**: a pré-visualização é da aba que está aberta.
+- [ ] Configurações → Sistema → **"Espaço pré-visualiza no Explorer"** desligado: o Espaço do Explorer volta ao normal.
+- [ ] **Capturas recentes:** mouse sobre uma miniatura + Espaço; ← → passam para a vizinha; fechar as recentes fecha a pré-visualização.
+- [ ] **Converter/PDF:** selecione uma linha + Espaço; ↑ ↓ na lista trocam a imagem.
+- [ ] Limite conhecido: digitar o nome de um arquivo com espaço no meio para pular até ele na lista ("relatório final") abre a pré-visualização no espaço.
+
 ## ⭐ Novidades de 23/11 (versão 1.6.0; teste estas primeiro)
 
 - [ ] **Lupa (1.6.5):** no editor, escolha a lupa (**M**, o ícone de lupa depois do holofote) e arraste sobre um texto pequeno: sai um círculo que mostra ampliado o que está embaixo dele. Mova o círculo: ele amplia o novo ponto. Os três tamanhos da barra mudam o aumento (1,5×, 2× e 3×) e a cor muda a borda. Pelos cantos, a lupa cresce e continua redonda (com Shift, vira elipse).
