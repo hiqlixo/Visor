@@ -2,6 +2,7 @@ using System.Windows;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using Captura.Annotating;
 using Captura.Board;
 using Captura.Editor;
 
@@ -89,10 +90,10 @@ public class BoardTests
         Assert.True(document.Redo());
         Assert.Equal(3, document.Items.Count);
 
-        var (front, indices) = BoardDocument.Reorder(document.Items, [0], front: true);
+        var (front, indices) = AnnotationList.Reorder(document.Items, [0], front: true);
         Assert.Same(a, front[2]);
         Assert.Equal([2], indices);
-        var (back, backIndices) = BoardDocument.Reorder(document.Items, [1, 2], front: false);
+        var (back, backIndices) = AnnotationList.Reorder(document.Items, [1, 2], front: false);
         Assert.Same(b, back[0]);
         Assert.Same(c, back[1]);
         Assert.Equal([0, 1], backIndices);

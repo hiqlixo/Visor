@@ -242,6 +242,99 @@ public class UnifiedToolsTests
             }
         });
     }
+
+    [Fact]
+    public void SeveralAnnotationsInTheEditorMoveRecolorCopyAndDeleteTogether()
+    {
+        Sta.Run(() =>
+        {
+            var previousVersion = EditorWindow.ClipboardVersion;
+            var previousCopy = EditorWindow.SetClipboardImage;
+            var thread = Environment.CurrentManagedThreadId;
+            EditorWindow.ClipboardVersion = () => Environment.CurrentManagedThreadId == thread ? 0xED170000u : previousVersion();
+            EditorWindow.SetClipboardImage = (image, png) =>
+            {
+                if (Environment.CurrentManagedThreadId != thread)
+                    previousCopy(image, png);
+            };
+            var window = ViewerTests.Offscreen(EditorWindow.Create(EditorWindowTests.SampleImage(), null));
+            try
+            {
+                var canvas = window.Surface;
+                var document = window.Document;
+                window.HandleKeyPress(Key.R, ModifierKeys.None);
+                EditorPolishTests.Drag(canvas, 100, 100, 200, 160);
+                EditorPolishTests.Drag(canvas, 400, 300, 500, 380);
+                window.HandleKeyPress(Key.E, ModifierKeys.None);
+                EditorPolishTests.Drag(canvas, 700, 100, 800, 200);
+                Assert.Equal(3, document.Annotations.Count);
+
+                // Seleção: clique num, Shift + clique no outro (Shift + clique de novo tira).
+                window.HandleKeyPress(Key.V, ModifierKeys.None);
+                canvas.PointerDown(new Point(100, 130));
+                canvas.PointerUp();
+                canvas.PointerDown(new Point(400, 340), add: true);
+                canvas.PointerUp();
+                Assert.Equal([0, 1], canvas.Selection);
+                Assert.Null(canvas.SelectedAnnotation); // com várias, nada de alças
+                canvas.PointerDown(new Point(750, 100), add: true);
+                canvas.PointerUp();
+                canvas.PointerDown(new Point(750, 100), add: true);
+                canvas.PointerUp();
+                Assert.Equal([0, 1], canvas.Selection);
+
+                // Arrastar uma leva as duas, num passo só do desfazer.
+                EditorPolishTests.Drag(canvas, 100, 130, 130, 150);
+                Assert.Equal(new Rect(130, 120, 100, 60), ((RectangleAnnotation)document.Annotations[0]).Rect);
+                Assert.Equal(new Rect(430, 320, 100, 80), ((RectangleAnnotation)document.Annotations[1]).Rect);
+                Assert.Equal([0, 1], canvas.Selection);
+                document.Undo();
+                Assert.Equal(new Rect(100, 100, 100, 60), ((RectangleAnnotation)document.Annotations[0]).Rect);
+                document.Redo();
+
+                // A cor e a seta valem para as duas; a elipse fica como estava.
+                window.SetColor(3);
+                Assert.All(document.Annotations.Take(2), a => Assert.Equal(EditorPalette.Swatches[3], ((RectangleAnnotation)a).Color));
+                Assert.Equal(EditorPalette.Swatches[0], ((EllipseAnnotation)document.Annotations[2]).Color);
+                window.HandleKeyPress(Key.Right, ModifierKeys.Shift);
+                Assert.Equal(140, ((RectangleAnnotation)document.Annotations[0]).Rect.X, 6);
+                Assert.Equal(440, ((RectangleAnnotation)document.Annotations[1]).Rect.X, 6);
+
+                // ] leva as duas para cima da elipse, ainda selecionadas.
+                window.HandleKeyPress(Key.OemCloseBrackets, ModifierKeys.None);
+                Assert.IsType<EllipseAnnotation>(document.Annotations[0]);
+                Assert.Equal([1, 2], canvas.Selection);
+
+                // Ctrl+C e Ctrl+V colam as duas, selecionadas.
+                window.HandleKeyPress(Key.C, ModifierKeys.Control);
+                window.HandleKeyPress(Key.V, ModifierKeys.Control);
+                Assert.Equal(5, document.Annotations.Count);
+                Assert.Equal([3, 4], canvas.Selection);
+
+                // Clicar numa das selecionadas sem arrastar deixa só ela.
+                var only = ((RectangleAnnotation)document.Annotations[3]).Rect;
+                canvas.PointerDown(new Point(only.Left, only.Top + 20));
+                canvas.PointerUp();
+                Assert.Equal([3], canvas.Selection);
+
+                // Ctrl+A pega todas; Delete apaga todas num passo.
+                window.HandleKeyPress(Key.A, ModifierKeys.Control);
+                Assert.Equal(5, canvas.Selection.Count);
+                window.HandleKeyPress(Key.Delete, ModifierKeys.None);
+                Assert.Empty(document.Annotations);
+                Assert.True(window.IsVisible); // Delete com seleção não leva o arquivo para a Lixeira
+                document.Undo();
+                Assert.Equal(5, document.Annotations.Count);
+            }
+            finally
+            {
+                AnnotationClipboard.Forget();
+                EditorWindow.ClipboardVersion = previousVersion;
+                EditorWindow.SetClipboardImage = previousCopy;
+                window.CloseWithoutSaving();
+            }
+        });
+    }
 }
 
 internal static class BoardWindowTestExtensions

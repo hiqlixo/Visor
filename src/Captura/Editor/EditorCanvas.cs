@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using Captura.Annotating;
 using Captura.Capture;
 
 namespace Captura.Editor;
@@ -27,7 +28,7 @@ internal sealed class EditorCanvas : FrameworkElement
     private bool _dragging;
     private Annotation? _preview;
     private Rect? _cropPreview;
-    private int? _selected;
+    private List<int> _selection = []; // as selecionadas, em ordem; com uma só, ela tem as alças
     private int? _hiddenIndex;
     private Vector _move;
     private bool _moving;               // arrastando a anotação selecionada
@@ -48,6 +49,7 @@ internal sealed class EditorCanvas : FrameworkElement
         _ => 0.18,
     };
 
+    private int? _collapseTo;           // clique numa de várias selecionadas: soltar sem arrastar seleciona só ela
     private int? _editOnClick;          // ferramenta de texto num texto: soltar sem arrastar edita (arrastando, move)
     private Handle _handle;             // alça sendo arrastada
     private Annotation? _handleStart;   // a anotação como estava quando a alça foi pega
@@ -67,8 +69,8 @@ internal sealed class EditorCanvas : FrameworkElement
             // arrastada por cima de outra. O PointerUp zera o _dragging antes de gravar, então não cai aqui.
             if (_dragging)
                 CancelGesture();
-            if (_selected >= _document.Annotations.Count)
-                Select(null);
+            if (_selection.Any(i => i >= _document.Annotations.Count))
+                SelectMany(_selection);
             ClearArea(); // recorte, giro ou desfazer mudam o que o trecho marcava
             InvalidateMeasure();
             InvalidateVisual();
@@ -174,11 +176,19 @@ internal sealed class EditorCanvas : FrameworkElement
         }
     }
 
-    public int? Selected => _selected;
+    /// <summary>A anotação selecionada, quando é uma só (com as alças); com várias ou nenhuma, null.</summary>
+    public int? Selected => _selection.Count == 1 ? _selection[0] : null;
 
-    /// <summary>A anotação selecionada, ou null.</summary>
+    /// <summary>A anotação selecionada, quando é uma só; null com várias ou nenhuma.</summary>
     public Annotation? SelectedAnnotation =>
-        _selected is int index && index < _document.Annotations.Count ? _document.Annotations[index] : null;
+        Selected is int index && index < _document.Annotations.Count ? _document.Annotations[index] : null;
+
+    /// <summary>As posições selecionadas, em ordem (Shift + clique soma; Ctrl+A pega todas).</summary>
+    public IReadOnlyList<int> Selection => _selection;
+
+    /// <summary>As anotações selecionadas, de baixo para cima.</summary>
+    public IReadOnlyList<Annotation> SelectedAnnotations =>
+        [.. _selection.Where(i => i < _document.Annotations.Count).Select(i => _document.Annotations[i])];
 
     public bool IsBusy => _dragging;
 
@@ -227,16 +237,28 @@ internal sealed class EditorCanvas : FrameworkElement
         return true;
     }
 
-    public void Select(int? index)
+    public void Select(int? index) => SelectMany(index is int i ? [i] : []);
+
+    /// <summary>Seleciona estas (as que existem); a barra passa a mostrar o que elas têm em comum.</summary>
+    public void SelectMany(IEnumerable<int> indices)
     {
-        if (index is not null)
+        var count = _document.Annotations.Count;
+        List<int> next = [.. indices.Where(i => i >= 0 && i < count).Distinct().Order()];
+        if (next.Count > 0)
             ClearArea();
-        if (_selected == index)
+        if (next.SequenceEqual(_selection))
             return;
-        _selected = index;
+        _selection = next;
         InvalidateVisual();
         SelectionChanged?.Invoke();
     }
+
+    /// <summary>Shift + clique: soma a anotação à seleção, ou tira, se ela já estava.</summary>
+    public void ToggleSelected(int index) =>
+        SelectMany(_selection.Contains(index) ? _selection.Where(i => i != index) : [.. _selection, index]);
+
+    /// <summary>Ctrl+A: todas as anotações.</summary>
+    public void SelectAll() => SelectMany(Enumerable.Range(0, _document.Annotations.Count));
 
     /// <summary>Desmarca o trecho (Esc, outra ferramenta, uma edição).</summary>
     public void ClearArea()
@@ -254,10 +276,27 @@ internal sealed class EditorCanvas : FrameworkElement
 
     public void DeleteSelected()
     {
-        if (_selected is not int index)
+        if (_selection.Count == 0)
             return;
+        var indices = _selection.ToArray();
         Select(null);
-        _document.Remove(index);
+        _document.RemoveMany(indices);
+    }
+
+    /// <summary>As setas: as selecionadas andam juntas (um passo do desfazer por toque).</summary>
+    public void NudgeSelected(Vector delta)
+    {
+        if (_selection.Count > 0 && !_dragging)
+            _document.ReplaceMany(_selection, a => a.Offset(delta));
+    }
+
+    /// <summary>] e [: as selecionadas vão para cima de tudo ou para baixo de tudo, e continuam selecionadas.</summary>
+    public void ReorderSelected(bool front)
+    {
+        if (_selection.Count == 0 || _dragging)
+            return;
+        var moved = _document.Reorder(_selection, front);
+        SelectMany(moved);
     }
 
     public void CancelGesture()
@@ -273,6 +312,7 @@ internal sealed class EditorCanvas : FrameworkElement
         _moving = false;
         _duplicating = false;
         _editOnClick = null;
+        _collapseTo = null;
         _stroke = null;
         _handle = Handle.None;
         _handleStart = _handlePreview = null;
@@ -296,27 +336,28 @@ internal sealed class EditorCanvas : FrameworkElement
         var k = DipsPerPixel;
         var annotations = _document.Annotations;
         var shown = new List<Annotation>(annotations.Count + 2);
-        Annotation? selectedShape = null;
-        Annotation? copy = null;
+        var selectedShapes = new List<Annotation>();
+        var copies = new List<Annotation>();
         for (var i = 0; i < annotations.Count; i++)
         {
             if (i == HiddenIndex)
                 continue;
             var annotation = annotations[i];
-            if (i == _selected && _duplicating)
+            if (_duplicating && _selection.Contains(i))
             {
-                // Alt + arrastar: o original fica, e a cópia vai por cima de tudo, como ao colar.
-                copy = selectedShape = annotation.Offset(_move);
+                // Alt + arrastar: os originais ficam, e as cópias vão por cima de tudo, como ao colar.
+                var copy = annotation.Offset(_move);
+                copies.Add(copy);
+                selectedShapes.Add(copy);
             }
-            else if (i == _selected)
+            else if (_selection.Contains(i))
             {
-                annotation = _handlePreview ?? (_move != default ? annotation.Offset(_move) : annotation);
-                selectedShape = annotation;
+                annotation = (_selection.Count == 1 ? _handlePreview : null) ?? (_move != default ? annotation.Offset(_move) : annotation);
+                selectedShapes.Add(annotation);
             }
             shown.Add(annotation);
         }
-        if (copy is not null)
-            shown.Add(copy);
+        shown.AddRange(copies);
         if (_preview is not null)
             shown.Add(_preview);
 
@@ -334,8 +375,8 @@ internal sealed class EditorCanvas : FrameworkElement
                 DrawCropPreview(overlay, crop, cropPreview, k);
             if (_area is { } area)
                 DrawCropPreview(overlay, crop, area, k, marked: true);
-            if (selectedShape is not null)
-                DrawSelection(overlay, selectedShape, k);
+            foreach (var shape in selectedShapes)
+                DrawSelection(overlay, shape, k, handles: selectedShapes.Count == 1);
             if (_pick is not null)
                 DrawPick(overlay, crop, _pickArea, k);
         }, _liveFrame);
@@ -347,7 +388,8 @@ internal sealed class EditorCanvas : FrameworkElement
         Focus();
         e.Handled = true;
         var modifiers = Keyboard.Modifiers;
-        if (PointerDown(ToImage(e.GetPosition(this)), e.ClickCount, duplicate: modifiers.HasFlag(ModifierKeys.Alt), solid: modifiers.HasFlag(ModifierKeys.Control)))
+        if (PointerDown(ToImage(e.GetPosition(this)), e.ClickCount, duplicate: modifiers.HasFlag(ModifierKeys.Alt), solid: modifiers.HasFlag(ModifierKeys.Control),
+            add: modifiers.HasFlag(ModifierKeys.Shift)))
             CaptureMouse();
     }
 
@@ -372,7 +414,8 @@ internal sealed class EditorCanvas : FrameworkElement
     /// </summary>
     /// <param name="duplicate">Alt: arrastar a anotação leva uma cópia dela e deixa o original.</param>
     /// <param name="solid">Ctrl: com uma ferramenta de caixa, a forma cobre a área de uma cor sob o clique (<see cref="SolidArea"/>).</param>
-    internal bool PointerDown(Point p, int clickCount = 1, bool duplicate = false, bool solid = false)
+    /// <param name="add">Shift: com a seleção, soma a anotação clicada às selecionadas (ou tira, se já estava).</param>
+    internal bool PointerDown(Point p, int clickCount = 1, bool duplicate = false, bool solid = false, bool add = false)
     {
         if (_pick is not null)
         {
@@ -412,7 +455,16 @@ internal sealed class EditorCanvas : FrameworkElement
         if (_tool == EditorTool.Select)
         {
             var hit = HitTest(p);
-            Select(hit);
+            if (add && hit is int added)
+            {
+                ToggleSelected(added);
+                return _selection.Contains(added) && StartMove(p, duplicate); // tirou: só isso
+            }
+            // Numa das selecionadas: arrastar leva todas; noutra, ela passa a ser a seleção.
+            if (hit is not int picked || !_selection.Contains(picked))
+                Select(hit);
+            else if (_selection.Count > 1)
+                _collapseTo = picked; // soltar sem arrastar deixa só ela
             if (hit is not int index)
             {
                 // No vazio: marca um trecho (Ctrl+C copia só ele, Enter recorta).
@@ -424,6 +476,7 @@ internal sealed class EditorCanvas : FrameworkElement
             }
             if (clickCount == 2 && _document.Annotations[index] is TextAnnotation text)
             {
+                Select(index);
                 TextRequested?.Invoke(text.Position, index);
                 return false;
             }
@@ -431,7 +484,7 @@ internal sealed class EditorCanvas : FrameworkElement
         }
         // Com a caneta, todo clique começa um traço: desenhando por cima do último risco, ele se mexia em vez de
         // desenhar (pedido de 23/11). Para mover um risco, a seleção.
-        if (_tool != EditorTool.Pen && SelectedAnnotation is { } current && current.HitStroke(p, HitTolerance))
+        if (_tool != EditorTool.Pen && SelectedStrokeAt(p))
             return StartMove(p, duplicate);
         Select(null);
         if (_tool == EditorTool.Counter)
@@ -575,7 +628,7 @@ internal sealed class EditorCanvas : FrameworkElement
         }
         if (_handle != Handle.None)
         {
-            if (_selected is int index && _handlePreview is { } edited && edited != _handleStart)
+            if (Selected is int index && _handlePreview is { } edited && edited != _handleStart)
                 _document.Replace(index, edited);
             _handle = Handle.None;
             _handleStart = _handlePreview = null;
@@ -587,22 +640,29 @@ internal sealed class EditorCanvas : FrameworkElement
             {
                 editText = clicked;
             }
-            else if (_selected is int index && _move.Length > 0)
+            else if (_collapseTo is int only && _move.Length < ClickSlop)
             {
-                var moved = _document.Annotations[index].Offset(_move);
+                Select(only);
+            }
+            else if (_selection.Count > 0 && _move.Length > 0)
+            {
+                var move = _move;
+                var indices = _selection.ToArray();
                 if (_duplicating)
                 {
-                    _document.Add(moved);
-                    Select(_document.Annotations.Count - 1); // a cópia fica selecionada; o original, no lugar
+                    var start = _document.Annotations.Count;
+                    _document.AddMany(indices.Select(i => _document.Annotations[i].Offset(move)));
+                    SelectMany(Enumerable.Range(start, indices.Length)); // as cópias ficam selecionadas; os originais, no lugar
                 }
                 else
                 {
-                    _document.Replace(index, moved);
+                    _document.ReplaceMany(indices, a => a.Offset(move));
                 }
             }
             _moving = false;
             _duplicating = false;
             _editOnClick = null;
+            _collapseTo = null;
         }
         else if (_tool == EditorTool.Crop && _cropPreview is { } area)
         {
@@ -648,11 +708,11 @@ internal sealed class EditorCanvas : FrameworkElement
                 Cursor = AnnotationHandles.CursorFor(handle);
                 return;
             }
-            if (_tool is not (EditorTool.Select or EditorTool.Text or EditorTool.Pen) && selected.HitStroke(p, HitTolerance))
-            {
-                Cursor = Cursors.SizeAll;
-                return;
-            }
+        }
+        if (_tool is not (EditorTool.Select or EditorTool.Text or EditorTool.Pen) && SelectedStrokeAt(p))
+        {
+            Cursor = Cursors.SizeAll;
+            return;
         }
         Cursor = _tool switch
         {
@@ -783,6 +843,10 @@ internal sealed class EditorCanvas : FrameworkElement
         return brush;
     }
 
+    /// <summary>O traço de uma das selecionadas passa pelo ponto: com uma ferramenta de desenho, arrastar move a seleção.</summary>
+    private bool SelectedStrokeAt(Point p) =>
+        _selection.Any(i => i < _document.Annotations.Count && _document.Annotations[i].HitStroke(p, HitTolerance));
+
     /// <summary>A anotação mais acima sob o ponto (tolerância de ~4 DIPs na tela).</summary>
     private int? HitTest(Point p)
     {
@@ -822,13 +886,20 @@ internal sealed class EditorCanvas : FrameworkElement
     }
 
     /// <summary>Contorno tracejado (menos em setas e linhas) e as alças, do mesmo tamanho na tela em qualquer zoom.</summary>
-    private static void DrawSelection(DrawingContext dc, Annotation annotation, double k)
+    /// <param name="handles">Só com uma selecionada: com várias, cada uma ganha o contorno, e as alças somem.</param>
+    private static void DrawSelection(DrawingContext dc, Annotation annotation, double k, bool handles = true)
     {
         var accent = new SolidColorBrush(Accent);
         if (annotation is not (ArrowAnnotation or LineAnnotation))
         {
             var bounds = annotation is BoxAnnotation box ? box.Rect : annotation.Bounds;
             dc.DrawRectangle(null, new Pen(accent, 1 / k) { DashStyle = new DashStyle([4, 3], 0) }, bounds);
+        }
+        if (!handles)
+        {
+            if (annotation is ArrowAnnotation or LineAnnotation)
+                dc.DrawRectangle(null, new Pen(accent, 1 / k) { DashStyle = new DashStyle([4, 3], 0) }, annotation.Bounds);
+            return;
         }
         var outline = new Pen(accent, 1.5 / k);
         var ring = new Pen(Brushes.White, 1.5 / k);

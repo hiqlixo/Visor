@@ -589,7 +589,7 @@ public partial class BoardWindow : Window
     internal void FitToContent()
     {
         var items = Board.Selection.Count > 0 ? Board.Selection.Select(i => Document.Items[i]) : Document.Items;
-        var bounds = BoardDocument.BoundsOf(items);
+        var bounds = AnnotationList.BoundsOf(items);
         if (bounds.IsEmpty)
         {
             Board.View = BoardView.Default;
@@ -724,7 +724,7 @@ public partial class BoardWindow : Window
             return;
         var chosen = Board.Selection.ToList();
         Board.ClearSelection();
-        Document.Commit(BoardDocument.Remove(Document.Items, chosen));
+        Document.Commit(AnnotationList.Remove(Document.Items, chosen));
     }
 
     internal void Duplicate()
@@ -739,7 +739,7 @@ public partial class BoardWindow : Window
     {
         if (Board.Selection.Count == 0)
             return;
-        var (items, indices) = BoardDocument.Reorder(Document.Items, Board.Selection, front);
+        var (items, indices) = AnnotationList.Reorder(Document.Items, Board.Selection, front);
         Document.Commit(items);
         Board.Select(indices);
     }
@@ -1128,7 +1128,7 @@ public partial class BoardWindow : Window
         if (typing is null)
         {
             if (index is int n && n < items.Count && items[n] is NoteAnnotation note)
-                Document.Commit(BoardDocument.Replace(items, [n], _ => note with { Text = box.Text.Trim() }));
+                Document.Commit(AnnotationList.Replace(items, [n], _ => note with { Text = box.Text.Trim() }));
             UpdateState();
             return;
         }
@@ -1138,11 +1138,11 @@ public partial class BoardWindow : Window
             if (result.Text.Trim().Length == 0)
             {
                 Board.ClearSelection();
-                Document.Commit(BoardDocument.Remove(items, [i]));
+                Document.Commit(AnnotationList.Remove(items, [i]));
             }
             else
             {
-                Document.Commit(BoardDocument.Replace(items, [i], _ => result));
+                Document.Commit(AnnotationList.Replace(items, [i], _ => result));
                 Board.Select([i]);
             }
         }

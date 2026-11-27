@@ -2,6 +2,7 @@ using System.Runtime.CompilerServices;
 using System.Windows;
 using System.Windows.Input;
 using System.Windows.Media;
+using Captura.Annotating;
 using Captura.Editor;
 
 namespace Captura.Board;
@@ -157,7 +158,7 @@ internal sealed class BoardCanvas : FrameworkElement
     {
         if (Selection.Count == 0)
             return;
-        Document.Commit(BoardDocument.Replace(Document.Items, Selection, change));
+        Document.Commit(AnnotationList.Replace(Document.Items, Selection, change));
     }
 
     /// <summary>Acrescenta e seleciona.</summary>
@@ -324,12 +325,12 @@ internal sealed class BoardCanvas : FrameworkElement
                 var delta = world - _downWorld;
                 if (shift)
                     delta = Math.Abs(delta.X) >= Math.Abs(delta.Y) ? new Vector(delta.X, 0) : new Vector(0, delta.Y); // só numa direção
-                _preview = BoardDocument.Replace(_base!, Selection, a => a.Offset(delta));
+                _preview = AnnotationList.Replace(_base!, Selection, a => a.Offset(delta));
                 InvalidateVisual();
                 break;
             case Gesture.Handle:
                 var original = _base![Selection[0]];
-                _preview = BoardDocument.Replace(_base, Selection, _ => AnnotationHandles.Drag(original, _handle, world, shift, 8 / View.Zoom));
+                _preview = AnnotationList.Replace(_base, Selection, _ => AnnotationHandles.Drag(original, _handle, world, shift, 8 / View.Zoom));
                 InvalidateVisual();
                 break;
             case Gesture.Marquee:
@@ -402,7 +403,7 @@ internal sealed class BoardCanvas : FrameworkElement
                 var erased = _erasing!;
                 _erasing = null;
                 if (erased.Count > 0)
-                    Document.Commit(BoardDocument.Remove(Document.Items, erased));
+                    Document.Commit(AnnotationList.Remove(Document.Items, erased));
                 break;
         }
         _base = null;
@@ -673,7 +674,7 @@ internal sealed class BoardCanvas : FrameworkElement
     /// <summary>Os itens desenhados numa imagem, com fundo branco e uma folga em volta (exportar e copiar).</summary>
     public static System.Windows.Media.Imaging.BitmapSource Render(IReadOnlyList<Annotation> items, double scale = 1, double margin = 24)
     {
-        var bounds = BoardDocument.BoundsOf(items);
+        var bounds = AnnotationList.BoundsOf(items);
         if (bounds.IsEmpty)
             bounds = new Rect(0, 0, 1, 1);
         bounds.Inflate(margin, margin);
