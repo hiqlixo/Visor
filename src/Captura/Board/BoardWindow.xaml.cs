@@ -6,6 +6,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
+using Captura.Annotating;
 using Captura.Editor;
 using Captura.Infrastructure;
 using Captura.Native;
@@ -37,8 +38,7 @@ public partial class BoardWindow : Window
     private TextBox? _typing;
     private int? _typingIndex;
     private TextAnnotation? _typingTemplate;
-    private (IReadOnlyList<Annotation> Items, uint Version)? _copied;
-    private int _pastes;
+    private bool _syncingBar; // a barra está mostrando o estilo do selecionado: mexer nela agora não muda nada
 
     /// <summary>A pasta dos quadros (o App põe "Quadros" dentro da pasta das capturas).</summary>
     internal static string Folder { get; set; } = Path.Combine(AppPaths.DefaultSaveFolder, "Quadros");
@@ -93,7 +93,11 @@ public partial class BoardWindow : Window
                 PlaceTypingBox(); // a vista sozinha é gravada junto da próxima mudança e ao fechar
         };
         Board.TextRequested += BeginText;
-        Board.SelectionChanged += UpdateFillGroup;
+        Board.SelectionChanged += () =>
+        {
+            SyncBarToSelection();
+            UpdateFillGroup();
+        };
         Board.MouseRightButtonUp += OnBoardRightClick;
         Stage.PreviewMouseDown += (_, e) =>
         {
@@ -105,9 +109,17 @@ public partial class BoardWindow : Window
         foreach (var tool in Tools.Children.OfType<RadioButton>())
             tool.Checked += (_, _) => SetTool(Enum.Parse<BoardTool>((string)tool.Tag), fromButton: true);
         foreach (var size in Sizes.Children.OfType<RadioButton>())
-            size.Checked += (_, _) => SetSize(int.Parse((string)size.Tag));
+            size.Checked += (_, _) =>
+            {
+                if (!_syncingBar)
+                    SetSize(int.Parse((string)size.Tag));
+            };
         foreach (var fill in Fills.Children.OfType<RadioButton>())
-            fill.Checked += (_, _) => SetFill(Enum.Parse<ShapeFill>((string)fill.Tag));
+            fill.Checked += (_, _) =>
+            {
+                if (!_syncingBar)
+                    SetFill(Enum.Parse<ShapeFill>((string)fill.Tag));
+            };
         UndoButton.Click += (_, _) => Undo();
         RedoButton.Click += (_, _) => Redo();
         MenuButton.Click += (_, _) => ShowMainMenu();
@@ -210,7 +222,6 @@ public partial class BoardWindow : Window
         Board.View = content.View;
         _savedVersion = Document.Version;
         _savedView = Board.View;
-        _pastes = 0;
         if (File.Exists(path))
             RememberAsLast();
         UpdateState();
@@ -395,7 +406,11 @@ public partial class BoardWindow : Window
                 IsChecked = color == Board.Color,
                 ToolTip = $"#{color.R:X2}{color.G:X2}{color.B:X2}",
             };
-            swatch.Checked += (_, _) => SetColor(color);
+            swatch.Checked += (_, _) =>
+            {
+                if (!_syncingBar)
+                    SetColor(color);
+            };
             Swatches.Children.Add(swatch);
         }
     }
@@ -440,6 +455,43 @@ public partial class BoardWindow : Window
             EllipseAnnotation e => e with { Fill = fill },
             _ => a,
         });
+    }
+
+    /// <summary>
+    /// Ao selecionar, a barra passa a mostrar a cor, o tamanho e o preenchimento dos selecionados (o que eles têm em
+    /// comum), como no editor, sem mudar nada; a próxima forma sai com eles.
+    /// </summary>
+    private void SyncBarToSelection()
+    {
+        var chosen = Board.Selection.Where(i => i < Document.Items.Count).Select(i => Document.Items[i]).ToList();
+        if (chosen.Count == 0)
+            return;
+        _syncingBar = true;
+        try
+        {
+            if (AnnotationStyle.Common(chosen, AnnotationStyle.ColorOf) is { } color)
+            {
+                Board.Color = color;
+                foreach (var swatch in Swatches.Children.OfType<RadioButton>())
+                    swatch.IsChecked = swatch.Background is SolidColorBrush brush && brush.Color == color;
+            }
+            if (AnnotationStyle.Common(chosen, AnnotationStyle.LevelOf) is { } level)
+            {
+                Board.SizeLevel = level;
+                foreach (var size in Sizes.Children.OfType<RadioButton>())
+                    size.IsChecked = (string)size.Tag == level.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            }
+            if (AnnotationStyle.Common(chosen, AnnotationStyle.FillOf) is { } fill)
+            {
+                Board.Fill = fill;
+                foreach (var option in Fills.Children.OfType<RadioButton>())
+                    option.IsChecked = (string)option.Tag == fill.ToString();
+            }
+        }
+        finally
+        {
+            _syncingBar = false;
+        }
     }
 
     /// <summary>O preenchimento só aparece para retângulo e elipse (a ferramenta ou um selecionado): a barra cabe em meia tela.</summary>
@@ -656,8 +708,7 @@ public partial class BoardWindow : Window
         var chosen = Board.Selection.Select(i => Document.Items[i]).ToList();
         if (!TryCopyImage(BoardCanvas.Render(chosen)))
             return false;
-        _copied = (chosen, ClipboardVersion());
-        _pastes = 0;
+        AnnotationClipboard.HoldFromBoard(chosen, ClipboardVersion()); // também para o Ctrl+V do editor
         return true;
     }
 
@@ -670,11 +721,12 @@ public partial class BoardWindow : Window
     {
         EndText();
         SetTool(BoardTool.Select);
-        if (_copied is { } copied && copied.Version == ClipboardVersion())
+        // Os itens copiados aqui ou no editor (as anotações de uma captura), enquanto a área de transferência não mudou.
+        if (AnnotationClipboard.TakeForBoard(ClipboardVersion()) is { } copied)
         {
-            _pastes++;
-            var offset = new Vector(24, 24) * _pastes / Math.Max(0.25, Board.View.Zoom);
-            Board.AddAndSelect([.. copied.Items.Select(a => a.Offset(offset))]);
+            var offset = new Vector(24, 24) * copied.Pastes / Math.Max(0.25, Board.View.Zoom);
+            var visible = Board.RenderSize.Width > 0 ? Board.VisibleWorld : Rect.Empty;
+            Board.AddAndSelect([.. AnnotationClipboard.Place(copied.Items, offset, visible)]);
             return false;
         }
         if (ImageFiles.FromClipboard() is { } image)
