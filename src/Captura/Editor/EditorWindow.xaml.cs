@@ -8,6 +8,7 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using Captura.Capture;
+using Captura.Annotating;
 using Captura.Infrastructure;
 using Captura.Native;
 using Captura.Output;
@@ -586,8 +587,8 @@ internal partial class EditorWindow : Window
         // A intensidade acompanha: o mesmo nível da barra no outro modo.
         ChangeSelected(a => (a, blur) switch
         {
-            (PixelateAnnotation p, true) => new BlurAnnotation(p.Rect, EditorPalette.BlurRadius[Nearest([.. EditorPalette.Block.Select(b => (double)b)], p.BlockSize)], p.TextOnly),
-            (BlurAnnotation b, false) => new PixelateAnnotation(b.Rect, EditorPalette.Block[Nearest([.. EditorPalette.BlurRadius.Select(r => (double)r)], b.Radius)], b.TextOnly),
+            (PixelateAnnotation p, true) => new BlurAnnotation(p.Rect, EditorPalette.BlurRadius[AnnotationStyle.Nearest([.. EditorPalette.Block.Select(b => (double)b)], p.BlockSize)], p.TextOnly),
+            (BlurAnnotation b, false) => new PixelateAnnotation(b.Rect, EditorPalette.Block[AnnotationStyle.Nearest([.. EditorPalette.BlurRadius.Select(r => (double)r)], b.Radius)], b.TextOnly),
             _ => a,
         });
     }
@@ -1105,36 +1106,9 @@ internal partial class EditorWindow : Window
         _syncingBar = true;
         try
         {
-            var color = annotation switch
-            {
-                ArrowAnnotation a => a.Color,
-                LineAnnotation l => l.Color,
-                RectangleAnnotation r => r.Color,
-                EllipseAnnotation e => e.Color,
-                FreehandAnnotation f => f.Color,
-                HighlightAnnotation h => h.Color,
-                TextAnnotation t => t.Color,
-                CounterAnnotation c => c.Color,
-                MagnifierAnnotation m => m.Color,
-                _ => (Color?)null,
-            };
-            if (color is { } found)
+            if (AnnotationStyle.ColorOf(annotation) is { } found)
                 ShowColor(found);
-            int? level = annotation switch
-            {
-                ArrowAnnotation a => Nearest(EditorPalette.Stroke, a.Thickness),
-                LineAnnotation l => Nearest(EditorPalette.Stroke, l.Thickness),
-                RectangleAnnotation r => Nearest(EditorPalette.Stroke, r.Thickness),
-                EllipseAnnotation e => Nearest(EditorPalette.Stroke, e.Thickness),
-                FreehandAnnotation f => Nearest(EditorPalette.Stroke, f.Thickness),
-                TextAnnotation t => Nearest(EditorPalette.TextSize, t.FontSize),
-                CounterAnnotation c => Nearest(EditorPalette.CounterRadius, c.Radius),
-                PixelateAnnotation p => Nearest([.. EditorPalette.Block.Select(b => (double)b)], p.BlockSize),
-                BlurAnnotation b => Nearest([.. EditorPalette.BlurRadius.Select(r => (double)r)], b.Radius),
-                SpotlightAnnotation s => Math.Clamp(s.Level, 0, 2),
-                MagnifierAnnotation m => Math.Clamp(m.Level, 0, 2),
-                _ => null,
-            };
+            var level = AnnotationStyle.LevelOf(annotation);
             if (level is int size)
                 SetSize(size);
             if (annotation is TextAnnotation text)
@@ -1166,8 +1140,6 @@ internal partial class EditorWindow : Window
         }
     }
 
-    private static int Nearest(double[] options, double value) =>
-        Array.IndexOf(options, options.MinBy(o => Math.Abs(o - value)));
 
     private void BuildSizes()
     {
@@ -1862,14 +1834,12 @@ internal partial class EditorWindow : Window
 
     // Anotação copiada (Ctrl+C com ela selecionada; a imagem inteira também vai para a área de
     // transferência): o Ctrl+V cola uma cópia dela enquanto ninguém copiar outra coisa. Vale entre as janelas.
-    private static (Annotation Annotation, uint Version)? _copiedAnnotation;
-    private int _pastes; // cópias já coladas desta: cada uma vai um passo mais para o lado
-
     private void Paste()
     {
-        if (_copiedAnnotation is { } copied && copied.Version == ClipboardVersion())
+        // As anotações copiadas aqui ou no quadro, enquanto a área de transferência não mudou.
+        if (AnnotationClipboard.TakeForEditor(ClipboardVersion()) is { } copied)
         {
-            PasteAnnotation(copied.Annotation, ++_pastes);
+            PasteAnnotations(copied.Items, copied.Pastes);
             return;
         }
         if (ImageFiles.FromClipboard() is { } image)
@@ -1883,30 +1853,25 @@ internal partial class EditorWindow : Window
     {
         CommitText();
         if (_canvas.SelectedAnnotation is { } selected)
-            PasteAnnotation(selected, 1);
+            PasteAnnotations([selected], 1);
         else
             ShowStatus("Selecione uma anotação para duplicar (Ctrl+D)");
     }
 
-    /// <summary>Põe uma cópia da anotação <paramref name="steps"/> passos para o lado e para baixo, já selecionada.</summary>
-    private void PasteAnnotation(Annotation annotation, int steps)
+    /// <summary>Põe cópias das anotações <paramref name="steps"/> passos para o lado e para baixo; a última fica selecionada.</summary>
+    private void PasteAnnotations(IReadOnlyList<Annotation> annotations, int steps)
     {
         CommitText();
         var offset = 16 / _canvas.DipsPerPixel * steps;
-        var copy = annotation.Offset(new Vector(offset, offset));
-        // Colada noutra imagem, fora do que aparece dela: vai para o meio.
+        // Coladas noutra imagem (ou vindas do quadro), fora do que aparece dela: vão para o meio.
         var crop = _document.Crop;
-        var visible = new Rect(crop.X, crop.Y, crop.Width, crop.Height);
-        if (!copy.Bounds.IntersectsWith(visible))
-        {
-            var bounds = copy.Bounds;
-            copy = copy.Offset(new Point(visible.X + visible.Width / 2, visible.Y + visible.Height / 2) - new Point(bounds.X + bounds.Width / 2, bounds.Y + bounds.Height / 2));
-        }
-        _document.Add(copy);
-        if (_canvas.Tool != EditorTool.Select && copy is CounterAnnotation)
+        var copies = AnnotationClipboard.Place(annotations, new Vector(offset, offset), new Rect(crop.X, crop.Y, crop.Width, crop.Height));
+        foreach (var copy in copies)
+            _document.Add(copy);
+        if (_canvas.Tool != EditorTool.Select && copies.Any(c => c is CounterAnnotation))
             SetTool(EditorTool.Select); // com o contador, o próximo clique poria outro número em vez de mover
         _canvas.Select(_document.Annotations.Count - 1);
-        ShowStatus("Cópia da anotação: arraste para posicionar");
+        ShowStatus(copies.Count == 1 ? "Cópia da anotação: arraste para posicionar" : $"{copies.Count} anotações coladas");
     }
 
     /// <summary>Põe a imagem por cima, no meio da parte visível; reduz se ela passar de 80% do recorte.</summary>
@@ -2684,10 +2649,12 @@ internal partial class EditorWindow : Window
         // A anotação selecionada vai junto para o Ctrl+V deste editor (outros programas recebem a imagem).
         // Uma cópia, não a própria: a pixelização e o desfoque usam a instância como chave de um cache que
         // segura a imagem inteira, e ela ficaria na memória depois de fechar o editor.
-        _copiedAnnotation = selected is null ? null : (selected with { }, ClipboardVersion());
-        _pastes = 0;
+        if (selected is null)
+            AnnotationClipboard.Forget();
+        else
+            AnnotationClipboard.HoldFromEditor([selected], _document.Pixels, ClipboardVersion());
         ShowStatus("Copiada para a área de transferência");
-        ShowHint(selected is null ? "Copiada · é só colar com Ctrl+V" : "Copiada · aqui, Ctrl+V cola uma cópia da anotação selecionada", seconds: 1.8);
+        ShowHint(selected is null ? "Copiada · é só colar com Ctrl+V" : "Copiada · aqui e no quadro, Ctrl+V cola uma cópia da anotação selecionada", seconds: 1.8);
     }
 
     /// <summary>Copia a imagem editada inteira; false se a área de transferência estava ocupada.</summary>
@@ -2725,7 +2692,7 @@ internal partial class EditorWindow : Window
             ShowHint("Não deu para copiar: a área de transferência está ocupada por outro programa. Tente de novo.");
             return;
         }
-        _copiedAnnotation = null;
+        AnnotationClipboard.Forget();
         ShowStatus($"Trecho copiado: {part.PixelWidth} × {part.PixelHeight} px");
         ShowHint($"Trecho copiado ({part.PixelWidth} × {part.PixelHeight}) · é só colar com Ctrl+V", seconds: 1.8);
     }

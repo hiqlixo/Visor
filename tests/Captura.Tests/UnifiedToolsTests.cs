@@ -1,0 +1,184 @@
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using Captura.Annotating;
+using Captura.Board;
+using Captura.Editor;
+
+namespace Captura.Tests;
+
+/// <summary>
+/// Ferramentas comuns ao editor e ao quadro (1.9.0): copiar e colar anotações entre as duas telas e a barra do quadro
+/// seguindo o selecionado. A área de transferência das anotações é estática, por isso os testes ficam na coleção das
+/// janelas (um de cada vez).
+/// </summary>
+[Collection(WindowTests.Name)]
+public class UnifiedToolsTests
+{
+    private static readonly Color Red = Color.FromRgb(0xE5, 0x39, 0x35);
+    private static readonly Color Blue = Color.FromRgb(0x1E, 0x88, 0xE5);
+
+    [Fact]
+    public void EditorOnlyAnnotationsBecomeImagesOnTheBoardAndNotesBecomeImagesInTheEditor()
+    {
+        Sta.Run(() =>
+        {
+            var image = ImagePixels.From(EditorWindowTests.SampleImage());
+            var arrow = new ArrowAnnotation(new Point(10, 10), new Point(200, 80), Red, 5) { Clipped = true };
+            var pixelate = new PixelateAnnotation(new Rect(40, 90, 300, 60), 12);
+            var spotlight = new SpotlightAnnotation(new Rect(0, 0, 100, 100));
+            var offImage = new BlurAnnotation(new Rect(5000, 5000, 50, 50), 8); // fora da imagem: não mostra nada
+
+            var board = AnnotationClipboard.ForBoard([arrow, pixelate, spotlight, offImage], image);
+            Assert.Equal(2, board.Count);
+            var movedArrow = Assert.IsType<ArrowAnnotation>(board[0]);
+            Assert.False(movedArrow.Clipped);
+            Assert.Equal(arrow.To, movedArrow.To);
+            var picture = Assert.IsType<ImageAnnotation>(board[1]);
+            Assert.Equal(new Rect(40, 90, 300, 60), picture.Rect);
+            Assert.Equal(300, picture.Image.PixelWidth);
+            // A imagem é a pixelização de verdade: blocos de 12 px com uma cor só.
+            var pixels = new byte[300 * 60 * 4];
+            new FormatConvertedBitmap(picture.Image, PixelFormats.Bgra32, null, 0).CopyPixels(pixels, 300 * 4, 0);
+            Assert.Equal(255, pixels[3]);
+            Assert.Equal(pixels[0], pixels[4 * 5]);
+
+            var note = new NoteAnnotation(new Rect(100, 100, 200, 200), "Reservar o hotel", BoardCanvas.DefaultNote);
+            var editor = AnnotationClipboard.ForEditor([note, arrow]);
+            var noteImage = Assert.IsType<ImageAnnotation>(editor[0]);
+            Assert.Equal(new Rect(100, 100, 200, 200), noteImage.Rect);
+            Assert.Same(arrow, editor[1]);
+        });
+    }
+
+    [Fact]
+    public void HeldAnnotationsLastUntilTheClipboardChangesAndCountThePastes()
+    {
+        Sta.Run(() =>
+        {
+            var line = new LineAnnotation(new Point(0, 0), new Point(50, 0), Red, 3);
+            AnnotationClipboard.HoldFromBoard([line], version: 7);
+            Assert.Equal(1, AnnotationClipboard.TakeForEditor(7)!.Value.Pastes);
+            Assert.Equal(2, AnnotationClipboard.TakeForBoard(7)!.Value.Pastes);
+            Assert.Null(AnnotationClipboard.TakeForEditor(8)); // outro programa copiou algo
+            AnnotationClipboard.Forget();
+            Assert.Null(AnnotationClipboard.TakeForBoard(7));
+
+            // Coladas fora do que aparece: o grupo vai para o meio da vista, mantendo a posição entre eles.
+            var a = new RectangleAnnotation(new Rect(5000, 5000, 100, 50), Red, 3);
+            var b = new RectangleAnnotation(new Rect(5200, 5000, 100, 50), Red, 3);
+            var placed = AnnotationClipboard.Place([a, b], new Vector(10, 10), new Rect(0, 0, 1000, 800));
+            var first = ((RectangleAnnotation)placed[0]).Rect;
+            var second = ((RectangleAnnotation)placed[1]).Rect;
+            Assert.Equal(200, second.X - first.X, 6);
+            Assert.Equal(500, (first.Left + second.Right) / 2, 6);
+            Assert.Equal(400, first.Y + 25, 6);
+            // Visíveis, só andam o passo.
+            var near = AnnotationClipboard.Place([new RectangleAnnotation(new Rect(10, 10, 100, 50), Red, 3)], new Vector(16, 16), new Rect(0, 0, 1000, 800));
+            Assert.Equal(new Rect(26, 26, 100, 50), ((RectangleAnnotation)near[0]).Rect);
+        });
+    }
+
+    [Fact]
+    public void StyleOfTheSelectionIsTheSameForBothBars()
+    {
+        var thin = new RectangleAnnotation(new Rect(0, 0, 10, 10), Red, EditorPalette.Stroke[0], ShapeFill.Solid);
+        var thick = new EllipseAnnotation(new Rect(0, 0, 10, 10), Red, EditorPalette.Stroke[2]);
+        var marker = new FreehandAnnotation([new Point(0, 0), new Point(9, 9)], Color.FromArgb(0x66, Blue.R, Blue.G, Blue.B), EditorPalette.Stroke[1] * 4);
+        Assert.Equal(Red, AnnotationStyle.Common([thin, thick], AnnotationStyle.ColorOf));
+        Assert.Null(AnnotationStyle.Common([thin, thick], AnnotationStyle.LevelOf));
+        Assert.Null(AnnotationStyle.Common([thin, thick], AnnotationStyle.FillOf)); // cheio e só contorno
+        Assert.Equal(ShapeFill.Solid, AnnotationStyle.Common([thin, marker], AnnotationStyle.FillOf)); // a caneta não tem
+        Assert.Equal(Blue, AnnotationStyle.ColorOf(marker)); // o marca-texto mostra a cor opaca
+        Assert.Equal(1, AnnotationStyle.LevelOf(marker)); // e o nível da caneta, não 4× mais grosso
+        Assert.Equal(2, AnnotationStyle.LevelOf(new TextAnnotation(new Point(0, 0), "a", Red, EditorPalette.TextSize[2], TextLook.Plain, Bold: false)));
+        Assert.Null(AnnotationStyle.ColorOf(new EraseAnnotation(new Rect(0, 0, 5, 5))));
+    }
+
+    [Fact]
+    public void AnnotationsCopiedInTheEditorPasteOnTheBoardAndBack()
+    {
+        Sta.Run(() =>
+        {
+            var folder = Path.Combine(Path.GetTempPath(), "Captura-testes", "unificar-" + Guid.NewGuid().ToString("N")[..8]);
+            Directory.CreateDirectory(folder);
+            var previousFolder = BoardWindow.Folder;
+            var previousBoardCopy = BoardWindow.CopyImage;
+            var previousEditorCopy = EditorWindow.SetClipboardImage;
+            var previousEditorVersion = EditorWindow.ClipboardVersion;
+            var previousBoardVersion = BoardWindow.ClipboardVersion;
+            var thread = Environment.CurrentManagedThreadId;
+            uint version = 0xB0A2D000;
+            BoardWindow.Folder = folder;
+            BoardWindow.CopyImage = _ => { };
+            EditorWindow.SetClipboardImage = (image, png) =>
+            {
+                if (Environment.CurrentManagedThreadId != thread)
+                    previousEditorCopy(image, png);
+            };
+            EditorWindow.ClipboardVersion = () => Environment.CurrentManagedThreadId == thread ? version : previousEditorVersion();
+            BoardWindow.ClipboardVersion = () => Environment.CurrentManagedThreadId == thread ? version : previousBoardVersion();
+            var editor = ViewerTests.Offscreen(EditorWindow.Create(EditorWindowTests.SampleImage(), null));
+            var board = new BoardWindow(BoardWindow.NewPath()) { Left = -20000, Top = -20000, Width = 1100, Height = 700, ShowActivated = false, ShowInTaskbar = false };
+            board.Show();
+            board.UpdateLayout();
+            try
+            {
+                // No editor: um retângulo e um trecho pixelizado; o retângulo selecionado vai para o Ctrl+C.
+                editor.HandleKeyPress(Key.R, ModifierKeys.None);
+                EditorPolishTests.Drag(editor.Surface, 100, 450, 300, 550);
+                Assert.IsType<RectangleAnnotation>(editor.Surface.SelectedAnnotation);
+                editor.HandleKeyPress(Key.C, ModifierKeys.Control);
+
+                // No quadro, Ctrl+V cola o retângulo (fora da vista vazia, vai para o meio dela).
+                Assert.False(board.Paste());
+                var rectangle = Assert.IsType<RectangleAnnotation>(Assert.Single(board.Document.Items));
+                Assert.Equal(new Size(200, 100), rectangle.Rect.Size);
+                Assert.True(rectangle.Rect.IntersectsWith(board.Board.VisibleWorld));
+                Assert.Equal([0], board.Board.Selection);
+
+                // A barra do quadro mostra a cor e o tamanho do selecionado (o vermelho do editor, não o preto de fábrica).
+                Assert.Equal(Red, board.Board.Color);
+                Assert.Equal(AnnotationStyle.LevelOf(rectangle), board.Board.SizeLevel);
+                Assert.Contains(board.FindName("Swatches") is Panel swatches ? swatches.Children.OfType<RadioButton>() : [],
+                    s => s.IsChecked == true && ((SolidColorBrush)s.Background).Color == Red);
+                Assert.Equal(1, board.Document.Version); // mostrar o estilo não mudou nada
+
+                // Uma nota copiada no quadro entra no editor como imagem, no meio da captura.
+                board.AddAndSelectNote(new Rect(0, 0, 200, 200), "Reservar o hotel");
+                board.Copy();
+                editor.HandleKeyPress(Key.V, ModifierKeys.Control);
+                var pasted = Assert.IsType<ImageAnnotation>(editor.Document.Annotations[^1]);
+                Assert.Equal(200, pasted.Rect.Width, 6);
+                var crop = editor.Document.Crop;
+                Assert.True(pasted.Rect.IntersectsWith(new Rect(crop.X, crop.Y, crop.Width, crop.Height)));
+
+                // Outro programa copiou algo: o Ctrl+V do quadro já não cola a nota de novo.
+                version++;
+                var count = board.Document.Items.Count;
+                board.Paste();
+                Assert.True(board.Document.Items.Count == count || board.Document.Items[^1] is ImageAnnotation or TextAnnotation);
+            }
+            finally
+            {
+                AnnotationClipboard.Forget();
+                BoardWindow.Folder = previousFolder;
+                BoardWindow.CopyImage = previousBoardCopy;
+                EditorWindow.SetClipboardImage = previousEditorCopy;
+                EditorWindow.ClipboardVersion = previousEditorVersion;
+                BoardWindow.ClipboardVersion = previousBoardVersion;
+                board.Close();
+                editor.CloseWithoutSaving();
+            }
+        });
+    }
+}
+
+internal static class BoardWindowTestExtensions
+{
+    /// <summary>Uma nota pronta, selecionada (sem passar pela caixa de digitação).</summary>
+    public static void AddAndSelectNote(this BoardWindow window, Rect rect, string text) =>
+        window.Board.AddAndSelect(new NoteAnnotation(rect, text, BoardCanvas.DefaultNote));
+}
