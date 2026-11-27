@@ -226,6 +226,18 @@ Lembrete: se outro programa já usa o PrtSc, os atalhos do Visor são Ctrl+Shift
 
 ---
 
+## 11. ⭐ Quadro branco
+
+- [ ] Bandeja → **"Quadro branco"** abre o quadro claro com pontos; a lateral das capturas recentes também tem o item.
+- [ ] Caneta (D), marca-texto (M), seta (A), linha (L), retângulo (R), elipse (E/O), texto (T) e nota (N) desenham; Shift faz quadrado, círculo e 45°.
+- [ ] Um clique com a nota faz uma nota amarela e já abre para escrever; texto longo diminui a letra para caber.
+- [ ] Faça uma captura e aperte **Ctrl+V** no quadro: a imagem entra no meio. Arraste a miniatura de uma captura para o quadro.
+- [ ] Roda rola, Ctrl+roda dá zoom no mouse, Espaço + arrastar e o botão do meio movem; Ctrl+0 mostra tudo; o "100%" do canto volta ao tamanho real.
+- [ ] Selecionar por área, mover, mudar o tamanho pelas alças, mudar a cor e a espessura dos selecionados, Delete, Ctrl+Z / Ctrl+Y.
+- [ ] Borracha (B) apaga o que passar por cima.
+- [ ] Feche e abra de novo: o quadro volta igual, na mesma posição. **☰ → Novo quadro** começa outro; **Abrir quadro…** volta ao anterior (pasta Quadros).
+- [ ] **Copiar** e cole no WhatsApp ou no Paint; **Exportar** grava um PNG.
+
 ## Impressões gerais
 
 Coisas lentas, feias, confusas, que você esperava que funcionassem de outro jeito ou que sentiu falta:

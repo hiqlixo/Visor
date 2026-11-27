@@ -70,6 +70,12 @@ public partial class App : Application
             _state.RecentClearedAt = when;
             _state.Save();
         };
+        Board.BoardWindow.LastFile = _state.LastBoard;
+        Board.BoardWindow.LastFileChanged = file =>
+        {
+            _state.LastBoard = file;
+            _state.Save();
+        };
         Selection.SelectionSession.LoupeHidden = _state.LoupeHidden;
         Selection.SelectionSession.LoupeHiddenChanged = hidden =>
         {
@@ -214,6 +220,9 @@ public partial class App : Application
                 break;
             case "open":
                 AskAndOpen();
+                break;
+            case "board":
+                Board.BoardWindow.Open(argument);
                 break;
             case "batch":
                 Batch.BatchWindow.Open(argument?.Split('\t', StringSplitOptions.RemoveEmptyEntries) ?? []);
@@ -368,6 +377,7 @@ public partial class App : Application
         Output.CaptureOutput.NameTemplate = _settings.FileName;
         Output.RecentWindow.DelaySeconds = _settings.DelaySeconds;
         EditorWindow.SaveFolder = _settings.SaveFolder;
+        Board.BoardWindow.Folder = Path.Combine(_settings.SaveFolder, "Quadros");
         EditorWindow.CloseAction = _settings.EditorClose;
         EditorWindow.JoinOcrLines = _settings.OcrJoinLines;
         EditorWindow.OcrLanguage = _settings.OcrDictionary();
@@ -455,6 +465,11 @@ public partial class App : Application
 
     private void OpenEditor(string path)
     {
+        if (Board.BoardFile.IsBoard(path))
+        {
+            Board.BoardWindow.Open(path); // "Abrir com" ou dois cliques num .quadro
+            return;
+        }
         if (!ImageFiles.IsImage(path))
         {
             // O "Abrir com" do Windows oferece o Captura até para arquivos que não são imagem.
