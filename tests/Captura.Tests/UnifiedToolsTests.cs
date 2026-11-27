@@ -113,6 +113,9 @@ public class UnifiedToolsTests
             uint version = 0xB0A2D000;
             BoardWindow.Folder = folder;
             BoardWindow.CopyImage = _ => { };
+            var previousAsk = BoardWindow.AskSaveFailed;
+            var saveFailed = false;
+            BoardWindow.AskSaveFailed = _ => { saveFailed = true; return System.Windows.MessageBoxResult.No; }; // nunca a pergunta na tela
             EditorWindow.SetClipboardImage = (image, png) =>
             {
                 if (Environment.CurrentManagedThreadId != thread)
@@ -161,6 +164,9 @@ public class UnifiedToolsTests
                 var count = board.Document.Items.Count;
                 board.Paste();
                 Assert.True(board.Document.Items.Count == count || board.Document.Items[^1] is ImageAnnotation or TextAnnotation);
+
+                // O que entrou (também a imagem que estiver copiada no PC) vai para o arquivo em segundo plano.
+                Assert.True(board.Save(wait: true), board.Status.Text);
             }
             finally
             {
@@ -171,8 +177,26 @@ public class UnifiedToolsTests
                 EditorWindow.ClipboardVersion = previousEditorVersion;
                 BoardWindow.ClipboardVersion = previousBoardVersion;
                 board.Close();
+                BoardWindow.AskSaveFailed = previousAsk;
                 editor.CloseWithoutSaving();
             }
+            Assert.False(saveFailed);
+        });
+    }
+
+    [Fact]
+    public void AnImageTiedToTheWindowThreadStillSavesInTheBackground()
+    {
+        Sta.Run(() =>
+        {
+            // Uma imagem que não foi congelada pertence à thread que a criou: a gravação do quadro, em segundo plano,
+            // não podia ler os pixels dela.
+            var loose = new WriteableBitmap(40, 30, 96, 96, PixelFormats.Bgra32, null);
+            var items = BoardFile.ForOtherThread([new ImageAnnotation(new Rect(0, 0, 40, 30), loose), new LineAnnotation(new Point(0, 0), new Point(9, 9), Red, 3)]);
+            var json = Task.Run(() => BoardFile.Serialize(new BoardContent(items, BoardView.Default))).GetAwaiter().GetResult();
+            var back = BoardFile.Deserialize(json);
+            Assert.Equal(40, Assert.IsType<ImageAnnotation>(back.Items[0]).Image.PixelWidth);
+            Assert.IsType<LineAnnotation>(back.Items[1]);
         });
     }
 
@@ -192,6 +216,8 @@ public class UnifiedToolsTests
             Directory.CreateDirectory(folder);
             var previousFolder = BoardWindow.Folder;
             BoardWindow.Folder = folder;
+            var previousAsk = BoardWindow.AskSaveFailed;
+            BoardWindow.AskSaveFailed = _ => System.Windows.MessageBoxResult.No; // nunca a pergunta na tela
             var board = new BoardWindow(BoardWindow.NewPath()) { Left = -20000, Top = -20000, Width = 1100, Height = 700, ShowActivated = false, ShowInTaskbar = false };
             board.Show();
             board.UpdateLayout();
@@ -238,6 +264,7 @@ public class UnifiedToolsTests
             {
                 BoardWindow.Folder = previousFolder;
                 board.Close();
+                BoardWindow.AskSaveFailed = previousAsk;
                 editor.CloseWithoutSaving();
             }
         });

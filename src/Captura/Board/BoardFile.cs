@@ -126,6 +126,37 @@ internal static class BoardFile
             o["text"]?.GetValue<string>() ?? "", color);
     }
 
+    /// <summary>
+    /// Os itens prontos para a gravação em segundo plano: toda imagem congelada (<see cref="Frozen"/>). Uma imagem
+    /// presa à thread da janela fazia a gravação falhar ("o thread de chamada não pode acessar este objeto"), e o
+    /// fechar ficava perguntando o que fazer com o quadro não gravado. Roda na thread da janela.
+    /// </summary>
+    public static IReadOnlyList<Annotation> ForOtherThread(IReadOnlyList<Annotation> items)
+    {
+        if (items.All(i => i is not ImageAnnotation image || image.Image.IsFrozen))
+            return items;
+        return [.. items.Select(i => i is ImageAnnotation image && !image.Image.IsFrozen ? image with { Image = Frozen(image.Image) } : i)];
+    }
+
+    /// <summary>A imagem congelada; a que não pode ser congelada vira uma cópia dos pixels.</summary>
+    public static BitmapSource Frozen(BitmapSource image)
+    {
+        if (image.IsFrozen)
+            return image;
+        if (image.CanFreeze)
+        {
+            image.Freeze();
+            return image;
+        }
+        var source = image.Format == PixelFormats.Bgra32 ? image : new FormatConvertedBitmap(image, PixelFormats.Bgra32, null, 0);
+        int width = source.PixelWidth, height = source.PixelHeight;
+        var pixels = new byte[width * height * 4];
+        source.CopyPixels(pixels, width * 4, 0);
+        var copy = BitmapSource.Create(width, height, image.DpiX, image.DpiY, PixelFormats.Bgra32, null, pixels, width * 4);
+        copy.Freeze();
+        return copy;
+    }
+
     private static byte[] Png(BitmapSource bitmap)
     {
         lock (Encoded)

@@ -259,7 +259,7 @@ public partial class BoardWindow : Window
     {
         if (Dirty && (Document.Items.Count > 0 || File.Exists(_path)))
         {
-            var content = new BoardContent(Document.Items, Board.View);
+            var content = new BoardContent(BoardFile.ForOtherThread(Document.Items), Board.View);
             var path = _path;
             _savedVersion = Document.Version;
             _savedView = Board.View;
@@ -800,8 +800,7 @@ public partial class BoardWindow : Window
     /// <summary>Põe a imagem no quadro, centrada no ponto: no tamanho dela, ou menor se não couber em 80% da vista.</summary>
     internal void AddImage(BitmapSource image, Point center)
     {
-        if (image.CanFreeze && !image.IsFrozen)
-            image.Freeze();
+        image = BoardFile.Frozen(image);
         var visible = Board.RenderSize.Width > 0 ? Board.VisibleWorld : new Rect(0, 0, 1600, 1000);
         var scale = Math.Min(1, Math.Min(visible.Width * 0.8 / image.PixelWidth, visible.Height * 0.8 / image.PixelHeight));
         var size = new Size(image.PixelWidth * scale, image.PixelHeight * scale);
