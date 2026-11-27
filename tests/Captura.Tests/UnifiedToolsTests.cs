@@ -133,6 +133,7 @@ public class UnifiedToolsTests
                 editor.HandleKeyPress(Key.C, ModifierKeys.Control);
 
                 // No quadro, Ctrl+V cola o retângulo (fora da vista vazia, vai para o meio dela).
+                var before = board.Document.Version; // abrir o quadro já conta uma (Reset)
                 Assert.False(board.Paste());
                 var rectangle = Assert.IsType<RectangleAnnotation>(Assert.Single(board.Document.Items));
                 Assert.Equal(new Size(200, 100), rectangle.Rect.Size);
@@ -144,7 +145,7 @@ public class UnifiedToolsTests
                 Assert.Equal(AnnotationStyle.LevelOf(rectangle), board.Board.SizeLevel);
                 Assert.Contains(board.FindName("Swatches") is Panel swatches ? swatches.Children.OfType<RadioButton>() : [],
                     s => s.IsChecked == true && ((SolidColorBrush)s.Background).Color == Red);
-                Assert.Equal(1, board.Document.Version); // mostrar o estilo não mudou nada
+                Assert.Equal(before + 1, board.Document.Version); // só a colagem: mostrar o estilo não mudou nada
 
                 // Uma nota copiada no quadro entra no editor como imagem, no meio da captura.
                 board.AddAndSelectNote(new Rect(0, 0, 200, 200), "Reservar o hotel");
