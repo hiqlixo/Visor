@@ -517,12 +517,14 @@ internal partial class EditorWindow : Window
     /// <summary>Que opções aparecem: as da anotação selecionada, se ela tem; senão, as da ferramenta.</summary>
     private void UpdateToolOptions()
     {
-        var selected = _canvas.SelectedAnnotation;
+        var all = _canvas.SelectedAnnotations;
+        var selected = all.Count > 0 ? all[0] : null;
         var tool = _canvas.Tool;
-        var arrow = selected is ArrowAnnotation or LineAnnotation || (selected is null && tool == EditorTool.Arrow);
-        var fill = selected is RectangleAnnotation or EllipseAnnotation || (selected is null && tool is EditorTool.Rectangle or EditorTool.Ellipse);
-        var hide = selected is PixelateAnnotation or BlurAnnotation || (selected is null && tool == EditorTool.Pixelate);
-        var counter = selected is CounterAnnotation || (selected is null && tool == EditorTool.Counter);
+        bool Each(Func<Annotation, bool> kind) => all.Count > 0 && all.All(kind);
+        var arrow = Each(a => a is ArrowAnnotation or LineAnnotation) || (selected is null && tool == EditorTool.Arrow);
+        var fill = Each(a => a is RectangleAnnotation or EllipseAnnotation) || (selected is null && tool is EditorTool.Rectangle or EditorTool.Ellipse);
+        var hide = Each(a => a is PixelateAnnotation or BlurAnnotation) || (selected is null && tool == EditorTool.Pixelate);
+        var counter = (all.Count == 1 && selected is CounterAnnotation) || (selected is null && tool == EditorTool.Counter);
         ArrowOptions.Visibility = arrow ? Visibility.Visible : Visibility.Collapsed;
         FillOptions.Visibility = fill ? Visibility.Visible : Visibility.Collapsed;
         HideOptions.Visibility = hide ? Visibility.Visible : Visibility.Collapsed;
@@ -686,7 +688,8 @@ internal partial class EditorWindow : Window
     /// <summary>A barra do texto aparece com a ferramenta de texto, digitando ou com um texto selecionado.</summary>
     private void UpdateTextBar()
     {
-        var show = _canvas.Tool == EditorTool.Text || _typing is not null || _canvas.SelectedAnnotation is TextAnnotation;
+        var texts = _canvas.SelectedAnnotations;
+        var show = _canvas.Tool == EditorTool.Text || _typing is not null || (texts.Count > 0 && texts.All(a => a is TextAnnotation));
         if (show == TextBar.IsVisible)
             return;
         TextBar.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
@@ -1005,28 +1008,29 @@ internal partial class EditorWindow : Window
     /// <summary>Aplica uma mudança da barra (cor, tamanho, estilo) à anotação selecionada, se houver.</summary>
     private void ChangeSelected(Func<Annotation, Annotation> change)
     {
-        if (_canvas.Selected is not int selected || selected >= _document.Annotations.Count)
-            return;
-        var changed = change(_document.Annotations[selected]);
-        if (changed != _document.Annotations[selected])
-            _document.Replace(selected, changed);
+        if (_canvas.Selection.Count > 0)
+            _document.ReplaceMany(_canvas.Selection, change);
     }
 
     /// <summary>Ao selecionar uma anotação, a barra passa a mostrar a cor, o tamanho e as opções dela (sem mudar nada).</summary>
     private void SyncBarToSelection()
     {
-        if (_canvas.SelectedAnnotation is not { } annotation)
+        var selected = _canvas.SelectedAnnotations;
+        if (selected.Count == 0)
             return;
         _syncingBar = true;
         try
         {
-            if (AnnotationStyle.ColorOf(annotation) is { } found)
+            // Com várias, o que elas têm em comum (cor, tamanho); as opções de um tipo, só se forem todas dele.
+            if (AnnotationStyle.Common(selected, AnnotationStyle.ColorOf) is { } found)
                 ShowColor(found);
-            var level = AnnotationStyle.LevelOf(annotation);
-            if (level is int size)
+            if (AnnotationStyle.Common(selected, AnnotationStyle.LevelOf) is int size)
                 SetSize(size);
-            if (annotation is TextAnnotation text)
+            if (selected[0] is TextAnnotation text && selected.All(a => a is TextAnnotation))
                 ShowTextStyle(text);
+            var annotation = selected[0];
+            if (selected.Any(a => a.GetType() != annotation.GetType()))
+                return;
             switch (annotation)
             {
                 case ArrowAnnotation arrow:
@@ -1126,6 +1130,8 @@ internal partial class EditorWindow : Window
         // O "+" do teclado americano e do ABNT2 é Shift + a tecla do "=": vale como o + do teclado numérico.
         if (modifiers == ModifierKeys.Shift && key == Key.OemPlus)
             return HandleKey(key);
+        if (modifiers == ModifierKeys.Shift && Nudge(key, 10))
+            return true;
         return modifiers == ModifierKeys.None && HandleKey(key);
     }
 
@@ -1148,6 +1154,9 @@ internal partial class EditorWindow : Window
                 return true;
             case Key.D:
                 DuplicateSelected();
+                return true;
+            case Key.A when !shift:
+                SelectAllAnnotations();
                 return true;
             case Key.S when shift:
                 SaveAs();
@@ -1230,6 +1239,14 @@ internal partial class EditorWindow : Window
             case Key.F:
                 SetFrame(_document.Frame is null ? _lastFrame : null);
                 return true;
+            case Key.Left or Key.Right or Key.Up or Key.Down when Nudge(key, 1):
+                return true;
+            case Key.OemCloseBrackets:
+                _canvas.ReorderSelected(front: true);
+                return true;
+            case Key.OemOpenBrackets:
+                _canvas.ReorderSelected(front: false);
+                return true;
             case Key.Left or Key.PageUp:
                 Navigate(-1);
                 return true;
@@ -1251,7 +1268,7 @@ internal partial class EditorWindow : Window
             case Key.Space:
                 HoldSpace();
                 return true;
-            case Key.Delete when _canvas.Selected is null:
+            case Key.Delete when _canvas.Selection.Count == 0:
                 DeleteCurrentFile(confirm: true);
                 return true;
             case Key.Delete or Key.Back:
@@ -1270,7 +1287,7 @@ internal partial class EditorWindow : Window
                     _canvas.CancelGesture();
                 else if (_canvas.Area is not null)
                     _canvas.ClearArea();
-                else if (_canvas.Selected is not null)
+                else if (_canvas.Selection.Count > 0)
                     _canvas.Select(null);
                 else if (_beforeFullScreen is not null)
                     ToggleFullScreen();
@@ -1280,6 +1297,38 @@ internal partial class EditorWindow : Window
             default:
                 return false;
         }
+    }
+
+    /// <summary>
+    /// Setas com anotações selecionadas: andam <paramref name="pixels"/> pixels da imagem (Shift, 10), como no quadro.
+    /// Sem seleção, ← e → continuam passando de imagem.
+    /// </summary>
+    private bool Nudge(Key key, double pixels)
+    {
+        if (_canvas.Selection.Count == 0 || key is not (Key.Left or Key.Right or Key.Up or Key.Down))
+            return false;
+        _canvas.NudgeSelected(key switch
+        {
+            Key.Left => new Vector(-pixels, 0),
+            Key.Right => new Vector(pixels, 0),
+            Key.Up => new Vector(0, -pixels),
+            _ => new Vector(0, pixels),
+        });
+        return true;
+    }
+
+    /// <summary>Ctrl+A: todas as anotações, com a ferramenta de seleção (para mover, recolorir ou apagar juntas).</summary>
+    internal void SelectAllAnnotations()
+    {
+        CommitText();
+        if (_document.Annotations.Count == 0)
+        {
+            ShowStatus("Não há anotações para selecionar");
+            return;
+        }
+        SetTool(EditorTool.Select);
+        _canvas.SelectAll();
+        ShowStatus($"{_document.Annotations.Count} anotações selecionadas");
     }
 
     private void OnMouseWheel(object sender, MouseWheelEventArgs e)
@@ -1766,8 +1815,8 @@ internal partial class EditorWindow : Window
     internal void DuplicateSelected()
     {
         CommitText();
-        if (_canvas.SelectedAnnotation is { } selected)
-            PasteAnnotations([selected], 1);
+        if (_canvas.SelectedAnnotations is { Count: > 0 } selected)
+            PasteAnnotations(selected, 1);
         else
             ShowStatus("Selecione uma anotação para duplicar (Ctrl+D)");
     }
@@ -1780,11 +1829,11 @@ internal partial class EditorWindow : Window
         // Coladas noutra imagem (ou vindas do quadro), fora do que aparece dela: vão para o meio.
         var crop = _document.Crop;
         var copies = AnnotationClipboard.Place(annotations, new Vector(offset, offset), new Rect(crop.X, crop.Y, crop.Width, crop.Height));
-        foreach (var copy in copies)
-            _document.Add(copy);
-        if (_canvas.Tool != EditorTool.Select && copies.Any(c => c is CounterAnnotation))
-            SetTool(EditorTool.Select); // com o contador, o próximo clique poria outro número em vez de mover
-        _canvas.Select(_document.Annotations.Count - 1);
+        var start = _document.Annotations.Count;
+        _document.AddMany(copies);
+        if (copies.Count > 1 || (_canvas.Tool != EditorTool.Select && copies.Any(c => c is CounterAnnotation)))
+            SetTool(EditorTool.Select); // várias só andam juntas com a seleção; com o contador, o clique numeraria
+        _canvas.SelectMany(Enumerable.Range(start, copies.Count)); // as coladas ficam selecionadas, para mover juntas
         ShowStatus(copies.Count == 1 ? "Cópia da anotação: arraste para posicionar" : $"{copies.Count} anotações coladas");
     }
 
@@ -2354,7 +2403,7 @@ internal partial class EditorWindow : Window
             CopyArea(area);
             return;
         }
-        var selected = _canvas.SelectedAnnotation;
+        var selected = _canvas.SelectedAnnotations;
         if (!CopyImage())
         {
             ShowHint("Não deu para copiar: a área de transferência está ocupada por outro programa. Tente de novo.");
@@ -2363,10 +2412,10 @@ internal partial class EditorWindow : Window
         // A anotação selecionada vai junto para o Ctrl+V deste editor (outros programas recebem a imagem).
         // Uma cópia, não a própria: a pixelização e o desfoque usam a instância como chave de um cache que
         // segura a imagem inteira, e ela ficaria na memória depois de fechar o editor.
-        if (selected is null)
+        if (selected.Count == 0)
             AnnotationClipboard.Forget();
         else
-            AnnotationClipboard.HoldFromEditor([selected], _document.Pixels, ClipboardVersion());
+            AnnotationClipboard.HoldFromEditor(selected, _document.Pixels, ClipboardVersion());
         ShowStatus("Copiada para a área de transferência");
         ShowHint(selected is null ? "Copiada · é só colar com Ctrl+V" : "Copiada · aqui e no quadro, Ctrl+V cola uma cópia da anotação selecionada", seconds: 1.8);
     }

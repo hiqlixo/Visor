@@ -20,7 +20,7 @@
     <!-- O nome que aparece (Gerenciador de Tarefas, Abrir com) é Visor; o .exe continua Captura.exe. -->
     <Product>Visor</Product>
     <AssemblyTitle>Visor</AssemblyTitle>
-    <Version>1.9.1</Version>
+    <Version>1.9.2</Version>
     <!-- A publicação leva o .NET junto (self-contained): só as traduções do .NET em português, não as 13 línguas. -->
     <SatelliteResourceLanguages>pt-BR</SatelliteResourceLanguages>
   </PropertyGroup>

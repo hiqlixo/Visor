@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using Captura.Annotating;
 using Captura.Capture;
 
 namespace Captura.Editor;
@@ -209,6 +210,39 @@ internal sealed class EditorDocument
 
     public void Remove(int index) =>
         Commit(_state with { Annotations = [.. _state.Annotations.Where((_, i) => i != index)] });
+
+    /// <summary>Várias anotações novas num passo só do desfazer (coladas, duplicadas ou levadas com Alt + arrasto).</summary>
+    public void AddMany(IEnumerable<Annotation> annotations)
+    {
+        Annotation[] added = [.. annotations.Select(a => a.Clipped ? a with { Clipped = false } : a)];
+        if (added.Length > 0)
+            Commit(_state with { Annotations = [.. _state.Annotations, .. added] });
+    }
+
+    /// <summary>Troca as anotações das posições escolhidas (movidas, recoloridas) num passo só; as cortadas continuam cortadas.</summary>
+    public void ReplaceMany(IReadOnlyCollection<int> indices, Func<Annotation, Annotation> change)
+    {
+        var before = _state.Annotations;
+        Annotation[] list = [.. AnnotationList.Replace(before, indices, a => KeepClipped(a, change(a)))];
+        if (!list.SequenceEqual(before))
+            Commit(_state with { Annotations = list });
+    }
+
+    /// <summary>Tira as anotações das posições escolhidas, num passo só.</summary>
+    public void RemoveMany(IReadOnlyCollection<int> indices)
+    {
+        if (indices.Count > 0)
+            Commit(_state with { Annotations = [.. AnnotationList.Remove(_state.Annotations, indices)] });
+    }
+
+    /// <summary>Leva as escolhidas para cima de tudo (<paramref name="front"/>) ou para baixo; devolve as posições novas delas.</summary>
+    public int[] Reorder(IReadOnlyCollection<int> indices, bool front)
+    {
+        var (items, moved) = AnnotationList.Reorder(_state.Annotations, indices, front);
+        if (!items.SequenceEqual(_state.Annotations))
+            Commit(_state with { Annotations = [.. items] });
+        return moved;
+    }
 
     /// <summary>Muda várias anotações de uma vez (um passo só no desfazer); se nenhuma mudou, nada acontece.</summary>
     public void Update(Func<Annotation, Annotation> change)
