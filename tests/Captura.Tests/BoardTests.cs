@@ -329,7 +329,9 @@ public class BoardTests
                 Assert.NotNull(window.TypingBox);
                 window.TypingBox!.Text = "Reservar o hotel";
                 window.EndText();
-                Assert.Equal("Reservar o hotel", Assert.IsType<NoteAnnotation>(window.Document.Items[^1]).Text);
+                var note = Assert.IsType<NoteAnnotation>(window.Document.Items[^1]);
+                Assert.Equal("Reservar o hotel", note.Text);
+                Assert.Equal(BoardCanvas.DefaultNote, note.Color); // com o preto de fábrica na barra, a nota sai amarela
 
                 // Uma captura colada entra inteira quando cabe; uma enorme entra reduzida.
                 window.AddImage(Checker(160, 90), new Point(300, 400));

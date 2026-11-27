@@ -133,16 +133,10 @@
                 </StackPanel>
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
                     <Button x:Name="CopyButton" Style="{StaticResource ActionButton}" ToolTip="Copiar como imagem (Ctrl+Shift+C) · com algo selecionado, só a seleção">
-                        <StackPanel Orientation="Horizontal">
-                            <TextBlock Style="{StaticResource Glyph}" Text="&#xE8C8;" />
-                            <TextBlock Text="Copiar" Margin="6,0,0,0" VerticalAlignment="Center" />
-                        </StackPanel>
+                        <TextBlock Style="{StaticResource Glyph}" Text="&#xE8C8;" />
                     </Button>
                     <Button x:Name="ExportButton" Style="{StaticResource ActionButton}" ToolTip="Exportar como PNG (Ctrl+Shift+S) · com algo selecionado, só a seleção">
-                        <StackPanel Orientation="Horizontal">
-                            <TextBlock Style="{StaticResource Glyph}" Text="&#xE74E;" />
-                            <TextBlock Text="Exportar" Margin="6,0,0,0" VerticalAlignment="Center" />
-                        </StackPanel>
+                        <TextBlock Style="{StaticResource Glyph}" Text="&#xE74E;" />
                     </Button>
                 </StackPanel>
                 <WrapPanel HorizontalAlignment="Center" VerticalAlignment="Center">
@@ -199,6 +193,7 @@
                             <Ellipse Width="12" Height="12" Fill="White" />
                         </RadioButton>
                     </StackPanel>
+                    <StackPanel x:Name="FillGroup" Orientation="Horizontal" Visibility="Collapsed">
                     <Border Style="{StaticResource Separator}" />
                     <StackPanel x:Name="Fills" Orientation="Horizontal">
                         <RadioButton GroupName="Fill" Tag="None" IsChecked="True" ToolTip="Retângulo e elipse só com o contorno" Style="{StaticResource ToolButton}">
@@ -210,6 +205,7 @@
                         <RadioButton GroupName="Fill" Tag="Solid" ToolTip="Retângulo e elipse cheios" Style="{StaticResource ToolButton}">
                             <Rectangle Width="15" Height="12" Stroke="White" Fill="White" StrokeThickness="1.6" RadiusX="2" RadiusY="2" />
                         </RadioButton>
+                    </StackPanel>
                     </StackPanel>
                 </WrapPanel>
             </DockPanel>

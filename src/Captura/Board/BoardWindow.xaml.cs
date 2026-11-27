@@ -93,6 +93,7 @@ public partial class BoardWindow : Window
                 PlaceTypingBox(); // a vista sozinha é gravada junto da próxima mudança e ao fechar
         };
         Board.TextRequested += BeginText;
+        Board.SelectionChanged += UpdateFillGroup;
         Board.MouseRightButtonUp += OnBoardRightClick;
         Stage.PreviewMouseDown += (_, e) =>
         {
@@ -361,6 +362,7 @@ public partial class BoardWindow : Window
         Board.Tool = tool;
         if (tool is BoardTool.Pen or BoardTool.Highlighter or BoardTool.Eraser or BoardTool.Hand)
             Board.ClearSelection();
+        UpdateFillGroup();
         if (!fromButton && Tools.Children.OfType<RadioButton>().FirstOrDefault(b => (string)b.Tag == tool.ToString()) is { } button)
             button.IsChecked = true;
         Board.Cursor = null;
@@ -393,6 +395,14 @@ public partial class BoardWindow : Window
             EllipseAnnotation e => e with { Fill = fill },
             _ => a,
         });
+    }
+
+    /// <summary>O preenchimento só aparece para retângulo e elipse (a ferramenta ou um selecionado): a barra cabe em meia tela.</summary>
+    private void UpdateFillGroup()
+    {
+        var shapes = Board.Tool is BoardTool.Rectangle or BoardTool.Ellipse
+            || Board.Selection.Any(i => i < Document.Items.Count && Document.Items[i] is RectangleAnnotation or EllipseAnnotation);
+        FillGroup.Visibility = shapes ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void UpdateState()

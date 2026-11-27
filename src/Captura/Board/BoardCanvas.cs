@@ -87,7 +87,13 @@ internal sealed class BoardCanvas : FrameworkElement
 
     public BoardTool Tool { get; set; } = BoardTool.Select;
 
-    public Color Color { get; set; } = Color.FromRgb(0x21, 0x21, 0x21);
+    public Color Color { get; set; } = DefaultColor;
+
+    public static readonly Color DefaultColor = Color.FromRgb(0x21, 0x21, 0x21);
+    public static readonly Color DefaultNote = Color.FromRgb(0xFD, 0xD8, 0x35);
+
+    /// <summary>A cor da nota nova: a da barra, menos o preto de fábrica (nota cinza-escura quase nunca é o que se quer): aí, amarela.</summary>
+    public Color NoteColor => Color == DefaultColor ? DefaultNote : Color;
 
     /// <summary>Espessura (ou tamanho da letra) do nível 0 a 2 da barra.</summary>
     public int SizeLevel { get; set; } = 1;
@@ -429,7 +435,7 @@ internal sealed class BoardCanvas : FrameworkElement
         {
             BoardTool.Rectangle => new RectangleAnnotation(new Rect(from, square), Color, StrokeWidth, Fill),
             BoardTool.Ellipse => new EllipseAnnotation(new Rect(from, square), Color, StrokeWidth, Fill),
-            BoardTool.Note => new NoteAnnotation(new Rect(from, square), "", Color),
+            BoardTool.Note => new NoteAnnotation(new Rect(from, square), "", NoteColor),
             BoardTool.Arrow => new ArrowAnnotation(from, shift ? Geometry2D.SnapAngle(from, to) : to, Color, StrokeWidth),
             BoardTool.Line => new LineAnnotation(from, shift ? Geometry2D.SnapAngle(from, to) : to, Color, StrokeWidth),
             _ => null,
@@ -445,7 +451,7 @@ internal sealed class BoardCanvas : FrameworkElement
         {
             BoardTool.Rectangle => new RectangleAnnotation(rect, Color, StrokeWidth, Fill),
             BoardTool.Ellipse => new EllipseAnnotation(rect, Color, StrokeWidth, Fill),
-            BoardTool.Note => new NoteAnnotation(rect, "", Color),
+            BoardTool.Note => new NoteAnnotation(rect, "", NoteColor),
             _ => null,
         };
     }
