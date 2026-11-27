@@ -1,0 +1,456 @@
+using System.Diagnostics;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Interop;
+using System.Windows.Media;
+using System.Windows.Threading;
+using Captura.Capture;
+using Captura.Editor;
+using Captura.Infrastructure;
+using Captura.Native;
+using Captura.Ui;
+
+namespace Captura.Preview;
+
+/// <summary>
+/// Pré-visualização rápida, como o Quick Look do macOS: Espaço sobre um arquivo (no Explorer, nas capturas
+/// recentes, no converter/PDF) abre esta janela sem tirar o foco de onde a pessoa estava, e Espaço de novo fecha.
+/// Uma só de cada vez; quem abriu pode trocar o arquivo mostrado (<see cref="Follow"/>) quando a seleção muda.
+/// </summary>
+internal sealed class PreviewWindow : DarkDialog
+{
+    private const double HeaderHeight = 44;
+    private static readonly Brush Backdrop = Frozen(Color.FromRgb(0x1B, 0x1B, 0x1B));
+    private static readonly Brush TextBack = Frozen(Color.FromRgb(0x1E, 0x1E, 0x1E));
+
+    private static PreviewWindow? _open;
+
+    private readonly Grid _root = new();
+    private readonly Border _body = new() { Background = Backdrop };
+    private readonly TextBlock _details = new() { Foreground = Theme.Dim, FontSize = 12, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
+    private readonly StackPanel _pager = new() { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0) };
+    private readonly TextBlock _pageText = new() { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 8, 0), FontSize = 12.5 };
+    private readonly Button _open1;
+    private readonly DispatcherTimer _animation = new();
+    private readonly (int X, int Y)? _near;
+    private object _source;
+    private Func<string, int, string?>? _step;
+    private PreviewContent? _content;
+    private int _ticket;
+    private int _page;
+    private int _frame;
+    private bool _placed;
+    private bool _closed;
+
+    private PreviewWindow(object source, (int X, int Y)? near)
+        : base(AppInfo.Name)
+    {
+        _source = source;
+        _near = near;
+        Topmost = true;          // a lista de onde veio (o Explorer) continua com o foco, e por cima dela
+        ShowActivated = false;   // as setas continuam andando na lista, e a janela acompanha
+        ShowInTaskbar = false;
+        WindowStartupLocation = WindowStartupLocation.Manual;
+        ResizeMode = ResizeMode.CanResize;
+        SizeToContent = SizeToContent.WidthAndHeight;
+        MinWidth = 320;
+        MinHeight = 200;
+        Background = Theme.Window;
+        Icon = Theme.AppIcon();
+
+        _open1 = MakeButton("Abrir", OpenFile, accent: true);
+        _open1.VerticalAlignment = VerticalAlignment.Center;
+        _open1.ToolTip = "Enter";
+        var previous = MakeButton("‹", () => TurnPage(-1), accent: false);
+        var next = MakeButton("›", () => TurnPage(1), accent: false);
+        previous.ToolTip = "Página anterior (↑ ou PgUp)";
+        next.ToolTip = "Próxima página (↓ ou PgDn)";
+        _pager.Children.Add(previous);
+        _pager.Children.Add(_pageText);
+        _pager.Children.Add(next);
+        _pager.Visibility = Visibility.Collapsed;
+
+        var header = new DockPanel { Margin = new Thickness(14, 0, 10, 0), Height = HeaderHeight, LastChildFill = true };
+        DockPanel.SetDock(_open1, Dock.Right);
+        DockPanel.SetDock(_pager, Dock.Right);
+        header.Children.Add(_open1);
+        header.Children.Add(_pager);
+        header.Children.Add(_details);
+
+        _root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        _root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+        _root.Children.Add(header);
+        Grid.SetRow(_body, 1);
+        _root.Children.Add(_body);
+        Content = _root;
+
+        _animation.Tick += (_, _) => NextFrame();
+        PreviewKeyDown += OnKey;
+        MouseDoubleClick += (_, e) =>
+        {
+            if (e.OriginalSource is not TextBox && _content?.Kind == PreviewKind.Image)
+                OpenFile();
+        };
+        Closed += (_, _) =>
+        {
+            _closed = true;
+            _animation.Stop();
+            if (_open == this)
+                _open = null;
+        };
+    }
+
+    /// <summary>O arquivo mostrado (ou carregando) agora; null sem janela aberta.</summary>
+    public static string? CurrentPath => _open?.Path;
+
+    public string? Path { get; private set; }
+
+    /// <summary>Termina quando o arquivo pedido por último acabou de carregar (para os testes).</summary>
+    internal Task Loading { get; private set; } = Task.CompletedTask;
+
+    internal PreviewContent? Shown => _content;
+
+    /// <summary>A página do PDF mostrada (a partir de 0).</summary>
+    internal int Page => _page;
+
+    internal static PreviewWindow? Current => _open;
+
+    /// <summary>Abre o Visor (imagens) ou o programa padrão do Windows (o resto). Os testes trocam.</summary>
+    internal static Action<string> OpenImage { get; set; } = EditorWindow.OpenFile;
+
+    internal static Action<string> OpenWithWindows { get; set; } = path =>
+    {
+        try
+        {
+            Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
+        }
+        catch (Exception ex)
+        {
+            Log.Error($"Não consegui abrir {path}", ex);
+        }
+    };
+
+    /// <summary>Janela fora da tela, para os testes: nunca aparece nem pega o foco.</summary>
+    internal static bool Offscreen { get; set; }
+
+    public static bool IsOpenFor(object source) => _open is { } open && ReferenceEquals(open._source, source);
+
+    /// <summary>
+    /// Espaço: abre <paramref name="path"/>; se ele já está aberto, fecha. <paramref name="step"/> dá o vizinho na lista
+    /// de quem abriu (← e → com a janela em foco); <paramref name="near"/>, um ponto no monitor em que ela aparece
+    /// (sem ele, o do mouse).
+    /// </summary>
+    public static void Toggle(string path, object source, Func<string, int, string?>? step = null, (int X, int Y)? near = null)
+    {
+        if (_open is { } open && string.Equals(open.Path, path, StringComparison.OrdinalIgnoreCase))
+        {
+            open.Close();
+            return;
+        }
+        Show(path, source, step, near);
+    }
+
+    public static PreviewWindow Show(string path, object source, Func<string, int, string?>? step = null, (int X, int Y)? near = null)
+    {
+        var window = _open ??= new PreviewWindow(source, near);
+        window._source = source;
+        window._step = step;
+        window.Load(path);
+        return window;
+    }
+
+    /// <summary>A seleção de <paramref name="source"/> mudou: mostra o novo arquivo, se a janela é dela.</summary>
+    public static void Follow(string? path, object source)
+    {
+        if (path is null || !IsOpenFor(source) || string.Equals(_open!.Path, path, StringComparison.OrdinalIgnoreCase))
+            return;
+        _open.Load(path);
+    }
+
+    public static void CloseFor(object source)
+    {
+        if (IsOpenFor(source))
+            _open!.Close();
+    }
+
+    public static void CloseIfOpen() => _open?.Close();
+
+    private void Load(string path)
+    {
+        Path = path;
+        Title = $"{System.IO.Path.GetFileName(path.TrimEnd('\\'))} — {AppInfo.Name}";
+        var ticket = ++_ticket;
+        Loading = LoadAsync(path, ticket);
+    }
+
+    private async Task LoadAsync(string path, int ticket)
+    {
+        PreviewContent content;
+        try
+        {
+            content = await FilePreview.LoadAsync(path, PdfWidth());
+        }
+        catch (Exception ex)
+        {
+            Log.Error($"Pré-visualização de {path}", ex);
+            content = new PreviewContent(path, PreviewKind.Other, $"Não deu para mostrar: {ex.Message}");
+        }
+        if (_closed || ticket != _ticket)
+            return; // a pessoa já passou para outro arquivo
+        Present(content);
+    }
+
+    /// <summary>Largura em pixels para desenhar as páginas de PDF: cabem em ~85% da altura do monitor.</summary>
+    private int PdfWidth()
+    {
+        var monitor = Monitor();
+        return (int)(monitor.WorkArea.Height * 0.85 / Math.Sqrt(2));
+    }
+
+    private MonitorInfo Monitor()
+    {
+        var all = Displays.GetAll();
+        var (x, y) = _near ?? Displays.CursorPosition();
+        return Displays.At(all, x, y);
+    }
+
+    private void Present(PreviewContent content)
+    {
+        _content = content;
+        _animation.Stop();
+        _page = 0;
+        _details.Text = content.Details;
+        _details.ToolTip = content.Path;
+        _open1.Content = content.Kind == PreviewKind.Image ? $"Abrir no {AppInfo.Name}" : "Abrir";
+        _pager.Visibility = content.Pdf is { Count: > 1 } ? Visibility.Visible : Visibility.Collapsed;
+        UpdatePager();
+
+        var monitor = Monitor();
+        var s = monitor.Scale;
+        double maxWidth = monitor.WorkArea.Width / s * 0.85, maxHeight = monitor.WorkArea.Height / s * 0.85 - HeaderHeight;
+        double width, height;
+        switch (content.Kind)
+        {
+            case PreviewKind.Text:
+                _body.Child = new TextBox
+                {
+                    Text = content.Text,
+                    IsReadOnly = true,
+                    IsReadOnlyCaretVisible = false,
+                    FontFamily = new FontFamily("Cascadia Mono, Consolas"),
+                    FontSize = 13,
+                    Background = TextBack,
+                    Foreground = Brushes.White,
+                    BorderThickness = new Thickness(0),
+                    Padding = new Thickness(12, 8, 12, 8),
+                    HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
+                    VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                    Focusable = true,
+                };
+                (width, height) = (Math.Min(900, maxWidth), Math.Min(640, maxHeight));
+                break;
+            case PreviewKind.Image or PreviewKind.Pdf when content.Picture is { } picture:
+                var image = new Image { Source = picture, Stretch = Stretch.Uniform, StretchDirection = StretchDirection.DownOnly };
+                RenderOptions.SetBitmapScalingMode(image, BitmapScalingMode.HighQuality);
+                _body.Child = image;
+                // Pixel por pixel (na escala do monitor) até caber em 85% da área de trabalho.
+                double pictureWidth = picture.PixelWidth / s, pictureHeight = picture.PixelHeight / s;
+                var fit = Math.Min(1, Math.Min(maxWidth / pictureWidth, maxHeight / pictureHeight));
+                (width, height) = (Math.Max(MinWidth, pictureWidth * fit), Math.Max(MinHeight - HeaderHeight, pictureHeight * fit));
+                if (content.Animation is { } animation)
+                {
+                    _frame = 0;
+                    _animation.Interval = animation.Delays[0];
+                    _animation.Start();
+                }
+                break;
+            default:
+                _body.Child = OtherView(content);
+                (width, height) = (480, 360);
+                break;
+        }
+        Resize(width, height);
+    }
+
+    private static FrameworkElement OtherView(PreviewContent content)
+    {
+        var panel = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(24) };
+        if (content.Picture is { } picture)
+        {
+            var image = new Image { Source = picture, Stretch = Stretch.Uniform, StretchDirection = StretchDirection.DownOnly, MaxWidth = 256, MaxHeight = 256 };
+            RenderOptions.SetBitmapScalingMode(image, BitmapScalingMode.HighQuality);
+            panel.Children.Add(image);
+        }
+        panel.Children.Add(new TextBlock
+        {
+            Text = System.IO.Path.GetFileName(content.Path.TrimEnd('\\')),
+            FontSize = 16,
+            FontWeight = FontWeights.SemiBold,
+            TextWrapping = TextWrapping.Wrap,
+            TextAlignment = TextAlignment.Center,
+            Margin = new Thickness(0, 14, 0, 4),
+            MaxWidth = 420,
+        });
+        panel.Children.Add(new TextBlock
+        {
+            Text = content.Details,
+            Foreground = Theme.Dim,
+            FontSize = 12.5,
+            TextWrapping = TextWrapping.Wrap,
+            TextAlignment = TextAlignment.Center,
+            MaxWidth = 420,
+        });
+        return panel;
+    }
+
+    /// <summary>
+    /// Tamanho do conteúdo em DIPs. A primeira vez, centraliza no monitor; depois (outro arquivo), mantém o meio da
+    /// janela onde estava, como o Quick Look.
+    /// </summary>
+    private void Resize(double width, double height)
+    {
+        var hwnd = new WindowInteropHelper(this).Handle;
+        NativeMethods.Rect32 before = default;
+        var hadWindow = _placed && hwnd != IntPtr.Zero && NativeMethods.GetWindowRect(hwnd, out before);
+        _body.Width = width;
+        _body.Height = height;
+        SizeToContent = SizeToContent.WidthAndHeight;
+        if (!IsVisible)
+        {
+            if (Offscreen)
+            {
+                Left = -32000;
+                Top = -32000;
+            }
+            else
+            {
+                SourceInitialized += (_, _) => Place(null);
+            }
+            Show();
+        }
+        UpdateLayout();
+        if (!Offscreen)
+            Place(hadWindow ? before : null);
+        // Depois de posta, a janela é redimensionável e o conteúdo acompanha.
+        SizeToContent = SizeToContent.Manual;
+        _body.ClearValue(WidthProperty);
+        _body.ClearValue(HeightProperty);
+    }
+
+    private void Place(NativeMethods.Rect32? previous)
+    {
+        var hwnd = new WindowInteropHelper(this).Handle;
+        if (hwnd == IntPtr.Zero || !NativeMethods.GetWindowRect(hwnd, out var rect))
+            return;
+        int width = rect.Right - rect.Left, height = rect.Bottom - rect.Top;
+        var area = Monitor().WorkArea;
+        int centerX, centerY;
+        if (previous is { } p)
+            (centerX, centerY) = ((p.Left + p.Right) / 2, (p.Top + p.Bottom) / 2);
+        else
+            (centerX, centerY) = (area.X + area.Width / 2, area.Y + area.Height / 2);
+        var x = Math.Clamp(centerX - width / 2, area.X, Math.Max(area.X, area.X + area.Width - width));
+        var y = Math.Clamp(centerY - height / 2, area.Y, Math.Max(area.Y, area.Y + area.Height - height));
+        NativeWindow.MoveTo(hwnd, x, y);
+        _placed = true;
+    }
+
+    private void NextFrame()
+    {
+        if (_content?.Animation is not { } animation || _body.Child is not Image image)
+            return;
+        _frame = (_frame + 1) % animation.Frames.Length;
+        image.Source = animation.Frames[_frame];
+        _animation.Interval = animation.Delays[_frame];
+    }
+
+    private async void TurnPage(int delta)
+    {
+        if (_content?.Pdf is not { } pdf || _body.Child is not Image image)
+            return;
+        var page = Math.Clamp(_page + delta, 0, pdf.Count - 1);
+        if (page == _page)
+            return;
+        _page = page;
+        UpdatePager();
+        var ticket = _ticket;
+        try
+        {
+            var picture = await pdf.RenderAsync(page, PdfWidth());
+            if (!_closed && ticket == _ticket && _page == page)
+                image.Source = picture;
+        }
+        catch (Exception ex)
+        {
+            Log.Warn($"Página {page + 1} de {Path}: {ex.Message}");
+        }
+    }
+
+    private void UpdatePager()
+    {
+        if (_content?.Pdf is { } pdf)
+            _pageText.Text = $"{_page + 1} de {pdf.Count}";
+    }
+
+    private void OpenFile()
+    {
+        if (Path is not { } path)
+            return;
+        Close();
+        if (_content?.Kind == PreviewKind.Image)
+            OpenImage(path);
+        else
+            OpenWithWindows(path);
+    }
+
+    /// <summary>Teclas com a janela em foco (a pessoa clicou nela). Com o foco no Explorer, quem cuida é o <see cref="ExplorerSpace"/>.</summary>
+    private void OnKey(object sender, KeyEventArgs e)
+    {
+        if (e.OriginalSource is TextBox && Keyboard.Modifiers != ModifierKeys.None)
+            return; // Ctrl+C, Ctrl+A no texto
+        if (HandleKey(e.Key == Key.System ? e.SystemKey : e.Key))
+            e.Handled = true;
+    }
+
+    /// <summary>As teclas da janela; os testes chamam direto, sem entrada do Windows.</summary>
+    internal bool HandleKey(Key key)
+    {
+        switch (key)
+        {
+            case Key.Space or Key.Escape:
+                Close();
+                break;
+            case Key.Enter:
+                OpenFile();
+                break;
+            case Key.PageUp:
+                TurnPage(-1);
+                break;
+            case Key.PageDown:
+                TurnPage(1);
+                break;
+            case Key.Up or Key.Down when _content?.Kind != PreviewKind.Text:
+                TurnPage(key == Key.Up ? -1 : 1);
+                break;
+            case Key.Left or Key.Right when _step is not null && Path is not null:
+                // Quem abriu pode já ter trocado (a lista seleciona a vizinha e chama o Follow).
+                if (_step(Path, key == Key.Left ? -1 : 1) is { } other && !string.Equals(other, Path, StringComparison.OrdinalIgnoreCase))
+                    Load(other);
+                break;
+            case Key.Left or Key.Right when _content?.Kind != PreviewKind.Text:
+                TurnPage(key == Key.Left ? -1 : 1);
+                break;
+            default:
+                return false;
+        }
+        return true;
+    }
+
+    private static Brush Frozen(Color color)
+    {
+        var brush = new SolidColorBrush(color);
+        brush.Freeze();
+        return brush;
+    }
+}

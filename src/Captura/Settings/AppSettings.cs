@@ -118,6 +118,12 @@ internal sealed class AppSettings
     /// </summary>
     public bool SmartSelection { get; set; } = true;
 
+    /// <summary>
+    /// Espaço sobre um arquivo no Explorer (ou na área de trabalho) abre a pré-visualização, como o Quick Look do macOS.
+    /// Nas capturas recentes e no converter/PDF, o Espaço vale sempre.
+    /// </summary>
+    public bool ExplorerPreview { get; set; } = true;
+
     /// <summary>Suavização do traço da caneta do editor: 0 desligada, 1 leve, 2 média (o padrão), 3 forte.</summary>
     public int PenSmoothing { get; set; } = 2;
 

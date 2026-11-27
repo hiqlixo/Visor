@@ -81,6 +81,7 @@ internal sealed class RecentWindow : DarkDialog
     private string? _menuPath;
     private Point? _pressedAt;
     private string? _pressedPath;
+    private string? _hoverPath; // o Espaço pré-visualiza a captura sob o mouse
     private bool _closed;
 
     private RecentWindow(string folder, bool nearTray)
@@ -153,9 +154,9 @@ internal sealed class RecentWindow : DarkDialog
         _noteTimer.Tick += (_, _) =>
         {
             _noteTimer.Stop();
-            _note.Text = "Clique abre no editor · arraste para soltar em outro app · botão direito: copiar, fixar, Lixeira";
+            _note.Text = "Clique abre no editor · Espaço pré-visualiza · arraste para soltar em outro app · botão direito: copiar, fixar, Lixeira";
         };
-        _note.Text = "Clique abre no editor · arraste para soltar em outro app · botão direito: copiar, fixar, Lixeira";
+        _note.Text = "Clique abre no editor · Espaço pré-visualiza · arraste para soltar em outro app · botão direito: copiar, fixar, Lixeira";
         try
         {
             // Antes da 1ª captura a pasta ainda não existe: sem ela, não havia quem avisar, e a captura
@@ -203,6 +204,18 @@ internal sealed class RecentWindow : DarkDialog
                 e.Handled = true;
                 Refresh();
             }
+            else if (e.Key == Key.Space && Keyboard.Modifiers == ModifierKeys.None && (_hoverPath is not null || Preview.PreviewWindow.IsOpenFor(this)))
+            {
+                e.Handled = true;
+                PreviewSpace();
+            }
+            else if (e.Key is Key.Left or Key.Right && Keyboard.Modifiers == ModifierKeys.None
+                && Preview.PreviewWindow.IsOpenFor(this) && Preview.PreviewWindow.CurrentPath is { } current)
+            {
+                e.Handled = true;
+                if (Neighbor(current, e.Key == Key.Left ? -1 : 1) is { } other)
+                    Preview.PreviewWindow.Follow(other, this);
+            }
         };
         Closed += (_, _) =>
         {
@@ -210,6 +223,7 @@ internal sealed class RecentWindow : DarkDialog
             _refresh.Stop();
             _noteTimer.Stop();
             _watcher?.Dispose();
+            Preview.PreviewWindow.CloseFor(this);
             if (_open == this)
                 _open = null;
         };
@@ -536,8 +550,17 @@ internal sealed class RecentWindow : DarkDialog
             Child = grid,
             ToolTip = $"{file.Name}\n{file.LastWriteTime.ToString("d 'de' MMMM, HH:mm:ss", Portuguese)} · {EditorWindow.FormatSize(file.Length)}",
         };
-        tile.MouseEnter += (_, _) => tile.Background = TileHover;
-        tile.MouseLeave += (_, _) => tile.Background = TileBrush;
+        tile.MouseEnter += (_, _) =>
+        {
+            tile.Background = TileHover;
+            _hoverPath = path;
+        };
+        tile.MouseLeave += (_, _) =>
+        {
+            tile.Background = TileBrush;
+            if (_hoverPath == path)
+                _hoverPath = null;
+        };
         tile.MouseLeftButtonDown += (_, e) =>
         {
             _pressedAt = e.GetPosition(this);
@@ -574,6 +597,32 @@ internal sealed class RecentWindow : DarkDialog
             _menu.IsOpen = true;
         };
         return tile;
+    }
+
+    /// <summary>
+    /// Espaço: pré-visualiza a captura sob o mouse (Espaço de novo fecha). Com a janela aberta e o mouse fora das
+    /// miniaturas, fecha. ← e → passam para a vizinha.
+    /// </summary>
+    internal void PreviewSpace()
+    {
+        if (_hoverPath is { } path && _files.Contains(path))
+            Preview.PreviewWindow.Toggle(path, this, Neighbor);
+        else
+            Preview.PreviewWindow.CloseFor(this);
+    }
+
+    /// <summary>A captura <paramref name="delta"/> posições depois de <paramref name="path"/> na lista (a mais nova primeiro).</summary>
+    internal string? Neighbor(string path, int delta)
+    {
+        var index = _files.FindIndex(f => string.Equals(f, path, StringComparison.OrdinalIgnoreCase));
+        var next = index + delta;
+        return index < 0 || next < 0 || next >= _files.Count ? null : _files[next];
+    }
+
+    internal string? HoverPath
+    {
+        get => _hoverPath;
+        set => _hoverPath = value;
     }
 
     /// <summary>Decodifica as miniaturas que faltam, uma por vez, fora da thread da interface.</summary>

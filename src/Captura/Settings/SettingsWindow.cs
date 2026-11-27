@@ -223,6 +223,11 @@ internal sealed class SettingsWindow : DarkDialog
         page.Children.Add(Buttons(("Voltar às teclas de fábrica", ResetToolKeys)));
 
         page.Children.Add(Section("Sistema"));
+        page.Children.Add(Row("Espaço pré-visualiza no Explorer",
+            "Com um arquivo selecionado no Explorer ou na área de trabalho, Espaço mostra a imagem, o PDF ou o texto sem abrir nenhum programa; "
+            + "Espaço ou Esc fecha, e as setas passam para o próximo. Renomear e digitar na busca continuam normais. "
+            + "Nas capturas recentes e no converter/PDF, o Espaço vale sempre.",
+            Switch(settings.ExplorerPreview, on => Change(s => s.ExplorerPreview = on))));
         var autostart = Switch(settings.StartWithWindows, on => Change(s => s.StartWithWindows = on));
         autostart.IsEnabled = host.CanStartWithWindows;
         page.Children.Add(Row("Iniciar com o Windows",
