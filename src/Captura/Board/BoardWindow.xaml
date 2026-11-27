@@ -46,6 +46,28 @@
             </Setter>
         </Style>
 
+        <Style x:Key="ToggleTool" TargetType="ToggleButton">
+            <Setter Property="Margin" Value="1,0" />
+            <Setter Property="Focusable" Value="False" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ToggleButton">
+                        <Border x:Name="Box" Width="34" Height="34" CornerRadius="6" Background="Transparent">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Box" Property="Background" Value="{StaticResource Hover}" />
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Box" Property="Background" Value="{StaticResource Accent}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
         <Style x:Key="Swatch" TargetType="RadioButton">
             <Setter Property="Focusable" Value="False" />
             <Setter Property="Template">
@@ -214,6 +236,27 @@
         <Grid x:Name="Stage" ClipToBounds="True">
             <!-- O BoardCanvas entra aqui pelo código, embaixo de tudo. -->
             <Canvas x:Name="Overlay" />
+            <!-- Estilo do texto (o mesmo do editor): aparece com a ferramenta de texto, digitando ou com um texto selecionado. -->
+            <Border x:Name="TextBar" Visibility="Collapsed" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,12,0,0"
+                    Background="#F2262626" BorderBrush="#FF454545" BorderThickness="1" CornerRadius="10" Padding="6,3">
+                <Border.Effect>
+                    <DropShadowEffect BlurRadius="16" ShadowDepth="3" Direction="270" Opacity="0.35" />
+                </Border.Effect>
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock Text="Estilo" Foreground="#B3FFFFFF" VerticalAlignment="Center" Margin="6,0,6,0" />
+                    <StackPanel x:Name="TextLooks" Orientation="Horizontal" />
+                    <Rectangle Width="1" Height="20" Margin="6,0" Fill="#FF3A3A3A" />
+                    <Button x:Name="FontButton" Style="{StaticResource ActionButton}" ToolTip="Fonte do texto">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock x:Name="FontLabel" Text="Segoe UI" VerticalAlignment="Center" />
+                            <TextBlock Style="{StaticResource Glyph}" FontSize="9" Text="&#xE70D;" Margin="6,1,0,0" />
+                        </StackPanel>
+                    </Button>
+                    <ToggleButton x:Name="BoldButton" Style="{StaticResource ToggleTool}" ToolTip="Negrito">
+                        <TextBlock Text="N" FontWeight="Bold" FontSize="15" Foreground="White" />
+                    </ToggleButton>
+                </StackPanel>
+            </Border>
             <TextBlock x:Name="EmptyHint" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False"
                        Foreground="#FF9AA0A6" FontSize="15" TextAlignment="Center" LineHeight="24"
                        Text="Desenhe, escreva ou cole uma captura (Ctrl+V)&#x0a;Arraste imagens para cá · roda rola, Ctrl+roda dá zoom" />

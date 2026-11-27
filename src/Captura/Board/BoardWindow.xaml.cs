@@ -35,9 +35,13 @@ public partial class BoardWindow : Window
     private int _savedVersion;
     private BoardView _savedView;
     private Task<bool> _saving = Task.FromResult(true);
-    private TextBox? _typing;
+    private TextBox? _typing;              // a caixa aberta: a da nota ou a do texto (a de _text)
+    private Annotating.TypingBox? _text;   // a caixa do texto, a mesma do editor (alças, estilo)
     private int? _typingIndex;
-    private TextAnnotation? _typingTemplate;
+    private TextStyleBar _textBar = null!;
+    /// <summary>A caixa de digitação do texto aberta (testes).</summary>
+    internal Annotating.TypingBox? TypingText => _text;
+
     private bool _syncingBar; // a barra está mostrando o estilo do selecionado: mexer nela agora não muda nada
 
     /// <summary>A pasta dos quadros (o App põe "Quadros" dentro da pasta das capturas).</summary>
@@ -97,15 +101,19 @@ public partial class BoardWindow : Window
         {
             SyncBarToSelection();
             UpdateFillGroup();
+            UpdateTextBar();
         };
         Board.MouseRightButtonUp += OnBoardRightClick;
         Stage.PreviewMouseDown += (_, e) =>
         {
-            if (_typing is not null && !_typing.IsMouseOver)
+            if (_typing is not null && !(_text?.IsMouseOver ?? _typing.IsMouseOver))
                 EndText(); // clicar fora confirma o texto (o clique continua para o quadro)
         };
 
         BuildSwatches();
+        // O quadro começa no texto simples, sem negrito (o editor, no contorno): em fundo claro, só a letra basta.
+        _textBar = new TextStyleBar(this, TextLooks, FontButton, FontLabel, BoldButton, TextLook.Plain, TextAnnotation.DefaultFont, isBold: false);
+        _textBar.Changed += ApplyTextStyle;
         foreach (var tool in Tools.Children.OfType<RadioButton>())
             tool.Checked += (_, _) => SetTool(Enum.Parse<BoardTool>((string)tool.Tag), fromButton: true);
         foreach (var size in Sizes.Children.OfType<RadioButton>())
@@ -423,6 +431,7 @@ public partial class BoardWindow : Window
         if (tool is BoardTool.Pen or BoardTool.Highlighter or BoardTool.Eraser or BoardTool.Hand)
             Board.ClearSelection();
         UpdateFillGroup();
+        UpdateTextBar();
         if (!fromButton && Tools.Children.OfType<RadioButton>().FirstOrDefault(b => (string)b.Tag == tool.ToString()) is { } button)
             button.IsChecked = true;
         Board.Cursor = null;
@@ -431,6 +440,12 @@ public partial class BoardWindow : Window
     internal void SetColor(Color color)
     {
         Board.Color = color;
+        if (_text is { } typing)
+        {
+            typing.Color = color;
+            typing.Restyle();
+            return;
+        }
         Board.ApplyToSelection(a => a.WithColor(KeepAlpha(a, color)));
     }
 
@@ -441,6 +456,12 @@ public partial class BoardWindow : Window
     internal void SetSize(int level)
     {
         Board.SizeLevel = level;
+        if (_text is { } typing)
+        {
+            typing.Size = EditorPalette.TextSize[level];
+            typing.Restyle();
+            return;
+        }
         Board.ApplyToSelection(a => a is FreehandAnnotation { Color.A: < 255 } stroke
             ? stroke with { Thickness = EditorPalette.Stroke[level] * 4 }
             : a.WithSize(level));
@@ -481,6 +502,9 @@ public partial class BoardWindow : Window
                 foreach (var size in Sizes.Children.OfType<RadioButton>())
                     size.IsChecked = (string)size.Tag == level.ToString(System.Globalization.CultureInfo.InvariantCulture);
             }
+            var texts = chosen.OfType<TextAnnotation>().ToList();
+            if (texts.Count > 0 && texts.All(t => t.Look == texts[0].Look && t.Font == texts[0].Font && t.Bold == texts[0].Bold))
+                _textBar.Show(texts[0].Look, texts[0].Font, texts[0].Bold);
             if (AnnotationStyle.Common(chosen, AnnotationStyle.FillOf) is { } fill)
             {
                 Board.Fill = fill;
@@ -492,6 +516,30 @@ public partial class BoardWindow : Window
         {
             _syncingBar = false;
         }
+    }
+
+    /// <summary>Estilo, fonte ou negrito escolhidos: valem para o texto sendo digitado, ou para os textos selecionados, e para os próximos.</summary>
+    private void ApplyTextStyle()
+    {
+        if (_syncingBar)
+            return;
+        if (_text is { } typing)
+        {
+            typing.Look = _textBar.Look;
+            typing.Font = _textBar.Font;
+            typing.Bold = _textBar.Bold;
+            typing.Restyle();
+            return;
+        }
+        Board.ApplyToSelection(a => a is TextAnnotation text ? text with { Look = _textBar.Look, Font = _textBar.Font, Bold = _textBar.Bold } : a);
+    }
+
+    /// <summary>A barra do texto aparece com a ferramenta de texto, digitando um texto ou com um texto selecionado.</summary>
+    private void UpdateTextBar()
+    {
+        var show = Board.Tool == BoardTool.Text || _text is not null
+            || Board.Selection.Any(i => i < Document.Items.Count && Document.Items[i] is TextAnnotation);
+        TextBar.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
     }
 
     /// <summary>O preenchimento só aparece para retângulo e elipse (a ferramenta ou um selecionado): a barra cabe em meia tela.</summary>
@@ -761,7 +809,7 @@ public partial class BoardWindow : Window
     }
 
     internal void AddText(string text, Point at) =>
-        Board.AddAndSelect(new TextAnnotation(at, text, Board.Color, EditorPalette.TextSize[Board.SizeLevel], TextLook.Plain, Bold: false));
+        Board.AddAndSelect(new TextAnnotation(at, text, Board.Color, EditorPalette.TextSize[Board.SizeLevel], _textBar.Look, _textBar.Font, _textBar.Bold));
 
     /// <summary>Copia o quadro inteiro (ou a seleção) como imagem para colar em outro programa.</summary>
     internal void CopyAsImage()
@@ -960,95 +1008,105 @@ public partial class BoardWindow : Window
 
     /// <summary>
     /// Abre a caixa de digitação: num texto ou nota existente (<paramref name="index"/>) ou num texto novo em
-    /// <paramref name="world"/>. Enter quebra a linha; Esc, Ctrl+Enter ou clicar fora confirmam.
+    /// <paramref name="world"/>. Enter quebra a linha; Esc, Ctrl+Enter ou clicar fora confirmam. O texto usa a caixa do
+    /// editor (<see cref="Annotating.TypingBox"/>, com as alças e o estilo); a nota, uma caixa centrada do tamanho dela.
     /// </summary>
     internal void BeginText(int? index, Point world)
     {
         EndText();
         var item = index is int i ? Document.Items[i] : null;
-        var box = new TextBox
-        {
-            AcceptsReturn = true,
-            AcceptsTab = false,
-            Background = Brushes.Transparent,
-            BorderThickness = new Thickness(0),
-            Padding = new Thickness(0),
-            MinWidth = 24,
-        };
+        _typingIndex = index;
         if (item is NoteAnnotation note)
         {
-            box.Text = note.Text;
-            box.TextWrapping = TextWrapping.Wrap;
-            box.TextAlignment = TextAlignment.Center;
-            box.VerticalContentAlignment = VerticalAlignment.Center;
-            box.Foreground = new SolidColorBrush(note.Ink);
-            box.CaretBrush = box.Foreground;
-            box.FontFamily = TextAnnotation.Family;
-            Board.Editing = (index!.Value, note with { Text = "" });
-        }
-        else
-        {
-            var text = item as TextAnnotation ?? new TextAnnotation(world, "", Board.Color, EditorPalette.TextSize[Board.SizeLevel], TextLook.Plain, Bold: false);
-            _typingTemplate = text;
-            box.Text = text.Text;
-            var face = TextAnnotation.FaceOf(text.Font, text.Bold);
-            box.FontFamily = face.FontFamily;
-            box.FontWeight = face.Weight;
-            box.Foreground = new SolidColorBrush(text.Look == TextLook.Box ? TextAnnotation.ContrastOn(text.Color) : text.Color);
-            box.CaretBrush = new SolidColorBrush(text.Color.R + text.Color.G + text.Color.B > 0x2D0 ? Colors.Black : text.Color);
-            box.TextWrapping = text.Width is null ? TextWrapping.NoWrap : TextWrapping.Wrap;
-            if (index is int existing)
-                Board.Editing = (existing, null);
-        }
-        _typing = box;
-        _typingIndex = index;
-        box.PreviewKeyDown += (_, e) =>
-        {
-            if (e.Key == Key.Escape || (e.Key == Key.Enter && Keyboard.Modifiers.HasFlag(ModifierKeys.Control)))
+            var box = new TextBox
             {
-                e.Handled = true;
-                EndText();
-                Board.Focus();
-            }
-        };
-        box.LostKeyboardFocus += (_, _) =>
+                AcceptsReturn = true,
+                AcceptsTab = false,
+                Background = Brushes.Transparent,
+                BorderThickness = new Thickness(0),
+                Padding = new Thickness(0),
+                MinWidth = 24,
+                Text = note.Text,
+                TextWrapping = TextWrapping.Wrap,
+                TextAlignment = TextAlignment.Center,
+                VerticalContentAlignment = VerticalAlignment.Center,
+                Foreground = new SolidColorBrush(note.Ink),
+                FontFamily = TextAnnotation.Family,
+            };
+            box.CaretBrush = box.Foreground;
+            Board.Editing = (index!.Value, note with { Text = "" });
+            box.PreviewKeyDown += (_, e) =>
+            {
+                if (e.Key == Key.Escape || (e.Key == Key.Enter && Keyboard.Modifiers.HasFlag(ModifierKeys.Control)))
+                {
+                    e.Handled = true;
+                    EndText();
+                    Board.Focus();
+                }
+            };
+            box.LostKeyboardFocus += (_, _) =>
+            {
+                if (_typing == box)
+                    EndText();
+            };
+            _typing = box;
+            Overlay.Children.Add(box);
+            PlaceTypingBox();
+            UpdateState();
+            box.CaretIndex = box.Text.Length;
+            box.Focus();
+            Keyboard.Focus(box);
+            return;
+        }
+
+        var existing = item as TextAnnotation;
+        if (existing is not null)
         {
-            if (_typing == box)
-                EndText();
+            Board.Editing = (index!.Value, null);
+            _syncingBar = true;
+            try
+            {
+                _textBar.Show(existing.Look, existing.Font, existing.Bold);
+            }
+            finally
+            {
+                _syncingBar = false;
+            }
+        }
+        var start = existing ?? new TextAnnotation(world, "", Board.Color, EditorPalette.TextSize[Board.SizeLevel], _textBar.Look, _textBar.Font, _textBar.Bold);
+        var typing = new Annotating.TypingBox(Overlay, Board.View.ToScreen, () => Board.View.Zoom, (Brush)FindResource("Accent"),
+            Brushes.Transparent, enterCommits: false, start);
+        typing.Finished += () =>
+        {
+            EndText();
+            Board.Focus();
         };
-        Overlay.Children.Add(box);
-        PlaceTypingBox();
+        _text = typing;
+        _typing = typing.Box;
+        UpdateTextBar();
         UpdateState();
-        box.CaretIndex = box.Text.Length;
-        box.Focus();
-        Keyboard.Focus(box);
+        Keyboard.Focus(typing.Box);
     }
 
     /// <summary>A caixa em cima do texto ou da nota, no zoom da vista (acompanha a roda e o arrasto da vista).</summary>
     private void PlaceTypingBox()
     {
-        if (_typing is not { } box)
-            return;
-        var zoom = Board.View.Zoom;
-        if (_typingIndex is int i && Document.Items[i] is NoteAnnotation note)
+        if (_text is { } typing)
         {
-            var rect = Board.ScreenRect(note.Rect);
-            var pad = note.Padding * zoom;
-            box.Width = Math.Max(10, rect.Width - 2 * pad);
-            box.Height = Math.Max(10, rect.Height - 2 * pad);
-            box.FontSize = Math.Max(1, note.FontSize * zoom);
-            Canvas.SetLeft(box, rect.X + pad);
-            Canvas.SetTop(box, rect.Y + pad);
+            typing.Restyle(); // a letra acompanha o zoom
+            typing.Place();
             return;
         }
-        var text = _typingTemplate!;
-        var at = Board.View.ToScreen(text.Position);
-        box.FontSize = Math.Max(1, text.FontSize * zoom);
-        if (text.Width is double width)
-            box.Width = width * zoom;
-        // A caixa do WPF põe 2 px antes da primeira letra: a letra digitada cai onde o texto pronto vai ficar.
-        Canvas.SetLeft(box, at.X - 2);
-        Canvas.SetTop(box, at.Y);
+        if (_typing is not { } box || _typingIndex is not int i || Document.Items[i] is not NoteAnnotation note)
+            return;
+        var zoom = Board.View.Zoom;
+        var rect = Board.ScreenRect(note.Rect);
+        var pad = note.Padding * zoom;
+        box.Width = Math.Max(10, rect.Width - 2 * pad);
+        box.Height = Math.Max(10, rect.Height - 2 * pad);
+        box.FontSize = Math.Max(1, note.FontSize * zoom);
+        Canvas.SetLeft(box, rect.X + pad);
+        Canvas.SetTop(box, rect.Y + pad);
     }
 
     /// <summary>Confirma o que foi digitado: texto vazio some (ou nem entra); a nota fica, mesmo vazia.</summary>
@@ -1056,36 +1114,43 @@ public partial class BoardWindow : Window
     {
         if (_typing is not { } box)
             return;
+        var typing = _text;
         _typing = null;
-        Overlay.Children.Remove(box);
+        _text = null;
+        if (typing is not null)
+            typing.Close();
+        else
+            Overlay.Children.Remove(box);
         Board.Editing = null;
         var index = _typingIndex;
-        var template = _typingTemplate;
         _typingIndex = null;
-        _typingTemplate = null;
-        var typed = box.Text.TrimEnd();
         var items = Document.Items;
-        if (index is int i && i < items.Count)
+        if (typing is null)
         {
-            if (items[i] is NoteAnnotation note)
-            {
-                Document.Commit(BoardDocument.Replace(items, [i], _ => note with { Text = typed.Trim() }));
-            }
-            else if (typed.Trim().Length == 0)
+            if (index is int n && n < items.Count && items[n] is NoteAnnotation note)
+                Document.Commit(BoardDocument.Replace(items, [n], _ => note with { Text = box.Text.Trim() }));
+            UpdateState();
+            return;
+        }
+        var result = typing.Result;
+        if (index is int i && i < items.Count && items[i] is TextAnnotation)
+        {
+            if (result.Text.Trim().Length == 0)
             {
                 Board.ClearSelection();
                 Document.Commit(BoardDocument.Remove(items, [i]));
             }
             else
             {
-                Document.Commit(BoardDocument.Replace(items, [i], a => ((TextAnnotation)a) with { Text = typed }));
+                Document.Commit(BoardDocument.Replace(items, [i], _ => result));
                 Board.Select([i]);
             }
         }
-        else if (template is not null && typed.Trim().Length > 0)
+        else if (result.Text.Trim().Length > 0)
         {
-            Board.AddAndSelect(template with { Text = typed });
+            Board.AddAndSelect(result);
         }
+        UpdateTextBar();
         UpdateState();
     }
 }
