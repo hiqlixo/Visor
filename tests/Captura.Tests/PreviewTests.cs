@@ -114,8 +114,15 @@ public class PreviewTests
                 Shows(window, pdf);
                 Assert.Equal(PreviewKind.Pdf, window.Shown!.Kind);
                 Assert.Equal(2, window.Shown.Pdf!.Count);
+                var firstPage = window.Picture!;
+                Assert.True(firstPage.PixelWidth > firstPage.PixelHeight); // A4 deitada: a 1ª imagem é larga
                 Assert.True(window.HandleKey(Key.PageDown));
                 Assert.Equal(1, window.Page);
+                PumpUntil(() => window.PageLoading.IsCompleted);
+                Assert.Null(window.PageLoading.Exception);
+                var secondPage = window.Picture!;
+                Assert.NotSame(firstPage, secondPage);
+                Assert.True(secondPage.PixelHeight > secondPage.PixelWidth); // a 2ª, em pé
                 EditorWindowTests.Pump();
                 EditorWindowTests.SaveWindow(window, "previa-pdf.png");
 

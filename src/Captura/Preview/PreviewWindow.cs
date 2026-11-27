@@ -376,7 +376,7 @@ internal sealed class PreviewWindow : DarkDialog
         _animation.Interval = animation.Delays[_frame];
     }
 
-    private async void TurnPage(int delta)
+    private void TurnPage(int delta)
     {
         if (_content?.Pdf is not { } pdf || _body.Child is not Image image)
             return;
@@ -385,7 +385,17 @@ internal sealed class PreviewWindow : DarkDialog
             return;
         _page = page;
         UpdatePager();
-        var ticket = _ticket;
+        PageLoading = ShowPage(pdf, image, page, _ticket);
+    }
+
+    /// <summary>Termina quando a última página pedida foi desenhada (para os testes).</summary>
+    internal Task PageLoading { get; private set; } = Task.CompletedTask;
+
+    /// <summary>O que a janela mostra agora (a imagem, a página do PDF ou a miniatura).</summary>
+    internal System.Windows.Media.Imaging.BitmapSource? Picture => (_body.Child as Image)?.Source as System.Windows.Media.Imaging.BitmapSource;
+
+    private async Task ShowPage(PdfPages pdf, Image image, int page, int ticket)
+    {
         try
         {
             var picture = await pdf.RenderAsync(page, PdfWidth());
