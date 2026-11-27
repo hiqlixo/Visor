@@ -12,6 +12,15 @@ namespace Captura.Tests;
 [Collection(WindowTests.Name)]
 public class PreviewTests
 {
+    /// <summary>Espera o arquivo aparecer; um erro no carregamento aparece aqui, não como uma janela sem tamanho.</summary>
+    private static void Shows(PreviewWindow window, string path)
+    {
+        PumpUntil(() => window.Loading.IsFaulted || (window.Loading.IsCompleted && window.Shown?.Path == path));
+        if (window.Loading.Exception is { } error)
+            throw error;
+        Assert.True(window.IsVisible);
+    }
+
     [Fact]
     public void TellsTextFromBinary()
     {
@@ -84,7 +93,7 @@ public class PreviewTests
             {
                 PreviewWindow.Toggle(image, source);
                 var window = PreviewWindow.Current!;
-                PumpUntil(() => window.Shown?.Path == image);
+                Shows(window, image);
                 Assert.Equal(PreviewKind.Image, window.Shown!.Kind);
                 Assert.Equal(640, window.Shown.Picture!.PixelWidth);
                 Assert.StartsWith("640 × 400", window.Shown.Details);
@@ -93,7 +102,7 @@ public class PreviewTests
 
                 // A lista de onde veio troca a seleção: a mesma janela mostra o texto.
                 PreviewWindow.Follow(text, source);
-                PumpUntil(() => window.Shown?.Path == text);
+                Shows(window, text);
                 Assert.Equal(PreviewKind.Text, window.Shown!.Kind);
                 Assert.Equal("primeira linha\nsegunda linha\n", window.Shown.Text);
                 Assert.StartsWith("2 linhas", window.Shown.Details);
@@ -102,7 +111,7 @@ public class PreviewTests
                 Assert.Equal(text, window.Path);
 
                 PreviewWindow.Follow(pdf, source);
-                PumpUntil(() => window.Shown?.Path == pdf);
+                Shows(window, pdf);
                 Assert.Equal(PreviewKind.Pdf, window.Shown!.Kind);
                 Assert.Equal(2, window.Shown.Pdf!.Count);
                 Assert.True(window.HandleKey(Key.PageDown));
@@ -111,7 +120,7 @@ public class PreviewTests
                 EditorWindowTests.SaveWindow(window, "previa-pdf.png");
 
                 PreviewWindow.Follow(other, source);
-                PumpUntil(() => window.Shown?.Path == other);
+                Shows(window, other);
                 Assert.Equal(PreviewKind.Other, window.Shown!.Kind);
                 Assert.Contains("modificado em", window.Shown.Details);
                 Assert.True(window.HandleKey(Key.Enter)); // abre no programa padrão e fecha
@@ -124,7 +133,7 @@ public class PreviewTests
                 Assert.Null(PreviewWindow.Current);
                 PreviewWindow.Toggle(image, source);
                 window = PreviewWindow.Current!;
-                PumpUntil(() => window.Shown?.Path == image);
+                Shows(window, image);
                 Assert.True(window.HandleKey(Key.Space));
                 Assert.Null(PreviewWindow.Current);
             }
@@ -170,12 +179,12 @@ public class PreviewTests
                 window.HoverPath = newer;
                 window.PreviewSpace();
                 var preview = PreviewWindow.Current!;
-                PumpUntil(() => preview.Shown?.Path == newer);
+                Shows(preview, newer);
                 Assert.True(PreviewWindow.IsOpenFor(window));
                 Assert.Equal(older, window.Neighbor(newer, 1));
                 Assert.Null(window.Neighbor(newer, -1));
                 Assert.True(preview.HandleKey(Key.Right)); // a próxima da lista (a mais velha)
-                PumpUntil(() => preview.Shown?.Path == older);
+                Shows(preview, older);
 
                 window.Close(); // fechar as recentes fecha a pré-visualização dela
                 Assert.Null(PreviewWindow.Current);
@@ -213,9 +222,9 @@ public class PreviewTests
                 window.SelectAt(0);
                 window.PreviewSpace();
                 var preview = PreviewWindow.Current!;
-                PumpUntil(() => preview.Shown?.Path == first);
+                Shows(preview, first);
                 window.SelectAt(1); // a seta para baixo na lista
-                PumpUntil(() => preview.Shown?.Path == second);
+                Shows(preview, second);
                 window.PreviewSpace(); // Espaço de novo fecha
                 Assert.Null(PreviewWindow.Current);
             }

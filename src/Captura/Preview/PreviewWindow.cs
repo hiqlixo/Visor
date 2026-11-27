@@ -196,9 +196,13 @@ internal sealed class PreviewWindow : DarkDialog
             Log.Error($"Pré-visualização de {path}", ex);
             content = new PreviewContent(path, PreviewKind.Other, $"Não deu para mostrar: {ex.Message}");
         }
-        if (_closed || ticket != _ticket)
-            return; // a pessoa já passou para outro arquivo
-        Present(content);
+        // Volta à thread da janela: sem SynchronizationContext (uma thread STA crua, como nos testes), o await
+        // continuaria numa thread do pool.
+        await Dispatcher.InvokeAsync(() =>
+        {
+            if (!_closed && ticket == _ticket) // senão a pessoa já passou para outro arquivo
+                Present(content);
+        });
     }
 
     /// <summary>Largura em pixels para desenhar as páginas de PDF: cabem em ~85% da altura do monitor.</summary>
@@ -385,8 +389,11 @@ internal sealed class PreviewWindow : DarkDialog
         try
         {
             var picture = await pdf.RenderAsync(page, PdfWidth());
-            if (!_closed && ticket == _ticket && _page == page)
-                image.Source = picture;
+            await Dispatcher.InvokeAsync(() =>
+            {
+                if (!_closed && ticket == _ticket && _page == page)
+                    image.Source = picture;
+            });
         }
         catch (Exception ex)
         {
