@@ -379,6 +379,52 @@ public class BoardTests
     }
 
     [Fact]
+    public void FailedSaveOrCopyKeepsTheBoard()
+    {
+        Sta.Run(() =>
+        {
+            var folder = Path.Combine(Path.GetTempPath(), "Captura-testes", "quadros-" + Guid.NewGuid().ToString("N")[..8]);
+            Directory.CreateDirectory(folder);
+            var blocker = Path.Combine(folder, "um arquivo");
+            File.WriteAllText(blocker, "não é pasta");
+            var previousAsk = BoardWindow.AskSaveFailed;
+            var previousCopy = BoardWindow.CopyImage;
+            var answers = new Queue<MessageBoxResult>([MessageBoxResult.Cancel, MessageBoxResult.No]);
+            var asked = 0;
+            BoardWindow.AskSaveFailed = _ => { asked++; return answers.Dequeue(); };
+            BoardWindow.CopyImage = _ => throw new System.Runtime.InteropServices.ExternalException("ocupada");
+            try
+            {
+                // Um caminho dentro de um arquivo: gravar sempre falha.
+                var path = Path.Combine(blocker, "Quadro.quadro");
+                var window = new BoardWindow(path) { Left = -20000, Top = -20000, ShowActivated = false, ShowInTaskbar = false };
+                window.Show();
+                window.Board.AddAndSelect(new RectangleAnnotation(new Rect(10, 10, 80, 60), Colors.Red, 4));
+
+                // A cópia falhou: o recortar não pode apagar.
+                Assert.False(window.Copy());
+                Assert.Single(window.Document.Items);
+
+                // Cancelar na pergunta deixa a janela aberta, com o item.
+                window.Close();
+                Assert.Equal(1, asked);
+                Assert.True(window.IsVisible);
+                Assert.Single(window.Document.Items);
+
+                // "Continuar sem gravar" fecha.
+                window.Close();
+                Assert.Equal(2, asked);
+                Assert.False(window.IsVisible);
+            }
+            finally
+            {
+                BoardWindow.AskSaveFailed = previousAsk;
+                BoardWindow.CopyImage = previousCopy;
+            }
+        });
+    }
+
+    [Fact]
     public void ToolKeysFollowTheEditorAndTldraw()
     {
         Assert.Equal(BoardTool.Select, BoardWindow.ToolForKey(Key.V));

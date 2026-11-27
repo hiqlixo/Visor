@@ -33,7 +33,7 @@ public partial class BoardWindow : Window
     private string _path;
     private int _savedVersion;
     private BoardView _savedView;
-    private Task _saving = Task.CompletedTask;
+    private Task<bool> _saving = Task.FromResult(true);
     private TextBox? _typing;
     private int? _typingIndex;
     private TextAnnotation? _typingTemplate;
@@ -220,7 +220,9 @@ public partial class BoardWindow : Window
     internal void SwitchTo(string path)
     {
         EndText();
-        Save(wait: true);
+        Board.CancelGesture();
+        if (!SaveOrAsk())
+            return;
         LoadInto(path);
         if (IsLoaded && Document.Items.Count > 0 && Board.View == BoardView.Default)
             FitToContent();
@@ -233,7 +235,8 @@ public partial class BoardWindow : Window
     /// <paramref name="wait"/>, espera terminar (fechar, trocar de arquivo). Um quadro vazio que nunca foi gravado
     /// não vira arquivo.
     /// </summary>
-    internal void Save(bool wait = false)
+    /// <returns>Com <paramref name="wait"/>, false se a gravação falhou (ou não terminou em 15 s); sem, sempre true.</returns>
+    internal bool Save(bool wait = false)
     {
         if (Dirty && (Document.Items.Count > 0 || File.Exists(_path)))
         {
@@ -243,11 +246,46 @@ public partial class BoardWindow : Window
             _savedView = Board.View;
             _saving = _saving.ContinueWith(_ => Write(path, content), TaskScheduler.Default);
         }
-        if (wait && !_saving.Wait(TimeSpan.FromSeconds(15)))
+        if (!wait)
+            return true;
+        if (!_saving.Wait(TimeSpan.FromSeconds(15)))
+        {
             Log.Warn($"O quadro ainda estava sendo gravado ao fechar: {_path}");
+            return false;
+        }
+        if (_saving.Result)
+            return true;
+        _savedVersion = -1; // o aviso do Write ainda não chegou: a próxima tentativa grava de novo
+        return false;
     }
 
-    private void Write(string path, BoardContent content)
+    /// <summary>
+    /// Grava e espera; se não deu, pergunta (salvar uma cópia em outro lugar, sair sem gravar ou desistir), para
+    /// fechar ou trocar de quadro não perder as mudanças caladas.
+    /// </summary>
+    /// <returns>false se é para desistir de fechar ou trocar.</returns>
+    internal bool SaveOrAsk()
+    {
+        while (!Save(wait: true))
+        {
+            var answer = AskSaveFailed(this);
+            if (answer == MessageBoxResult.No)
+                return true;
+            if (answer != MessageBoxResult.Yes)
+                return false;
+            if (SaveCopyAs(saveFirst: false))
+                return true;
+        }
+        return true;
+    }
+
+    /// <summary>A pergunta quando a gravação falha; os testes trocam.</summary>
+    internal static Func<Window, MessageBoxResult> AskSaveFailed = owner => DarkMessage.Ask(owner,
+        "Não deu para gravar o quadro", "As últimas mudanças ainda não estão no arquivo.",
+        "Salve uma cópia em outro lugar ou desista para tentar de novo depois.", MessageBoxResult.Cancel,
+        ("Salvar uma cópia…", MessageBoxResult.Yes), ("Continuar sem gravar", MessageBoxResult.No), ("Cancelar", MessageBoxResult.Cancel));
+
+    private bool Write(string path, BoardContent content)
     {
         try
         {
@@ -257,6 +295,7 @@ public partial class BoardWindow : Window
                 RememberAsLast();
                 Status.Text = $"{Path.GetFileNameWithoutExtension(path)} · salvo";
             });
+            return true;
         }
         catch (Exception ex)
         {
@@ -266,6 +305,7 @@ public partial class BoardWindow : Window
                 _savedVersion = -1; // tenta de novo na próxima mudança
                 Status.Text = $"Não deu para gravar: {ex.Message}";
             });
+            return false;
         }
     }
 
@@ -282,7 +322,8 @@ public partial class BoardWindow : Window
         EndText();
         Board.CancelGesture();
         _autosave.Stop();
-        Save(wait: true);
+        if (!SaveOrAsk())
+            e.Cancel = true;
     }
 
     private void NewBoard()
@@ -306,7 +347,9 @@ public partial class BoardWindow : Window
     }
 
     /// <summary>Grava uma cópia em outro lugar e continua nela (as próximas mudanças vão para o arquivo novo).</summary>
-    private void SaveCopyAs()
+    /// <param name="saveFirst">false quando a gravação no arquivo atual acabou de falhar.</param>
+    /// <returns>true se a cópia foi gravada.</returns>
+    private bool SaveCopyAs(bool saveFirst = true)
     {
         EndText();
         var dialog = new Microsoft.Win32.SaveFileDialog
@@ -316,9 +359,10 @@ public partial class BoardWindow : Window
             FileName = Path.GetFileName(_path),
             InitialDirectory = Path.GetDirectoryName(_path) ?? Folder,
         };
-        if (dialog.ShowDialog(this) != true || SamePath(dialog.FileName, _path))
-            return;
-        Save(wait: true);
+        if (dialog.ShowDialog(this) != true || (saveFirst && SamePath(dialog.FileName, _path)))
+            return false;
+        if (saveFirst)
+            Save(wait: true);
         try
         {
             BoardFile.Save(dialog.FileName, new BoardContent(Document.Items, Board.View));
@@ -327,13 +371,14 @@ public partial class BoardWindow : Window
         {
             Log.Error($"Não consegui salvar o quadro em {dialog.FileName}", ex);
             DarkMessage.Tell(this, "Não deu para salvar", ex.Message);
-            return;
+            return false;
         }
         _path = dialog.FileName;
         _savedVersion = Document.Version;
         _savedView = Board.View;
         RememberAsLast();
         UpdateState();
+        return true;
     }
 
     // ---- barra ----
@@ -494,8 +539,8 @@ public partial class BoardWindow : Window
                 Copy();
                 return;
             case Key.X when ctrl:
-                Copy();
-                DeleteSelection();
+                if (Copy())
+                    DeleteSelection();
                 return;
             case Key.V when ctrl:
                 _ = Paste();
@@ -600,18 +645,20 @@ public partial class BoardWindow : Window
     }
 
     /// <summary>Ctrl+C: com seleção, guarda os itens (para colar no quadro) e põe a imagem deles na área de transferência; sem, copia o quadro inteiro como imagem.</summary>
-    internal void Copy()
+    /// <returns>false se a área de transferência não aceitou (o recortar então não apaga).</returns>
+    internal bool Copy()
     {
         if (Board.Selection.Count == 0)
         {
             CopyAsImage();
-            return;
+            return false;
         }
         var chosen = Board.Selection.Select(i => Document.Items[i]).ToList();
         if (!TryCopyImage(BoardCanvas.Render(chosen)))
-            return;
+            return false;
         _copied = (chosen, ClipboardVersion());
         _pastes = 0;
+        return true;
     }
 
     /// <summary>
@@ -779,7 +826,7 @@ public partial class BoardWindow : Window
         var menu = Ui.Theme.Menu();
         Item(menu, "Novo quadro", "Ctrl+N", NewBoard);
         Item(menu, "Abrir quadro…", "Ctrl+O", AskAndOpen);
-        Item(menu, "Salvar uma cópia como…", null, SaveCopyAs);
+        Item(menu, "Salvar uma cópia como…", null, () => SaveCopyAs());
         Item(menu, "Mostrar na pasta", null, () =>
         {
             Save(wait: true);
@@ -818,11 +865,11 @@ public partial class BoardWindow : Window
                 Item(menu, "Abrir no editor", null, () => EditorWindow.Open(image.Image, null));
             if (Board.Selection.Count == 1 && Document.Items[Board.Selection[0]] is TextAnnotation or NoteAnnotation)
                 Item(menu, "Editar o texto", "Enter", () => BeginText(Board.Selection[0], default));
-            Item(menu, "Copiar", "Ctrl+C", Copy);
+            Item(menu, "Copiar", "Ctrl+C", () => Copy());
             Item(menu, "Recortar", "Ctrl+X", () =>
             {
-                Copy();
-                DeleteSelection();
+                if (Copy())
+                    DeleteSelection();
             });
             Item(menu, "Duplicar", "Ctrl+D", Duplicate);
             Item(menu, "Trazer para a frente", "]", () => Reorder(front: true));
