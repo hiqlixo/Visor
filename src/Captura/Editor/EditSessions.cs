@@ -319,6 +319,12 @@ internal static class EditSessions
         };
     }
 
+    /// <summary>Uma anotação no formato do edicao.json (o quadro branco usa o mesmo, ver <c>Board.BoardFile</c>).</summary>
+    internal static JsonObject DescribeAnnotation(Annotation annotation, Func<BitmapSource, string> savePasted) => Describe(annotation, savePasted);
+
+    /// <summary>A anotação de um objeto do edicao.json; <paramref name="loadPasted"/> recebe o nome da imagem colada.</summary>
+    internal static Annotation ReadAnnotation(JsonObject o, Func<string, BitmapSource> loadPasted) => Read(o, loadPasted);
+
     private static JsonObject Describe(Annotation annotation, Func<BitmapSource, string> savePasted) => annotation switch
     {
         ArrowAnnotation a => new()

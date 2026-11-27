@@ -27,6 +27,9 @@ internal sealed class AppState
     /// <summary>A lupa da seleção foi escondida com L (continua assim nas próximas seleções).</summary>
     public bool LoupeHidden { get; set; }
 
+    /// <summary>O último quadro branco aberto (reabre nele); null até abrirem um.</summary>
+    public string? LastBoard { get; set; }
+
     public static AppState Load()
     {
         try

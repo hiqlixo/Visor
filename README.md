@@ -46,6 +46,16 @@ Captura de tela, editor e visualizador de imagens para o Windows 11, inspirado n
 
 ![Um recorte da tabela com moldura em degradê](docs/imagens/moldura.png)
 
+## Quadro branco
+
+Um quadro sem bordas para organizar ideias em volta das capturas, no espírito do tldraw (bandeja → "Quadro branco" ou `Captura.exe board`).
+
+- Caneta, marca-texto, borracha, seta, linha, retângulo, elipse (contorno, translúcido ou cheio), texto e nota adesiva, nas cores e espessuras da barra.
+- Cole uma captura com Ctrl+V ou arraste imagens (e a miniatura da captura) para dentro; clique direito numa imagem abre ela no editor.
+- Roda rola, Shift+roda vai para o lado, Ctrl+roda dá zoom; Espaço + arrastar, o botão do meio ou a mão (H) movem o quadro. Ctrl+0 mostra tudo.
+- Seleção por área, Shift+clique, Alt + arrastar duplica, alças para mudar o tamanho, ] e [ trazem para a frente e mandam para trás, desfazer sem limite.
+- Grava sozinho num arquivo .quadro (na pasta Quadros, dentro da pasta das capturas), com as imagens dentro dele. "Novo quadro" começa outro sem perder o anterior; "Copiar" e "Exportar" tiram uma imagem PNG do quadro ou da seleção.
+
 ## Visualizador
 
 ![Uma foto aberta no visualizador, com o painel de informações](docs/imagens/visualizador.png)
