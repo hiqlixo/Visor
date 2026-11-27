@@ -14,7 +14,6 @@ internal enum BoardTool
     Highlighter,
     Eraser,
     Arrow,
-    Line,
     Rectangle,
     Ellipse,
     Text,

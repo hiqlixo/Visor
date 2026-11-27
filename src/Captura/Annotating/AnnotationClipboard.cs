@@ -59,6 +59,16 @@ internal static class AnnotationClipboard
             : a with { Clipped = false }).OfType<Annotation>(),
     ];
 
+    /// <summary>
+    /// "Abrir no quadro" (1.9.3): a imagem do editor (só a parte recortada, sem as anotações) como um item, e as
+    /// anotações soltas por cima, no mesmo lugar dela, para continuar editando no quadro.
+    /// </summary>
+    internal static IReadOnlyList<Annotation> ForBoardWithImage(ImagePixels image, Capture.PixelRect crop, IEnumerable<Annotation> items)
+    {
+        var picture = Board.BoardFile.Frozen(new CroppedBitmap(image.Bitmap, new Int32Rect(crop.X, crop.Y, crop.Width, crop.Height)));
+        return [new ImageAnnotation(new Rect(crop.X, crop.Y, crop.Width, crop.Height), picture), .. ForBoard(items, image)];
+    }
+
     /// <summary>As do quadro como ficam no editor: a nota vira imagem.</summary>
     internal static IReadOnlyList<Annotation> ForEditor(IEnumerable<Annotation> items) =>
         [.. items.Select(a => a is NoteAnnotation ? (Annotation?)AsImage(a, null) : a).OfType<Annotation>()];

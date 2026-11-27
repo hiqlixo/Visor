@@ -558,13 +558,7 @@ internal partial class EditorWindow : Window
         _canvas.ArrowEnds = ends;
         SyncOption(_arrowOptions, ends);
         // A selecionada troca de tipo: seta ↔ linha, uma ↔ duas pontas (a curva só existe na seta).
-        ChangeSelected(a => (a, ends) switch
-        {
-            (ArrowAnnotation s, ArrowEnds.Line) => new LineAnnotation(s.From, s.To, s.Color, s.Thickness),
-            (ArrowAnnotation s, _) => s with { BothEnds = ends == ArrowEnds.Both },
-            (LineAnnotation l, not ArrowEnds.Line) => new ArrowAnnotation(l.From, l.To, l.Color, l.Thickness, BothEnds: ends == ArrowEnds.Both),
-            _ => a,
-        });
+        ChangeSelected(a => AnnotationStyle.WithEnds(a, ends));
     }
 
     internal void SetFill(ShapeFill fill)
@@ -1158,6 +1152,9 @@ internal partial class EditorWindow : Window
             case Key.A when !shift:
                 SelectAllAnnotations();
                 return true;
+            case Key.B when !shift:
+                OpenOnBoard();
+                return true;
             case Key.S when shift:
                 SaveAs();
                 return true;
@@ -1315,6 +1312,22 @@ internal partial class EditorWindow : Window
             _ => new Vector(0, pixels),
         });
         return true;
+    }
+
+    /// <summary>O quadro que recebe o "Abrir no quadro" (o aberto, ou o último); os testes trocam por um fora da tela.</summary>
+    internal static Func<Board.BoardWindow> BoardToOpen = () => Board.BoardWindow.Open();
+
+    /// <summary>
+    /// Leva a imagem (a parte recortada) e as anotações para o quadro: a imagem vira um item e as anotações ficam
+    /// soltas por cima, editáveis. As que só existem no editor (esconder, lupa) viram a imagem do que mostram, e o
+    /// holofote fica de fora, como no copiar e colar.
+    /// </summary>
+    internal void OpenOnBoard()
+    {
+        CommitText();
+        var items = AnnotationClipboard.ForBoardWithImage(_document.Pixels, _document.Crop, _document.Annotations);
+        BoardToOpen().AddGroup(items);
+        ShowStatus(items.Count == 1 ? "Imagem levada para o quadro" : $"Imagem e {items.Count - 1} anotações levadas para o quadro");
     }
 
     /// <summary>Ctrl+A: todas as anotações, com a ferramenta de seleção (para mover, recolorir ou apagar juntas).</summary>
@@ -2116,6 +2129,7 @@ internal partial class EditorWindow : Window
         var flatten = Add("Achatar as anotações", Flatten, "Ctrl+Shift+E");
         Add("Informações", ToggleInfo, "I");
         Add("Converter ou juntar em PDF…", OpenBatch);
+        Add("Abrir no quadro", OpenOnBoard, "Ctrl+B");
         menu.Items.Add(new Separator());
         var delete = Add("Mover para a Lixeira", () => DeleteCurrentFile(confirm: true), "Delete");
         menu.Opened += (_, _) =>
