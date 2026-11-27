@@ -175,6 +175,73 @@ public class UnifiedToolsTests
             }
         });
     }
+
+    /// <summary>Uma tecla entregue à caixa como o Windows entregaria (PreviewKeyDown no elemento com o foco).</summary>
+    private static void Type(UIElement box, Key key)
+    {
+        var source = PresentationSource.FromVisual(box)!;
+        box.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, source, 0, key) { RoutedEvent = Keyboard.PreviewKeyDownEvent });
+    }
+
+    [Fact]
+    public void TheBoardTextUsesTheEditorTypingBoxAndEscConfirmsOnBoth()
+    {
+        Sta.Run(() =>
+        {
+            var folder = Path.Combine(Path.GetTempPath(), "Captura-testes", "caixa-" + Guid.NewGuid().ToString("N")[..8]);
+            Directory.CreateDirectory(folder);
+            var previousFolder = BoardWindow.Folder;
+            BoardWindow.Folder = folder;
+            var board = new BoardWindow(BoardWindow.NewPath()) { Left = -20000, Top = -20000, Width = 1100, Height = 700, ShowActivated = false, ShowInTaskbar = false };
+            board.Show();
+            board.UpdateLayout();
+            var editor = ViewerTests.Offscreen(EditorWindow.Create(EditorWindowTests.SampleImage(), null));
+            try
+            {
+                // No quadro: a caixa do editor, com as 7 alças e a barra de estilo à vista.
+                board.BeginText(null, new Point(200, 200));
+                EditorWindowTests.Pump();
+                var typing = Assert.IsType<TypingBox>(board.TypingText);
+                Assert.Equal(7, typing.Grips.Count);
+                Assert.Equal(Visibility.Visible, board.TextBar.Visibility);
+                typing.Box.Text = "Primeira linha";
+                Type(typing.Box, Key.Enter);                 // no quadro, Enter quebra a linha
+                Assert.True(typing.IsOpen);
+                var etiqueta = board.TextLooks.Children.OfType<RadioButton>().Single(b => (TextLook)b.Tag == TextLook.Box);
+                etiqueta.IsChecked = true;                   // durante a digitação, vale para este texto
+                Assert.Equal(TextLook.Box, typing.Look);
+                board.BoldButton.IsChecked = true;
+                Type(typing.Box, Key.Escape);                // Esc confirma
+                Assert.Null(board.TypingText);
+                var text = Assert.IsType<TextAnnotation>(Assert.Single(board.Document.Items));
+                Assert.Equal(("Primeira linha", TextLook.Box, true), (text.Text, text.Look, text.Bold));
+                Assert.Equal(new Point(200, 200), text.Position);
+
+                // Reabrir o texto mostra o estilo dele na barra; apagar tudo e confirmar tira o texto.
+                board.BeginText(0, default);
+                EditorWindowTests.Pump();
+                Assert.True(etiqueta.IsChecked);
+                board.TypingText!.Box.Text = "";
+                Type(board.TypingText.Box, Key.Escape);
+                Assert.Empty(board.Document.Items);
+
+                // No editor, Esc na caixa também confirma (antes desistia do texto).
+                editor.HandleKeyPress(Key.T, ModifierKeys.None);
+                editor.Surface.PointerDown(new Point(560, 560));
+                EditorWindowTests.Pump();
+                editor.ActiveTextBox!.Text = "Fica";
+                Type(editor.ActiveTextBox, Key.Escape);
+                Assert.Null(editor.ActiveTextBox);
+                Assert.Equal("Fica", Assert.IsType<TextAnnotation>(Assert.Single(editor.Document.Annotations)).Text);
+            }
+            finally
+            {
+                BoardWindow.Folder = previousFolder;
+                board.Close();
+                editor.CloseWithoutSaving();
+            }
+        });
+    }
 }
 
 internal static class BoardWindowTestExtensions
