@@ -1,5 +1,5 @@
 # Roda o dotnet test numa máquina Windows do GitHub (os testes abrem janelas de verdade, fora da tela,
-# e precisam do WPF, que só existe no Windows). Os prints que os testes deixam em %TEMP%\Captura-testes
+# e precisam do WPF, que só existe no Windows). Os prints que os testes deixam em %TEMP%\Visor-testes
 # e o resultado (.trx) ficam nos artefatos da execução, para revisão visual.
 name: Testes no Windows
 
@@ -42,14 +42,14 @@ jobs:
       # O do OCR em português roda no job abaixo, que instala o idioma (a máquina do GitHub vem só com o inglês).
       - name: Testes
         shell: pwsh
-        run: dotnet test Captura.slnx --filter "FullyQualifiedName!~OcrReadsPortugueseAndEnglish" --logger "trx;LogFileName=testes.trx" --logger "console;verbosity=normal" --results-directory resultados
+        run: dotnet test Visor.slnx --filter "FullyQualifiedName!~OcrReadsPortugueseAndEnglish" --logger "trx;LogFileName=testes.trx" --logger "console;verbosity=normal" --results-directory resultados
 
       - name: Juntar os prints
         if: always()
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force resultados | Out-Null
-          $prints = Join-Path $env:TEMP 'Captura-testes'
+          $prints = Join-Path $env:TEMP 'Visor-testes'
           if (Test-Path $prints) { Copy-Item $prints -Destination resultados -Recurse -Force }
 
       - uses: actions/upload-artifact@v6
@@ -82,4 +82,4 @@ jobs:
 
       - name: Testes do OCR e dos códigos
         shell: pwsh
-        run: dotnet test Captura.slnx --filter "FullyQualifiedName~RecognitionTests" --logger "console;verbosity=normal"
+        run: dotnet test Visor.slnx --filter "FullyQualifiedName~RecognitionTests" --logger "console;verbosity=normal"

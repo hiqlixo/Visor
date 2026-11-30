@@ -1,4 +1,4 @@
-# Roteiro de testes do Visor (o antigo Captura)
+# Roteiro de testes do Visor
 
 **Como usar:** faça na ordem que quiser e marque `[x]` no que funcionou. Se algo der errado ou ficar estranho, escreva logo abaixo do item, numa linha começando com `→`: o que você fez e o que apareceu (se tirar um print, cole o caminho). No fim há um espaço para impressões gerais. Quando terminar, me avise que eu leio este arquivo e monto a lista do polimento.
 

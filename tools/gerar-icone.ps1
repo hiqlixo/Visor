@@ -1,6 +1,6 @@
 ﻿# Gera os ícones do app desenhando com System.Drawing (16 a 256 px):
-# - src\Captura\Assets\Captura.ico, o do Visor;
-# - src\Captura\Assets\Tipos\<tipo>.ico, um para cada tipo de imagem que abre no Visor: uma folha com a
+# - src\Visor\Assets\Visor.ico, o do Visor;
+# - src\Visor\Assets\Tipos\<tipo>.ico, um para cada tipo de imagem que abre no Visor: uma folha com a
 #   ponta dobrada, uma foto e a etiqueta do formato na cor dele. O Windows mostra esses ícones nos arquivos
 #   dos tipos em que o Visor é o app padrão (FileAssociations.Types tem a mesma lista).
 # Uso: powershell -ExecutionPolicy Bypass -File tools\gerar-icone.ps1 [-PreviewDir <pasta>]
@@ -10,11 +10,11 @@ param([string]$PreviewDir)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing
 
-$out = Join-Path $PSScriptRoot '..\src\Captura\Assets\Captura.ico'
-$typesDir = Join-Path $PSScriptRoot '..\src\Captura\Assets\Tipos'
+$out = Join-Path $PSScriptRoot '..\src\Visor\Assets\Visor.ico'
+$typesDir = Join-Path $PSScriptRoot '..\src\Visor\Assets\Tipos'
 $sizes = 16, 20, 24, 32, 40, 48, 64, 256
 
-# Id (nome do arquivo e do ProgId "Captura.<id>"), a etiqueta e a cor de cada tipo.
+# Id (nome do arquivo e do ProgId "Visor.<id>"), a etiqueta e a cor de cada tipo.
 $types = @(
     @{ Id = 'png'; Label = 'PNG'; Color = '#2563EB' },
     @{ Id = 'jpg'; Label = 'JPG'; Color = '#EA580C' },
