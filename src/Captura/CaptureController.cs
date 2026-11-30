@@ -143,9 +143,16 @@ internal sealed class CaptureController(AppSettings settings, AppState state, Tr
         });
     }
 
-    /// <summary>O programa da frente agora, antes da seleção cobrir a tela (null se não der para saber).</summary>
+    /// <summary>
+    /// O programa da frente agora, antes da seleção cobrir a tela (null se não der para saber). Só quando o nome do
+    /// arquivo usa {programa}: abrir o processo da janela da frente a cada captura, sem precisar, é o que um programa
+    /// espião faz (anotar o app aberto junto com cada print), e a heurística dos antivírus pesa isso.
+    /// </summary>
     private void RememberProgram()
     {
+        _program = null;
+        if (Settings.FileName?.Contains("{programa}", StringComparison.OrdinalIgnoreCase) != true)
+            return;
         try
         {
             _program = WindowList.ProgramName(NativeMethods.GetForegroundWindow());

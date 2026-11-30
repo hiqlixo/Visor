@@ -15,8 +15,13 @@ AppId={{ECEB7D61-CB53-4BCD-B330-8BE4426B576D}
 AppName=Visor
 AppVersion={#AppVersion}
 AppVerName=Visor {#AppVersion}
-AppPublisher=hiq
+AppPublisher=hiqlixo
+AppPublisherURL=https://github.com/hiqlixo/visor
+AppCopyright=© 2026 hiqlixo. Licença MIT.
 VersionInfoVersion={#AppVersion}
+VersionInfoCompany=hiqlixo
+VersionInfoCopyright=© 2026 hiqlixo. Licença MIT.
+VersionInfoProductName=Visor
 VersionInfoDescription=Instalador do Visor
 DefaultDirName={localappdata}\Programs\Captura
 DisableDirPage=yes
@@ -43,6 +48,10 @@ Name: "ptbr"; MessagesFile: "compiler:Languages\BrazilianPortuguese.isl"
 [Tasks]
 Name: "menuiniciar"; Description: "Criar um atalho no Menu Iniciar"
 Name: "areadetrabalho"; Description: "Criar um atalho na área de trabalho"; Flags: unchecked
+; Desde a 1.9.4 quem cria estes dois é o instalador, com a escolha à vista; o app não se põe mais sozinho
+; na pasta Inicializar nem no "Enviar para" (padrão que a heurística dos antivírus vigia).
+Name: "iniciar"; Description: "Iniciar o Visor com o Windows"
+Name: "enviarpara"; Description: "Pôr o Visor no ""Enviar para"" do Explorer (converter ou juntar em PDF)"
 
 [InstallDelete]
 ; As DLLs de uma versão anterior (de outro .NET) não ficam misturadas com as novas. A pasta "dados" fica.
@@ -54,6 +63,8 @@ Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs 
 [Icons]
 Name: "{userprograms}\Visor"; Filename: "{app}\Captura.exe"; Comment: "Visor: captura de tela"; Tasks: menuiniciar
 Name: "{userdesktop}\Visor"; Filename: "{app}\Captura.exe"; Comment: "Visor: captura de tela"; Tasks: areadetrabalho
+Name: "{userstartup}\Visor"; Filename: "{app}\Captura.exe"; Comment: "Visor: captura de tela"; Tasks: iniciar
+Name: "{sendto}\Visor (converter ou PDF)"; Filename: "{app}\Captura.exe"; Parameters: "batch"; Comment: "Converter imagens ou juntar em PDF no Visor"; Tasks: enviarpara
 
 [Run]
 Filename: "{app}\Captura.exe"; Description: "Abrir o Visor agora"; Flags: nowait postinstall skipifsilent
