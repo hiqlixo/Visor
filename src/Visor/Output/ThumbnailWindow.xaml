@@ -1,0 +1,64 @@
+﻿<Window x:Class="Visor.Output.ThumbnailWindow"
+        x:ClassModifier="internal"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Visor" WindowStyle="None" AllowsTransparency="True" Background="Transparent"
+        ResizeMode="NoResize" ShowInTaskbar="False" Topmost="True" ShowActivated="False"
+        WindowStartupLocation="Manual" SizeToContent="WidthAndHeight" Opacity="0"
+        FontFamily="Segoe UI">
+    <Window.Resources>
+        <Style x:Key="Chip" TargetType="Border">
+            <Setter Property="Width" Value="26" />
+            <Setter Property="Height" Value="26" />
+            <Setter Property="CornerRadius" Value="13" />
+            <Setter Property="Background" Value="#D91F1F1F" />
+            <Setter Property="Cursor" Value="Arrow" />
+            <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="Background" Value="#FF3B82F6" />
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+        <Style x:Key="Glyph" TargetType="TextBlock">
+            <Setter Property="FontFamily" Value="Segoe Fluent Icons, Segoe MDL2 Assets" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="Foreground" Value="White" />
+            <Setter Property="HorizontalAlignment" Value="Center" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+    </Window.Resources>
+
+    <!-- A margem transparente dá espaço para a sombra. -->
+    <Grid Margin="14">
+        <Border x:Name="Card" MinWidth="72" MinHeight="48" CornerRadius="8" Background="#FF1F1F1F"
+                BorderBrush="#40FFFFFF" BorderThickness="1" Cursor="Hand">
+            <Border.Effect>
+                <DropShadowEffect BlurRadius="16" ShadowDepth="3" Direction="270" Opacity="0.5" />
+            </Border.Effect>
+            <Grid>
+                <Border x:Name="Picture" CornerRadius="7" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                <Grid x:Name="Controls" Visibility="Collapsed">
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="6">
+                        <Border x:Name="PinButton" Style="{StaticResource Chip}" Margin="0,0,4,0" ToolTip="Fixar na tela, no lugar onde estava">
+                            <Path Width="16" Height="16" Stroke="White" StrokeThickness="1.4" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                  Data="M5.5,2 L10.5,2 L10,6 L12.5,8.5 L3.5,8.5 L6,6 Z M8,8.5 L8,14" />
+                        </Border>
+                        <Border x:Name="SaveAsButton" Style="{StaticResource Chip}" Margin="0,0,4,0" ToolTip="Salvar como… (escolher a pasta, o nome e PNG ou JPEG)">
+                            <TextBlock Style="{StaticResource Glyph}" Text="&#xE792;" />
+                        </Border>
+                        <Border x:Name="FolderButton" Style="{StaticResource Chip}" ToolTip="Mostrar na pasta">
+                            <TextBlock Style="{StaticResource Glyph}" Text="&#xE838;" />
+                        </Border>
+                        <Border x:Name="CloseButton" Style="{StaticResource Chip}" Margin="4,0,0,0" ToolTip="Fechar">
+                            <TextBlock Style="{StaticResource Glyph}" Text="&#xE711;" />
+                        </Border>
+                    </StackPanel>
+                    <Border HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="6" Padding="6,2"
+                            CornerRadius="4" Background="#D91F1F1F">
+                        <TextBlock x:Name="SizeText" Foreground="White" FontSize="11" />
+                    </Border>
+                </Grid>
+            </Grid>
+        </Border>
+    </Grid>
+</Window>

@@ -1,0 +1,8 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Visor/Visor.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Visor.Tests/Visor.Tests.csproj" />
+  </Folder>
+</Solution>

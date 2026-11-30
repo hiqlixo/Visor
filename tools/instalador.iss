@@ -1,5 +1,5 @@
 ﻿; Instalador do Visor para outras pessoas. Leva o .NET junto (não precisa instalar nada antes) e instala
-; só para o usuário, sem administrador, em %LOCALAPPDATA%\Programs\Captura: é nessa pasta que o app se
+; só para o usuário, sem administrador, em %LOCALAPPDATA%\Programs\Visor (até a 1.9.4, Programs\Captura): é nessa pasta que o app se
 ; reconhece como instalado (início com o Windows, "Abrir com", "Enviar para").
 ; Gerar: powershell -ExecutionPolicy Bypass -File tools\gerar-instalador.ps1
 
@@ -23,7 +23,9 @@ VersionInfoCompany=hiqlixo
 VersionInfoCopyright=© 2026 hiqlixo. Licença MIT.
 VersionInfoProductName=Visor
 VersionInfoDescription=Instalador do Visor
-DefaultDirName={localappdata}\Programs\Captura
+DefaultDirName={localappdata}\Programs\Visor
+; Até a 1.9.4 a pasta era Programs\Captura: não reaproveita a pasta da instalação anterior (a migração está no [Code]).
+UsePreviousAppDir=no
 DisableDirPage=yes
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
@@ -32,8 +34,8 @@ ArchitecturesInstallIn64BitMode=x64compatible
 ; Windows 10 1809 ou mais novo (o OCR do Windows).
 MinVersion=10.0.17763
 OutputBaseFilename=Visor-{#AppVersion}-instalador
-SetupIconFile=..\src\Captura\Assets\Captura.ico
-UninstallDisplayIcon={app}\Captura.exe
+SetupIconFile=..\src\Visor\Assets\Visor.ico
+UninstallDisplayIcon={app}\Visor.exe
 UninstallDisplayName=Visor
 WizardStyle=modern
 Compression=lzma2/max
@@ -56,18 +58,25 @@ Name: "enviarpara"; Description: "Pôr o Visor no ""Enviar para"" do Explorer (c
 [InstallDelete]
 ; As DLLs de uma versão anterior (de outro .NET) não ficam misturadas com as novas. A pasta "dados" fica.
 Type: files; Name: "{app}\*.dll"
+; Atalhos das versões anteriores (o nome antigo, Captura, e os que abriam Programs\Captura\Captura.exe):
+; as tarefas acima criam de novo os escolhidos.
+Type: files; Name: "{userprograms}\Captura.lnk"
+Type: files; Name: "{userstartup}\Captura.lnk"
+Type: files; Name: "{userstartup}\Visor.lnk"
+Type: files; Name: "{sendto}\Captura (converter ou PDF).lnk"
+Type: files; Name: "{sendto}\Visor (converter ou PDF).lnk"
 
 [Files]
 Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
-Name: "{userprograms}\Visor"; Filename: "{app}\Captura.exe"; Comment: "Visor: captura de tela"; Tasks: menuiniciar
-Name: "{userdesktop}\Visor"; Filename: "{app}\Captura.exe"; Comment: "Visor: captura de tela"; Tasks: areadetrabalho
-Name: "{userstartup}\Visor"; Filename: "{app}\Captura.exe"; Comment: "Visor: captura de tela"; Tasks: iniciar
-Name: "{sendto}\Visor (converter ou PDF)"; Filename: "{app}\Captura.exe"; Parameters: "batch"; Comment: "Converter imagens ou juntar em PDF no Visor"; Tasks: enviarpara
+Name: "{userprograms}\Visor"; Filename: "{app}\Visor.exe"; Comment: "Visor: captura de tela"; Tasks: menuiniciar
+Name: "{userdesktop}\Visor"; Filename: "{app}\Visor.exe"; Comment: "Visor: captura de tela"; Tasks: areadetrabalho
+Name: "{userstartup}\Visor"; Filename: "{app}\Visor.exe"; Comment: "Visor: captura de tela"; Tasks: iniciar
+Name: "{sendto}\Visor (converter ou PDF)"; Filename: "{app}\Visor.exe"; Parameters: "batch"; Comment: "Converter imagens ou juntar em PDF no Visor"; Tasks: enviarpara
 
 [Run]
-Filename: "{app}\Captura.exe"; Description: "Abrir o Visor agora"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\Visor.exe"; Description: "Abrir o Visor agora"; Flags: nowait postinstall skipifsilent
 
 [UninstallDelete]
 ; Configurações, estado e o registro do que o app fez. As capturas ficam (estão na pasta Imagens).
@@ -76,7 +85,37 @@ Type: filesandordirs; Name: "{app}\dados"
 [Code]
 function VisorAberto(): Boolean;
 begin
+  Result := CheckForMutexes('Local\Visor-' + GetUserNameString());
+end;
+
+{ A versão até a 1.9.4, que se chamava Captura por dentro (Programs\Captura\Captura.exe, mutex Captura-<usuário>). }
+function PastaAntiga(): String;
+begin
+  Result := ExpandConstant('{localappdata}\Programs\Captura');
+end;
+
+function AntigaAberta(): Boolean;
+begin
   Result := CheckForMutexes('Local\Captura-' + GetUserNameString());
+end;
+
+{ O "uninstall" da própria versão antiga tira o "Abrir com", o "Enviar para" e o início com o Windows que
+  apontam para ela e fecha a aberta (sem matar: com uma edição não salva, ela pergunta antes). }
+function DesfazerAntiga(): Boolean;
+var
+  Codigo, Esperou: Integer;
+begin
+  Result := True;
+  if not FileExists(PastaAntiga() + '\Captura.exe') then
+    Exit;
+  Exec(PastaAntiga() + '\Captura.exe', 'uninstall', '', SW_HIDE, ewWaitUntilTerminated, Codigo);
+  Esperou := 0;
+  while AntigaAberta() and (Esperou < 30000) do
+  begin
+    Sleep(250);
+    Esperou := Esperou + 250;
+  end;
+  Result := not AntigaAberta();
 end;
 
 { Fecha o Visor aberto pelo comando "quit" e espera até 30 s (com uma edição não salva, ele pergunta antes). }
@@ -87,7 +126,7 @@ begin
   Result := True;
   if not VisorAberto() then
     Exit;
-  Exec(ExpandConstant('{app}\Captura.exe'), 'quit', '', SW_HIDE, ewWaitUntilTerminated, Codigo);
+  Exec(ExpandConstant('{app}\Visor.exe'), 'quit', '', SW_HIDE, ewWaitUntilTerminated, Codigo);
   Esperou := 0;
   while VisorAberto() and (Esperou < 30000) do
   begin
@@ -101,8 +140,24 @@ function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
   Result := '';
   { Só ao atualizar: o Visor desta pasta precisa fechar para os arquivos dele ficarem livres. }
-  if FileExists(ExpandConstant('{app}\Captura.exe')) and not FecharVisor() then
-    Result := 'O Visor continua aberto (talvez perguntando se salva uma edição). Feche o Visor e tente de novo.';
+  if FileExists(ExpandConstant('{app}\Visor.exe')) and not FecharVisor() then
+    Result := 'O Visor continua aberto (talvez perguntando se salva uma edição). Feche o Visor e tente de novo.'
+  else if not DesfazerAntiga() then
+    Result := 'A versão anterior do Visor continua aberta (talvez perguntando se salva uma edição). Feche o Visor e tente de novo.';
+end;
+
+{ Antes de copiar: as configurações e as edições guardadas da versão antiga vêm para a pasta nova, e a antiga sai. }
+procedure CurStepChanged(CurStep: TSetupStep);
+begin
+  if (CurStep = ssInstall) and DirExists(PastaAntiga()) then
+  begin
+    if DirExists(PastaAntiga() + '\dados') and not DirExists(ExpandConstant('{app}\dados')) then
+    begin
+      ForceDirectories(ExpandConstant('{app}'));
+      RenameFile(PastaAntiga() + '\dados', ExpandConstant('{app}\dados'));
+    end;
+    DelTree(PastaAntiga(), True, True, True);
+  end;
 end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
@@ -112,5 +167,5 @@ begin
   { Antes de apagar os arquivos, o Visor tira desta cópia o "Abrir com", o "Enviar para" e o início com o
     Windows, e fecha se estiver aberto (o comando espera ele sair). }
   if CurUninstallStep = usUninstall then
-    Exec(ExpandConstant('{app}\Captura.exe'), 'uninstall', '', SW_HIDE, ewWaitUntilTerminated, Codigo);
+    Exec(ExpandConstant('{app}\Visor.exe'), 'uninstall', '', SW_HIDE, ewWaitUntilTerminated, Codigo);
 end;

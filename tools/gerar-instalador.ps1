@@ -6,9 +6,9 @@
 
 $ErrorActionPreference = 'Stop'
 $root = Resolve-Path (Join-Path $PSScriptRoot '..')
-$project = Join-Path $root 'src\Captura\Captura.csproj'
+$project = Join-Path $root 'src\Visor\Visor.csproj'
 $version = (Select-Xml -Path $project -XPath '//Version').Node.InnerText
-$staging = Join-Path $env:TEMP 'Captura-instalador'
+$staging = Join-Path $env:TEMP 'Visor-instalador'
 $dist = Join-Path $root 'dist'
 
 $iscc = @("$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe", "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:ProgramFiles\Inno Setup 6\ISCC.exe") |
