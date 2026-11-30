@@ -66,7 +66,7 @@ Um quadro sem bordas para organizar ideias em volta das capturas, no espírito d
 
 ![Os ícones de PNG, JPG, GIF, WebP, HEIC, HEIF, AVIF, JPEG XL, BMP, TIFF e ICO](docs/imagens/icones.png)
 
-- **Espaço pré-visualiza**, como o Quick Look do Mac: com um arquivo selecionado no Explorer ou na área de trabalho, Espaço mostra a imagem (GIF animado também), o PDF ou o texto sem abrir nenhum programa, e as setas passam para o próximo; Espaço ou Esc fecha, Enter abre. Outros arquivos mostram a miniatura do Windows, o tipo e o tamanho. Vale também nas capturas recentes (a que está sob o mouse) e no converter/PDF.
+- **Espaço pré-visualiza**, como o Quick Look do Mac: com um arquivo selecionado no Explorer ou na área de trabalho, Espaço mostra a imagem (GIF animado também), o PDF ou o texto sem abrir nenhum programa, e as setas passam para o próximo; Espaço ou Esc fecha, Enter abre. Outros arquivos mostram a miniatura do Windows, o tipo e o tamanho. Vale também nas capturas recentes (a que está sob o mouse) e no converter/PDF. No Explorer vem desligado: ligue em Configurações → Sistema.
 - Converte várias imagens de uma vez e junta em PDF (também pelo "Enviar para" do Explorer):
 
 ![Converter ou juntar várias imagens em PDF](docs/imagens/lote.png)
@@ -84,7 +84,9 @@ Tudo muda na hora, sem botão de salvar: o que acontece depois de cada captura, 
 
 ## Instalar
 
-**Para quem só quer usar:** o `Visor-<versão>-instalador.exe` leva tudo junto (não precisa instalar o .NET) e instala só para o seu usuário, sem pedir administrador. Ele cria o atalho no Menu Iniciar, e o Visor aparece em Configurações → Aplicativos, de onde dá para desinstalar. Como o arquivo não é assinado, o Windows avisa na primeira vez: "O Windows protegeu o computador" → Mais informações → Executar assim mesmo.
+**Para quem só quer usar:** o `Visor-<versão>-instalador.exe` leva tudo junto (não precisa instalar o .NET) e instala só para o seu usuário, sem pedir administrador. Ele cria o atalho no Menu Iniciar e, se você deixar marcado, o início com o Windows e o "Enviar para"; o Visor aparece em Configurações → Aplicativos, de onde dá para desinstalar. Como o arquivo não é assinado, o Windows avisa na primeira vez: "O Windows protegeu o computador" → Mais informações → Executar assim mesmo.
+
+**Antivírus:** um programa novo e sem assinatura digital, que captura a tela, registra atalhos globais e mexe na área de transferência, pode ser tomado por espião pela heurística de alguns antivírus (em 30/11/2026 o Kaspersky apagou o Visor como `VHO:Trojan.Win32.Sdum.gen`). O código está todo aqui para conferir. Se acontecer, restaure da quarentena, crie uma exclusão para `%LOCALAPPDATA%\Programs\Captura` e mande o arquivo como falso positivo ao fabricante (no Kaspersky: [opentip.kaspersky.com](https://opentip.kaspersky.com/) → "Submit to reanalyze").
 
 **Para gerar o instalador** (SDK do .NET 10 e Inno Setup 6, `winget install --id JRSoftware.InnoSetup -e --scope user`):
 
@@ -100,7 +102,7 @@ Ele sai em `dist\`, fora do git.
 powershell -ExecutionPolicy Bypass -File tools\publicar.ps1
 ```
 
-O script compila, pede para o Visor aberto fechar (nunca mata o processo), instala em `%LOCALAPPDATA%\Programs\Captura`, cria o atalho "Visor" no Menu Iniciar e abre o app. Os dois jeitos deixam a mesma pasta, com o .NET junto. As configurações ficam na janela de Configurações (bandeja → Configurações…) e em `%LOCALAPPDATA%\Programs\Captura\dados\settings.json`.
+O script compila, pede para o Visor aberto fechar (nunca mata o processo), instala em `%LOCALAPPDATA%\Programs\Captura`, cria os atalhos "Visor" no Menu Iniciar e no "Enviar para" e abre o app. O início com o Windows se liga nas Configurações do Visor. Os dois jeitos deixam a mesma pasta, com o .NET junto. As configurações ficam na janela de Configurações (bandeja → Configurações…) e em `%LOCALAPPDATA%\Programs\Captura\dados\settings.json`.
 
 ## Desenvolver
 

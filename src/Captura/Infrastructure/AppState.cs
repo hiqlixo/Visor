@@ -15,9 +15,6 @@ internal sealed class AppState
     /// <summary>Atalhos indisponíveis já avisados, para não repetir o aviso a cada início.</summary>
     public string HotkeyWarning { get; set; } = "";
 
-    /// <summary>O atalho do "Enviar para" já foi criado uma vez (se o usuário apagar, não volta).</summary>
-    public bool SendToCreated { get; set; }
-
     /// <summary>A cor própria do editor (a 7ª da barra), "#RRGGBB"; null até escolherem uma.</summary>
     public string? EditorColor { get; set; }
 

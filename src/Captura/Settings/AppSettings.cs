@@ -96,7 +96,10 @@ internal sealed class AppSettings
     /// <summary>Espera das capturas com atraso.</summary>
     public int DelaySeconds { get; set; } = 3;
 
-    /// <summary>Só vale para a versão instalada em %LOCALAPPDATA%\Programs\Captura.</summary>
+    /// <summary>
+    /// Só vale para a versão instalada em %LOCALAPPDATA%\Programs\Captura. Ao abrir, o app lê o valor do atalho na
+    /// pasta Inicializar (<see cref="Infrastructure.Autostart.IsOn"/>), e não o contrário: nunca recria sozinho um atalho apagado.
+    /// </summary>
     public bool StartWithWindows { get; set; } = true;
 
     /// <summary>
@@ -120,9 +123,11 @@ internal sealed class AppSettings
 
     /// <summary>
     /// Espaço sobre um arquivo no Explorer (ou na área de trabalho) abre a pré-visualização, como o Quick Look do macOS.
-    /// Nas capturas recentes e no converter/PDF, o Espaço vale sempre.
+    /// Nas capturas recentes e no converter/PDF, o Espaço vale sempre. Desligado de fábrica desde a 1.9.4: ligado, o app
+    /// acompanha o foco de todas as janelas (SetWinEventHook fora do processo) e lê a seleção do Explorer, o perfil que a
+    /// heurística dos antivírus associa a programas espiões.
     /// </summary>
-    public bool ExplorerPreview { get; set; } = true;
+    public bool ExplorerPreview { get; set; }
 
     /// <summary>Suavização do traço da caneta do editor: 0 desligada, 1 leve, 2 média (o padrão), 3 forte.</summary>
     public int PenSmoothing { get; set; } = 2;

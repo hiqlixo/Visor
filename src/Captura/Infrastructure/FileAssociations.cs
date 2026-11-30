@@ -102,9 +102,8 @@ internal static class FileAssociations
             }
             using (var registered = Registry.CurrentUser.CreateSubKey(@"Software\RegisteredApplications"))
                 registered.SetValue("Captura", CapabilitiesKey);
-            // O Windows guarda o nome que mostra no "Abrir com" num cache; sem isto, ficaria o antigo.
-            using (var names = Registry.CurrentUser.CreateSubKey(@"Software\Classes\Local Settings\Software\Microsoft\Windows\Shell\MuiCache"))
-                names.SetValue($"{exe}.FriendlyAppName", AppInfo.Name);
+            // Não grava no MuiCache (o cache de nomes do Explorer): mexer nele é coisa de programa que apaga
+            // rastros, e o nome certo já vem do FriendlyAppName acima e da descrição do .exe (Captura.csproj).
 
             NativeMethods.SHChangeNotify(NativeMethods.ShcneAssocChanged, 0, IntPtr.Zero, IntPtr.Zero);
             Log.Info($"{AppInfo.Name} registrado no \"Abrir com\" para {Extensions.Length} tipos de imagem, com o ícone de cada um ({exe})");
@@ -173,8 +172,6 @@ internal static class FileAssociations
             }
             using (var registered = Registry.CurrentUser.OpenSubKey(@"Software\RegisteredApplications", writable: true))
                 registered?.DeleteValue("Captura", throwOnMissingValue: false);
-            using (var names = classes.OpenSubKey(@"Local Settings\Software\Microsoft\Windows\Shell\MuiCache", writable: true))
-                names?.DeleteValue($"{exe}.FriendlyAppName", throwOnMissingValue: false);
 
             NativeMethods.SHChangeNotify(NativeMethods.ShcneAssocChanged, 0, IntPtr.Zero, IntPtr.Zero);
             Log.Info($"{AppInfo.Name} tirado do \"Abrir com\" ({exe})");

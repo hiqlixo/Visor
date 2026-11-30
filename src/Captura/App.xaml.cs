@@ -91,11 +91,12 @@ public partial class App : Application
         _hotkeys.Pressed += RunAction;
         RegisterHotkeys(alwaysWarn: firstRun);
         _explorerSpace = new Preview.ExplorerSpace { Enabled = _settings.ExplorerPreview };
-        ApplyAutostart();
+        // Nada de persistência sozinho ao abrir (a heurística dos antivírus olha justamente isso): o início com
+        // o Windows só segue o atalho que existe, e o "Enviar para" é criado pelo instalador e pelo publicar.ps1.
         if (Autostart.IsInstalledCopy)
         {
+            _settings.StartWithWindows = Autostart.IsOn;
             FileAssociations.Register(Environment.ProcessPath!);
-            SendTo.Ensure(Environment.ProcessPath!, _state);
         }
 
         _instance.CommandReceived += cmd => Dispatcher.InvokeAsync(() => HandleCommand(cmd));
@@ -515,7 +516,12 @@ public partial class App : Application
         _tray.ShowInfo("Configurações recarregadas", "Atalhos, pasta e tempos atualizados.");
     }
 
-    private void ApplyAutostart() => Autostart.Apply(_settings.StartWithWindows);
+    /// <summary>Só mexe no atalho quando a escolha difere do que existe (nunca recria um atalho apagado ao abrir).</summary>
+    private void ApplyAutostart()
+    {
+        if (Autostart.IsInstalledCopy && _settings.StartWithWindows != Autostart.IsOn)
+            Autostart.Apply(_settings.StartWithWindows);
+    }
 
     private void RememberSettings()
     {

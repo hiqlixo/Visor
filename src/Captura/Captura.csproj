@@ -20,7 +20,17 @@
     <!-- O nome que aparece (Gerenciador de Tarefas, Abrir com) é Visor; o .exe continua Captura.exe. -->
     <Product>Visor</Product>
     <AssemblyTitle>Visor</AssemblyTitle>
-    <Version>1.9.3</Version>
+    <Version>1.9.4</Version>
+    <!-- Os campos da aba Detalhes das propriedades do .exe. Um .exe sem empresa, descrição nem direitos autorais é um
+         dos sinais que a heurística dos antivírus pesa (detecção do Kaspersky em 30/11/2026). -->
+    <Company>hiqlixo</Company>
+    <Authors>hiqlixo</Authors>
+    <Copyright>© 2026 hiqlixo. Licença MIT.</Copyright>
+    <Description>Visor: captura de tela, editor e visualizador de imagens (código aberto: github.com/hiqlixo/visor)</Description>
+    <NeutralLanguage>pt-BR</NeutralLanguage>
+    <RepositoryUrl>https://github.com/hiqlixo/visor</RepositoryUrl>
+    <!-- O hash do commit no fim da versão do produto (1.9.4+abc123) muda a cada compilação; fica só o número. -->
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <!-- A publicação leva o .NET junto (self-contained): só as traduções do .NET em português, não as 13 línguas. -->
     <SatelliteResourceLanguages>pt-BR</SatelliteResourceLanguages>
   </PropertyGroup>

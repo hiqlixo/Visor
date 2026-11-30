@@ -47,6 +47,19 @@ $link.WorkingDirectory = $dest
 $link.Description = 'Visor: captura de tela'
 $link.Save()
 
+# "Enviar para > Visor (converter ou PDF)". Desde a 1.9.4 o app não cria mais esse atalho sozinho (um programa
+# que se põe nos menus do Explorer ao abrir é um dos padrões que os antivírus vigiam); quem cria é este script
+# e o instalador. O início com o Windows se liga nas configurações do Visor (ou no instalador).
+$sendTo = [Environment]::GetFolderPath('SendTo')
+$oldSendTo = Join-Path $sendTo 'Captura (converter ou PDF).lnk'
+if (Test-Path $oldSendTo) { Remove-Item $oldSendTo }
+$link = $shell.CreateShortcut((Join-Path $sendTo 'Visor (converter ou PDF).lnk'))
+$link.TargetPath = $exe
+$link.Arguments = 'batch'
+$link.WorkingDirectory = $dest
+$link.Description = 'Converter imagens ou juntar em PDF no Visor'
+$link.Save()
+
 # Abre pelo Explorer: quem inicia o app é o shell do Windows, não este PowerShell. Rodando de
 # dentro do Claude (app MSIX), um Start-Process deixaria o Captura preso no pacote do Claude,
 # com o registro virtualizado e sujeito a fechar junto quando o Claude atualiza.
