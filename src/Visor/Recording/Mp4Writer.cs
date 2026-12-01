@@ -21,6 +21,7 @@ internal sealed class Mp4Writer : IFrameWriter
     private readonly int _frameBytes;
     private readonly string _path;
     private long _last = -1;
+    private IMFSample? _pending; // o quadro anterior, que só é gravado quando se sabe quanto tempo ele fica
     private bool _finished;
     private bool _started;
 
@@ -129,8 +130,12 @@ internal sealed class Mp4Writer : IFrameWriter
             Check(MFCreateSample(out sample));
             sample.AddBuffer(buffer);
             sample.SetSampleTime(ticks);
-            sample.SetSampleDuration(_frameTicks);
-            _writer.WriteSample(_stream, sample);
+            // O MP4 guarda a duração de cada quadro, e não o instante: com a duração fixa, um quadro pulado (PC ocupado,
+            // relógio do Windows a 15,6 ms) deixava o vídeo mais curto e acelerado. Cada quadro fica até o próximo.
+            WritePending(ticks);
+            _pending = sample;
+            _pendingTime = ticks;
+            sample = null;
         }
         finally
         {
@@ -140,16 +145,37 @@ internal sealed class Mp4Writer : IFrameWriter
         }
     }
 
+    private long _pendingTime;
+
+    private void WritePending(long until)
+    {
+        if (_pending is null)
+            return;
+        try
+        {
+            _pending.SetSampleDuration(Math.Max(TimeSpan.TicksPerMillisecond, until - _pendingTime));
+            _writer.WriteSample(_stream, _pending);
+        }
+        finally
+        {
+            Release(_pending);
+            _pending = null;
+        }
+    }
+
     public void Finish(TimeSpan end)
     {
         if (_finished)
             return;
         _finished = true;
+        WritePending(Math.Max(end.Ticks, _pendingTime + _frameTicks / 2));
         _writer.DoFinalize();
     }
 
     public void Dispose()
     {
+        Release(_pending);
+        _pending = null;
         Release(_writer);
         if (_started)
         {

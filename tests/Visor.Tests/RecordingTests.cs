@@ -52,30 +52,42 @@ public class RecordingTests
             Assert.Equal((255, 0, 0), Rgb(animation.Frames[1], 20, 20));
             Assert.Equal((0x20, 0x20, 0x20), Rgb(animation.Frames[1], 80, 50));
             Assert.Equal((255, 255, 255), Rgb(animation.Frames[1], 5, 5));
-            // O degradê sai aproximado, mas perto.
-            for (var (x, y) = (3, 7); x < w; x += 23, y = (y + 17) % h)
+            // O degradê (9.600 cores em 255) sai aproximado, mas perto.
+            long error = 0;
+            for (var y = 0; y < h; y++)
             {
-                var (r, g, b) = Rgb(animation.Frames[2], x, y);
-                Assert.True(Math.Abs(r - x * 2) <= 12 && Math.Abs(g - y * 3) <= 12 && Math.Abs(b - (x + y)) <= 12, $"({x},{y}) = {r},{g},{b}");
+                for (var x = 0; x < w; x++)
+                {
+                    var (r, g, b) = Rgb(animation.Frames[2], x, y);
+                    var worst = Math.Max(Math.Abs(r - x * 2), Math.Max(Math.Abs(g - y * 3), Math.Abs(b - (x + y))));
+                    Assert.True(worst <= 28, $"({x},{y}) = {r},{g},{b}");
+                    error += worst;
+                }
             }
+            Assert.True(error / (w * h) <= 10, $"erro médio {error / (w * h)}");
         });
     }
 
     [Fact]
     public void AStillScreenMakesASmallGif()
     {
+        // 10 s a 15 quadros/s sem nada mudar ocupam o mesmo que um quadro só.
         const int w = 640, h = 360;
-        var path = Fresh("parada.gif");
         var frame = Fill(w, h, (x, y) => (x / 40 + y / 40) % 2 == 0 ? 0xF0F0F0u : 0x3B82F6u);
-        using (var stream = File.Create(path))
-        using (var gif = new GifWriter(stream, w, h))
+        long Write(string name, int frames)
         {
-            for (var i = 0; i < 150; i++) // 10 s a 15 quadros/s, nada mudando
-                gif.Add(frame, TimeSpan.FromMilliseconds(i * 66.7));
-            gif.Finish(TimeSpan.FromSeconds(10));
-            Assert.Equal(1, gif.Frames);
+            var path = Fresh(name);
+            using (var stream = File.Create(path))
+            using (var gif = new GifWriter(stream, w, h))
+            {
+                for (var i = 0; i < frames; i++)
+                    gif.Add(frame, TimeSpan.FromMilliseconds(i * 66.7));
+                gif.Finish(TimeSpan.FromSeconds(10));
+                Assert.Equal(1, gif.Frames);
+            }
+            return new FileInfo(path).Length;
         }
-        Assert.True(new FileInfo(path).Length < 4096, $"{new FileInfo(path).Length} bytes");
+        Assert.Equal(Write("um-quadro.gif", 1), Write("parada.gif", 150));
     }
 
     [Theory]
@@ -107,6 +119,25 @@ public class RecordingTests
         Assert.InRange(duration.TotalSeconds, 1.3, 1.7);
         Assert.True(top.R > 180 && top.B < 80, $"em cima: {top}");
         Assert.True(bottom.B > 180 && bottom.R < 80, $"embaixo: {bottom}");
+    });
+
+    [Fact]
+    public void EachVideoFrameLastsUntilTheNextOne() => Sta.Run(() =>
+    {
+        // Quadros em intervalos irregulares (um quadro pulado, uma pausa da tela): o vídeo tem o tempo real.
+        var path = Fresh("irregular.mp4");
+        using (var video = new Mp4Writer(path, 160, 120, 30, hardware: false))
+        {
+            video.Add(Fill(160, 120, (_, _) => 0xFF0000u), TimeSpan.Zero);
+            video.Add(Fill(160, 120, (_, _) => 0x00FF00u), TimeSpan.FromSeconds(0.1));
+            video.Add(Fill(160, 120, (_, _) => 0x0000FFu), TimeSpan.FromSeconds(1.0));
+            video.Finish(TimeSpan.FromSeconds(1.5));
+        }
+        var (duration, middle, _) = ReadVideo(path, TimeSpan.FromSeconds(0.5), 80, 60, 80, 60).GetAwaiter().GetResult();
+        Assert.InRange(duration.TotalSeconds, 1.4, 1.6);
+        Assert.True(middle.G > 180 && middle.R < 80, $"aos 0,5 s: {middle}"); // o verde fica de 0,1 a 1,0 s
+        var (_, end, _) = ReadVideo(path, TimeSpan.FromSeconds(1.3), 80, 60, 80, 60).GetAwaiter().GetResult();
+        Assert.True(end.B > 180 && end.G < 80, $"aos 1,3 s: {end}");
     });
 
     [Fact]
