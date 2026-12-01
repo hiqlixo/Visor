@@ -8,6 +8,19 @@ Lembrete: se outro programa já usa o PrtSc, os atalhos do Visor são Ctrl+Shift
 
 ---
 
+## ⭐ Novidades de 01/12: gravar a tela em GIF e vídeo (versão 2.1.0; teste estas primeiro)
+
+- [ ] **Ctrl+Shift+PrtSc** (ou bandeja → "Gravar GIF"): selecione uma área (clique numa janela, arraste, ou Enter para a tela). Aparece uma moldura vermelha em volta e o painel embaixo com o tempo e o tamanho. Mexa em alguma coisa (abra um menu, digite, role) e clique em **Parar**: a miniatura mostra o primeiro quadro, e o GIF está na pasta das capturas.
+- [ ] **Colar:** depois de parar, Ctrl+V no WhatsApp Web, no Discord ou numa pasta do Explorer: vai o arquivo, e o GIF continua animado.
+- [ ] **Shift+PrtSc** (ou "Gravar vídeo (MP4)"): grave uns 20 s de um vídeo do YouTube ou de rolagem rápida. Abra o MP4 pelo clique na miniatura (abre no programa padrão): cores certas, de pé, sem engasgos, sem som.
+- [ ] **O atalho de novo** durante a gravação para e salva; **Cancelar** não deixa arquivo nenhum.
+- [ ] **Pausar:** a moldura e o ponto ficam amarelos; o tempo parado não entra no arquivo.
+- [ ] A moldura vermelha e o painel **não** aparecem no arquivo, mesmo com a área na tela inteira. O ponteiro do mouse aparece (Configurações → Gravar a tela → desligar o ponteiro tira).
+- [ ] **Menus e dicas:** grave abrindo um menu de clique direito e passando o mouse em botões com dica. Eles aparecem no arquivo? (A gravação copia sem CAPTUREBLT, para o ponteiro não piscar; não sei se no seu Windows os menus entram assim.)
+- [ ] Miniatura de uma gravação: arrastar solta o arquivo (GIF ou MP4); "Salvar como" copia o arquivo; não tem o alfinete.
+- [ ] Sair pela bandeja no meio de uma gravação: o Visor avisa e continua gravando.
+- [ ] Configurações → **Gravar a tela**: quadros por segundo do GIF (10, 15, 20, 30) e do vídeo (15, 30, 60).
+
 ## ⭐ Novidades de 27/11: Espaço pré-visualiza (versão 1.7.0; teste estas primeiro)
 
 - [ ] No Explorer, selecione uma foto e aperte **Espaço**: a janela abre no meio do monitor do Explorer, sem tirar o foco dele. **Espaço** de novo fecha; **Esc** também.

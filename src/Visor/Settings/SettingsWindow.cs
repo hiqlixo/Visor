@@ -35,6 +35,8 @@ internal sealed class SettingsWindow : DarkDialog
         ("fullscreen", "Capturar tela inteira"),
         ("repeatArea", "Repetir a última área"),
         ("scrollCapture", "Captura com rolagem"),
+        ("recordGif", "Gravar GIF (de novo: parar)"),
+        ("recordVideo", "Gravar vídeo MP4 (de novo: parar)"),
         ("ocr", "Copiar texto da tela (OCR)"),
         ("colorPicker", "Conta-gotas"),
         ("measure", "Régua"),
@@ -60,6 +62,8 @@ internal sealed class SettingsWindow : DarkDialog
     private static readonly int[] JpegQualities = [70, 80, 90, 100];
 
     private static readonly int[] ThumbnailSeconds = [3, 6, 10, 20];
+    private static readonly int[] GifRates = [10, 15, 20, 30];
+    private static readonly int[] VideoRates = [15, 30, 60];
     private static readonly int[] DelaySeconds = [3, 5, 10];
 
     /// <summary>Teclas que o editor (ou quase todo programa) já usa: como atalho global, deixariam de chegar lá.</summary>
@@ -196,6 +200,16 @@ internal sealed class SettingsWindow : DarkDialog
             "Automático lê em português e, quando o texto é inglês, lê de novo com o dicionário do inglês. Escolha um idioma se um trecho curto sair trocado.",
             MakeChoice([.. OcrLanguages.Select(l => l.Label)], Math.Max(0, Array.FindIndex(OcrLanguages, l => l.Value == settings.OcrLanguage)),
                 i => Change(s => s.OcrLanguage = OcrLanguages[i].Value))));
+
+        page.Children.Add(Section("Gravar a tela"));
+        page.Children.Add(Row("Quadros por segundo do GIF",
+            "Mais quadros deixam o movimento mais liso e o arquivo maior. 15 serve para mostrar cliques e menus.",
+            MakeChoice([.. GifRates.Select(r => $"{r}")], Nearest(GifRates, settings.RecordGifFps), i => Change(s => s.RecordGifFps = GifRates[i]))));
+        page.Children.Add(Row("Quadros por segundo do vídeo",
+            "O vídeo sai em MP4 (H.264), sem som, e abre em qualquer celular ou navegador. 60 é para jogos e animações.",
+            MakeChoice([.. VideoRates.Select(r => $"{r}")], Nearest(VideoRates, settings.RecordVideoFps), i => Change(s => s.RecordVideoFps = VideoRates[i]))));
+        page.Children.Add(Row("Mostrar o ponteiro do mouse na gravação", "Desligado, só o que está na tela, sem o ponteiro.",
+            Switch(settings.RecordCursor, on => Change(s => s.RecordCursor = on))));
 
         page.Children.Add(Section("Atalhos"));
         page.Children.Add(BuildHotkeys());

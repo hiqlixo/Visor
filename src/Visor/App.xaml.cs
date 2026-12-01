@@ -150,6 +150,13 @@ public partial class App : Application
             _tray?.ShowInfo("Há uma pergunta aberta", $"Responda à pergunta do {AppInfo.Name} e peça para sair de novo.");
             return false;
         }
+        // A gravação só termina pelo painel (ou pelo atalho): sair no meio perderia o arquivo.
+        if (Recording.ScreenRecording.Current is not null)
+        {
+            Log.Info("Encerramento adiado: há uma gravação em andamento");
+            _tray?.ShowInfo("Há uma gravação em andamento", $"Pare a gravação e peça para o {AppInfo.Name} sair de novo.");
+            return false;
+        }
         foreach (var window in Windows.OfType<Window>().ToList())
         {
             try

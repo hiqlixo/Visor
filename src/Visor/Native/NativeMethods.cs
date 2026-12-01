@@ -352,4 +352,63 @@ internal static partial class NativeMethods
 
     [LibraryImport("user32.dll")]
     public static partial IntPtr GetActiveWindow();
+
+    // Gravação da tela (GIF e vídeo)
+
+    public const int HalfTone = 4;
+    public const int CursorShowing = 0x1;
+    public const int DiNormal = 0x3;
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct CursorInfo
+    {
+        public int Size;
+        public int Flags;
+        public IntPtr Cursor;
+        public Point32 Position;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct IconInfo
+    {
+        public int IsIcon;
+        public int HotspotX;
+        public int HotspotY;
+        public IntPtr Mask;
+        public IntPtr Color;
+    }
+
+    [LibraryImport("gdi32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool StretchBlt(IntPtr hdcDest, int x, int y, int width, int height, IntPtr hdcSrc, int srcX, int srcY, int srcWidth, int srcHeight, uint rop);
+
+    [LibraryImport("gdi32.dll")]
+    public static partial int SetStretchBltMode(IntPtr hdc, int mode);
+
+    [LibraryImport("gdi32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool SetBrushOrgEx(IntPtr hdc, int x, int y, IntPtr previous);
+
+    [LibraryImport("gdi32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool GdiFlush();
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool GetCursorInfo(ref CursorInfo info);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool GetIconInfo(IntPtr icon, out IconInfo info);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool DrawIconEx(IntPtr hdc, int x, int y, IntPtr icon, int width, int height, int step, IntPtr brush, int flags);
+
+    /// <summary>Relógio do Windows a 1 ms durante a gravação (o padrão, ~15,6 ms, deixaria os quadros irregulares).</summary>
+    [LibraryImport("winmm.dll")]
+    public static partial uint timeBeginPeriod(uint period);
+
+    [LibraryImport("winmm.dll")]
+    public static partial uint timeEndPeriod(uint period);
 }

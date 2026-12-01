@@ -46,7 +46,7 @@ internal sealed class ScrollCaptureSession
         _stitcher = new ScrollStitcher(region.Width, region.Height, Grab(region));
         _timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(TickMilliseconds) };
         _timer.Tick += (_, _) => OnTick();
-        _frame = CreateFrame(region, monitor);
+        _frame = Output.RegionFrame.Create(region, monitor, Color.FromRgb(0x3B, 0x82, 0xF6));
         _panel = new ScrollPanel();
         _panel.FinishRequested += Finish;
         _panel.CancelRequested += Cancel;
@@ -235,35 +235,6 @@ internal sealed class ScrollCaptureSession
         var input = new Input { Type = InputMouse, Mouse = new MouseInput { MouseData = delta, Flags = MouseEventWheel } };
         SendInput(1, [input], Marshal.SizeOf<Input>());
     }
-
-    /// <summary>Moldura azul por fora da região, que não pega cliques nem aparece nas capturas.</summary>
-    private static Window CreateFrame(PixelRect region, MonitorInfo monitor)
-    {
-        var inset = (int)Math.Ceiling(3 * monitor.Scale);
-        var frame = new Window
-        {
-            WindowStyle = WindowStyle.None,
-            AllowsTransparency = true,
-            Background = Brushes.Transparent,
-            ResizeMode = ResizeMode.NoResize,
-            ShowInTaskbar = false,
-            ShowActivated = false,
-            Topmost = true,
-            Content = new Border { BorderBrush = new SolidColorBrush(Color.FromRgb(0x3B, 0x82, 0xF6)), BorderThickness = new Thickness(2) },
-        };
-        var bounds = new PixelRect(region.X - inset, region.Y - inset, region.Width + 2 * inset, region.Height + 2 * inset);
-        frame.SourceInitialized += (_, _) =>
-        {
-            var hwnd = new WindowInteropHelper(frame).Handle;
-            NativeWindow.MakeFloating(hwnd, clickThrough: true);
-            NativeWindow.SetBounds(hwnd, bounds);
-        };
-        // Criada no monitor principal e posta num de outra escala, o WPF a redimensiona pela razão das escalas
-        // (a borda ia parar centenas de pixels fora da região); põe de volta, como a seleção faz.
-        frame.DpiChanged += (_, _) => frame.Dispatcher.InvokeAsync(
-            () => NativeWindow.SetBounds(new WindowInteropHelper(frame).Handle, bounds), System.Windows.Threading.DispatcherPriority.Background);
-        return frame;
-    }
 }
 
 /// <summary>
@@ -340,18 +311,7 @@ internal sealed class ScrollPanel : Window
     public void SetAuto(bool running) => _autoLabel.Text = running ? "Parar" : "Rolar sozinho";
 
     /// <summary>Abaixo da região; sem espaço, acima; sem espaço de novo, no pé da região.</summary>
-    public void PlaceNear(PixelRect region, MonitorInfo monitor)
-    {
-        var s = monitor.Scale;
-        var width = (int)Math.Ceiling(ActualWidth * s);
-        var height = (int)Math.Ceiling(ActualHeight * s);
-        var work = monitor.WorkArea;
-        var x = Math.Clamp(region.X + (region.Width - width) / 2, work.X, Math.Max(work.X, work.Right - width));
-        var y = region.Bottom + 4 + height <= work.Bottom ? region.Bottom + 4
-            : region.Y - 4 - height >= work.Y ? region.Y - 4 - height
-            : region.Bottom - height - 12;
-        NativeWindow.MoveTo(new WindowInteropHelper(this).Handle, x, y);
-    }
+    public void PlaceNear(PixelRect region, MonitorInfo monitor) => Output.RegionFrame.PlaceNear(this, region, monitor);
 
     private static Border MakeButton(TextBlock label, Action action)
     {

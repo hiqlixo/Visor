@@ -31,6 +31,7 @@ internal partial class ThumbnailWindow : Window
     private readonly PixelRect _origin; // onde a captura estava na tela (para fixar no mesmo lugar)
     private readonly DispatcherTimer _timer;
     private readonly bool _stays; // fica até ser usada: sem o timer
+    private readonly bool _recording; // uma gravação (GIF ou MP4): a imagem é só o primeiro quadro, o que vale é o arquivo
     private string? _path;
     private Point? _pressedAt;
     private bool _closing;
@@ -38,9 +39,10 @@ internal partial class ThumbnailWindow : Window
     private bool _asking; // o "Salvar como" está aberto: não some enquanto isso
 
     /// <param name="seconds">Quanto fica na tela; null = até ser usada (arrastada, aberta ou fechada).</param>
-    private ThumbnailWindow(BitmapSource bitmap, byte[] png, string? path, PixelRect origin, int? seconds, MonitorInfo monitor)
+    private ThumbnailWindow(BitmapSource bitmap, byte[] png, string? path, PixelRect origin, int? seconds, MonitorInfo monitor, string? recording = null)
     {
         InitializeComponent();
+        _recording = recording is not null;
         _bitmap = bitmap;
         _png = png;
         _path = path;
@@ -55,7 +57,13 @@ internal partial class ThumbnailWindow : Window
         Picture.Height = Math.Max(1, Math.Round(height * fit));
         Picture.Background = new ImageBrush(bitmap) { Stretch = Stretch.Fill };
         RenderOptions.SetBitmapScalingMode(Picture, BitmapScalingMode.HighQuality);
-        SizeText.Text = $"{bitmap.PixelWidth} × {bitmap.PixelHeight}";
+        SizeText.Text = recording ?? $"{bitmap.PixelWidth} × {bitmap.PixelHeight}";
+        if (_recording)
+        {
+            // Fixar o primeiro quadro não faz sentido; "Salvar como" copia o arquivo.
+            PinButton.Visibility = Visibility.Collapsed;
+            SaveAsButton.ToolTip = "Salvar uma cópia como…";
+        }
 
         _stays = seconds is null;
         _timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(Math.Max(1, seconds ?? 1)) };
@@ -111,6 +119,11 @@ internal partial class ThumbnailWindow : Window
     /// <summary>Grava uma cópia onde a pessoa escolher (PNG ou JPEG); a captura na pasta fica como está.</summary>
     private void SaveAs()
     {
+        if (_recording)
+        {
+            SaveRecordingAs();
+            return;
+        }
         _asking = true;
         _timer.Stop();
         var dialog = new Microsoft.Win32.SaveFileDialog
@@ -162,6 +175,65 @@ internal partial class ThumbnailWindow : Window
             StartTimer();
     }
 
+    /// <summary>A gravação: uma cópia do arquivo (GIF ou MP4) onde a pessoa escolher.</summary>
+    private void SaveRecordingAs()
+    {
+        var extension = Path.GetExtension(_path!);
+        var kind = extension.TrimStart('.').ToUpperInvariant();
+        var dialog = new Microsoft.Win32.SaveFileDialog
+        {
+            Title = "Salvar gravação como",
+            Filter = $"{kind} (*{extension})|*{extension}",
+            FileName = Path.GetFileNameWithoutExtension(_path),
+            InitialDirectory = Path.GetDirectoryName(_path),
+            AddExtension = true,
+        };
+        _asking = true;
+        _timer.Stop();
+        var saved = false;
+        try
+        {
+            if (dialog.ShowDialog() == true && dialog.FileName is { Length: > 0 } target
+                && !string.Equals(Path.GetFullPath(target), Path.GetFullPath(_path!), StringComparison.OrdinalIgnoreCase))
+            {
+                File.Copy(_path!, target, overwrite: true); // o diálogo já perguntou se substitui
+                Log.Info($"Gravação salva como {target}");
+                saved = true;
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Falha ao salvar a gravação pela miniatura", ex);
+            DarkMessage.Tell(this, "Não deu para salvar", ex.Message);
+        }
+        finally
+        {
+            _asking = false;
+        }
+        if (saved)
+            FadeOut();
+        else if (!IsMouseOver)
+            StartTimer();
+    }
+
+    /// <summary>Clique na miniatura de uma gravação: o GIF abre no Visor (ele toca), o vídeo no programa padrão do Windows.</summary>
+    internal static Action<string> OpenRecording { get; set; } = path =>
+    {
+        if (ImageFiles.IsImage(path))
+        {
+            EditorWindow.OpenFile(path);
+            return;
+        }
+        try
+        {
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(path) { UseShellExecute = true });
+        }
+        catch (Exception ex)
+        {
+            Log.Error($"Não deu para abrir {path}", ex);
+        }
+    };
+
     private IntPtr Handle => new WindowInteropHelper(this).Handle;
 
     /// <summary>Mostra a miniatura de uma captura, substituindo a anterior.</summary>
@@ -170,6 +242,15 @@ internal partial class ThumbnailWindow : Window
     {
         _current?.CloseNow();
         _current = new ThumbnailWindow(bitmap, png, path, origin, seconds, monitor);
+        _current.Show();
+    }
+
+    /// <summary>A miniatura de uma gravação: o primeiro quadro, e arrastar ou abrir usa o arquivo.</summary>
+    /// <param name="caption">O que aparece embaixo ("GIF · 0:12 · 3,4 MB").</param>
+    public static void ShowForRecording(BitmapSource poster, string path, string caption, PixelRect origin, int? seconds, MonitorInfo monitor)
+    {
+        _current?.CloseNow();
+        _current = new ThumbnailWindow(poster, [], path, origin, seconds, monitor, caption);
         _current.Show();
     }
 
@@ -234,7 +315,10 @@ internal partial class ThumbnailWindow : Window
         _pressedAt = null;
         Card.ReleaseMouseCapture();
         e.Handled = true;
-        EditorWindow.Open(_bitmap, _path);
+        if (_recording)
+            OpenRecording(_path!);
+        else
+            EditorWindow.Open(_bitmap, _path);
         FadeOut();
     }
 

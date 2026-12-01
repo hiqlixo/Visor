@@ -428,6 +428,27 @@ public class UnifiedToolsTests
             }
         });
     }
+
+    [Fact]
+    public void AnImageDecodedOnTheWindowThreadIsSavedInTheBackground() => Sta.Run(() =>
+    {
+        // Como o PNG da área de transferência (ImageFiles.FromClipboard): decodificado na thread da janela e congelado.
+        var source = BitmapSource.Create(4, 3, 96, 96, PixelFormats.Bgra32, null, Enumerable.Repeat((byte)0x80, 4 * 3 * 4).ToArray(), 16);
+        var frame = BitmapFrame.Create(new MemoryStream(Output.CaptureOutput.EncodePng(source)), BitmapCreateOptions.None, BitmapCacheOption.OnLoad);
+        frame.Freeze();
+
+        // A gravação do quadro roda em segundo plano e falhava com "o thread de chamada não pode acessar este objeto".
+        var png = Task.Run(() => Output.CaptureOutput.EncodePng(frame)).GetAwaiter().GetResult();
+        var back = BitmapFrame.Create(new MemoryStream(png), BitmapCreateOptions.None, BitmapCacheOption.OnLoad);
+        Assert.Equal(4, back.PixelWidth);
+        Assert.Equal(3, back.PixelHeight);
+
+        var path = Path.Combine(Path.GetTempPath(), "Visor-testes", "quadro-thread-" + Guid.NewGuid().ToString("N")[..8] + ".quadro");
+        var items = BoardFile.ForOtherThread([new ImageAnnotation(new Rect(0, 0, 4, 3), frame)]);
+        Task.Run(() => BoardFile.Save(path, new BoardContent(items, new BoardView(0, 0, 1)))).GetAwaiter().GetResult();
+        Assert.Single(BoardFile.Load(path).Items);
+        File.Delete(path);
+    });
 }
 
 internal static class BoardWindowTestExtensions

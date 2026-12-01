@@ -18,6 +18,8 @@ internal static class MenuCommands
         new("fullscreen", "Capturar tela inteira", '', Capture: true),
         new("repeatArea", "Repetir última área", '', Capture: true),
         new("scrollCapture", "Captura com rolagem", '', Capture: true),
+        new("recordGif", "Gravar GIF", '\uF4A9', Capture: true),
+        new("recordVideo", "Gravar vídeo (MP4)", '\uE714', Capture: true),
     ];
 
     /// <summary>As capturas com atraso (o submenu "Com atraso" da bandeja); o nome ganha os segundos.</summary>

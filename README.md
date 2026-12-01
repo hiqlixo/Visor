@@ -11,6 +11,7 @@ Captura de tela, editor e visualizador de imagens para o Windows 11, inspirado n
 - Área (Ctrl+Shift+2, ou PrtSc se estiver livre), sobre a tela congelada, com lupa (L esconde) e tamanho em pixels. A seleção reconhece as caixas em volta do mouse (um botão, um campo, um cartão): um clique pega a área marcada, e a roda do mouse passa para as maiores, a janela inteira e a tela. Para acertar a borda: setas ou WASD andam 1 px, Z segurado amplia a tela 10× e Ctrl segurado deixa o ponteiro 4× mais lento.
 - Tela inteira (Ctrl+Shift+1) do monitor onde está o mouse (ou de todos juntos, nas configurações), repetir a última área (Ctrl+Shift+3), a janela da frente e com atraso.
 - Captura com rolagem (Ctrl+Shift+7): você rola ou ela rola sozinha, e costura a página inteira.
+- Gravar a tela em GIF (Ctrl+Shift+PrtSc) ou em vídeo MP4 (Shift+PrtSc): seleciona a área, grava com o ponteiro do mouse, pausa e para pelo painel (ou o atalho de novo). O arquivo vai para a pasta das capturas e para a área de transferência, pronto para colar num chat. Sem som. O GIF é feito pelo próprio Visor e o MP4 pelo codificador do Windows, sem ffmpeg.
 - Texto da tela por OCR, em português e inglês, e QR codes (Ctrl+Shift+4).
 - Conta-gotas (Ctrl+Shift+5), régua (Ctrl+Shift+6) e fixar uma área na tela.
 - Com jogo em tela cheia, captura a tela inteira em silêncio.
@@ -127,6 +128,7 @@ Até a versão 1.9.4 o projeto se chamava **Captura** por dentro (`Captura.exe`,
 | --- | --- |
 | `src/Visor/Capture`, `Selection` | Captura da tela e a seleção de área sobre a tela congelada |
 | `src/Visor/Scrolling` | Captura com rolagem: costura dos quadros e a rolagem automática |
+| `src/Visor/Recording` | Gravar a tela: GIF escrito à mão, MP4 pelo Media Foundation do Windows |
 | `src/Visor/Editor` | Editor e visualizador: anotações, moldura, ajustes, arquivos |
 | `src/Visor/Annotating` | O que o editor e o quadro dividem: copiar e colar anotações, a caixa de texto, a barra de estilo |
 | `src/Visor/Board` | Quadro branco e o arquivo .quadro |

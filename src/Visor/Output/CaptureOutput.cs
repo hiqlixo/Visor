@@ -23,13 +23,31 @@ internal static class CaptureOutput
     /// <summary>Um nome novo pelo modelo, sem extensão (também o padrão do "Salvar como" de uma captura sem arquivo).</summary>
     public static string NewName(string? program = null) => FileNameTemplate.Format(NameTemplate, DateTime.Now, program);
 
+    /// <summary>
+    /// O PNG da imagem, em qualquer thread se ela estiver congelada. Um <see cref="BitmapFrame"/> decodificado (o PNG
+    /// da área de transferência, por exemplo) continua preso à thread do decodificador mesmo congelado: o
+    /// <c>BitmapFrame.Create</c> lê os metadados dele e falhava na gravação do quadro em segundo plano. Por isso ele
+    /// entra como uma cópia dos pixels, sem os metadados.
+    /// </summary>
     public static byte[] EncodePng(BitmapSource bitmap)
     {
+        if (bitmap is BitmapFrame)
+            bitmap = PixelCopy(bitmap);
         var encoder = new PngBitmapEncoder();
         encoder.Frames.Add(BitmapFrame.Create(bitmap));
         using var stream = new MemoryStream();
         encoder.Save(stream);
         return stream.ToArray();
+    }
+
+    private static BitmapSource PixelCopy(BitmapSource image)
+    {
+        var stride = (image.PixelWidth * image.Format.BitsPerPixel + 7) / 8;
+        var pixels = new byte[stride * image.PixelHeight];
+        image.CopyPixels(pixels, stride, 0);
+        var copy = BitmapSource.Create(image.PixelWidth, image.PixelHeight, image.DpiX, image.DpiY, image.Format, image.Palette, pixels, stride);
+        copy.Freeze();
+        return copy;
     }
 
     /// <summary>

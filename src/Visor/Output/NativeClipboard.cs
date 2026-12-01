@@ -17,7 +17,9 @@ internal static class NativeClipboard
 {
     private const uint CfDib = 8;
     private const uint GmemMoveable = 0x2;
+    private const uint CfHdrop = 15;
     private static readonly uint CfPng = RegisterClipboardFormat("PNG");
+    private static readonly uint CfPreferredDropEffect = RegisterClipboardFormat("Preferred DropEffect");
     private static HwndSource? _owner;
 
     /// <summary>
@@ -56,6 +58,51 @@ internal static class NativeClipboard
                 GlobalFree(dib);
             if (pngData != IntPtr.Zero)
                 GlobalFree(pngData);
+        }
+    }
+
+    /// <summary>
+    /// Copia arquivos (CF_HDROP, como o Ctrl+C do Explorer), com "copiar" como efeito preferido: colar no Explorer
+    /// copia em vez de mover, e o WhatsApp, o Discord e o e-mail recebem o arquivo (o GIF continua animado).
+    /// </summary>
+    public static void SetFiles(IReadOnlyList<string> paths)
+    {
+        _owner ??= new HwndSource(new HwndSourceParameters("VisorClipboard") { ParentWindow = new IntPtr(-3), WindowStyle = 0 });
+
+        // DROPFILES (20 bytes: deslocamento da lista, ponto, fNC, fWide) + caminhos em UTF-16 terminados em nulo + um nulo no fim.
+        const int headerSize = 20;
+        var list = string.Concat(paths.Select(p => p + '\0')) + '\0';
+        var drop = new byte[headerSize + list.Length * 2];
+        BinaryPrimitives.WriteInt32LittleEndian(drop, headerSize);
+        BinaryPrimitives.WriteInt32LittleEndian(drop.AsSpan(16), 1); // Unicode
+        System.Text.Encoding.Unicode.GetBytes(list, drop.AsSpan(headerSize));
+        var effect = new byte[4];
+        BinaryPrimitives.WriteInt32LittleEndian(effect, 1); // DROPEFFECT_COPY
+
+        IntPtr files = IntPtr.Zero, preferred = IntPtr.Zero;
+        var opened = false;
+        try
+        {
+            files = ToGlobal(drop);
+            preferred = ToGlobal(effect);
+            Open(_owner.Handle);
+            opened = true;
+            EmptyClipboard();
+            if (SetClipboardData(CfHdrop, files) != IntPtr.Zero)
+                files = IntPtr.Zero;
+            else
+                throw new Win32Exception(Marshal.GetLastPInvokeError(), "Falha ao copiar o arquivo");
+            if (SetClipboardData(CfPreferredDropEffect, preferred) != IntPtr.Zero)
+                preferred = IntPtr.Zero;
+        }
+        finally
+        {
+            if (opened)
+                CloseClipboard();
+            if (files != IntPtr.Zero)
+                GlobalFree(files);
+            if (preferred != IntPtr.Zero)
+                GlobalFree(preferred);
         }
     }
 

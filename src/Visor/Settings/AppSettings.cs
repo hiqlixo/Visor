@@ -93,6 +93,15 @@ internal sealed class AppSettings
     public const string FormatPng = "png";
     public const string FormatJpeg = "jpg";
 
+    /// <summary>Quadros por segundo da gravação em GIF (5 a 50; a janela oferece 10, 15, 20 e 30).</summary>
+    public int RecordGifFps { get; set; } = 15;
+
+    /// <summary>Quadros por segundo da gravação em vídeo (10 a 60; a janela oferece 15, 30 e 60).</summary>
+    public int RecordVideoFps { get; set; } = 30;
+
+    /// <summary>A gravação mostra o ponteiro do mouse.</summary>
+    public bool RecordCursor { get; set; } = true;
+
     /// <summary>Espera das capturas com atraso.</summary>
     public int DelaySeconds { get; set; } = 3;
 
@@ -104,7 +113,8 @@ internal sealed class AppSettings
 
     /// <summary>
     /// Ação → atalhos. Ações: area, fullscreen, repeatArea, areaDelayed, fullscreenDelayed,
-    /// ocr, colorPicker, measure, pinArea, scrollCapture, activeWindow, paste (abrir a imagem copiada),
+    /// ocr, colorPicker, measure, pinArea, scrollCapture, activeWindow, recordGif e recordVideo (gravar a tela; o atalho
+    /// de novo para), paste (abrir a imagem copiada),
     /// editLast (editar a última captura). Ex.: "Ctrl+Shift+1", "PrintScreen", "Alt+F9". Lista vazia = sem atalho.
     /// </summary>
     public Dictionary<string, string[]> Hotkeys { get; set; } = DefaultHotkeys();
@@ -190,6 +200,8 @@ internal sealed class AppSettings
         settings.DelaySeconds = Math.Clamp(settings.DelaySeconds, 1, 30);
         settings.JpegQuality = Math.Clamp(settings.JpegQuality, 10, 100);
         settings.PenSmoothing = Math.Clamp(settings.PenSmoothing, 0, 3);
+        settings.RecordGifFps = Math.Clamp(settings.RecordGifFps, 5, 50);
+        settings.RecordVideoFps = Math.Clamp(settings.RecordVideoFps, 10, 60);
         if (settings.EditorClose is not (CloseCopy or CloseCopyAndSave or CloseAsk))
         {
             settings.EditorClose = CloseCopy;
@@ -251,6 +263,9 @@ internal sealed class AppSettings
         ["pinArea"] = [],
         ["scrollCapture"] = ["Ctrl+Shift+7"],
         ["activeWindow"] = [],
+        // Os do ShareX: Shift+PrtSc grava vídeo e Ctrl+Shift+PrtSc grava GIF.
+        ["recordGif"] = ["Ctrl+Shift+PrintScreen"],
+        ["recordVideo"] = ["Shift+PrintScreen"],
         // Ctrl+Shift+V seria o natural, mas em muitos programas é "colar sem formatação".
         ["paste"] = ["Ctrl+Shift+8"],
         ["editLast"] = ["Ctrl+Shift+9"],
