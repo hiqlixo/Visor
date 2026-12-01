@@ -129,6 +129,25 @@ public class ScreenInkTests
             using var smaller = new FrameGrabber(new PixelRect(0, 0, 128, 96), 64, 48, cursor: false);
             smaller.Grab(buffer);
             Assert.Equal((Red.B, Red.G, Red.R), Bgr(buffer, 64, 16, 12));
+
+            // Os riscos prontos fora da região e um em andamento dentro dela: a 2ª camada sozinha também entra.
+            ink.Clear();
+            Draw(ink, 300, 300, 400, 300);
+            Assert.True(ink.PointerDown(null, new Point(2, 24), 2));
+            ink.PointerMove(new Point(62, 24));
+            ink.PointerMove(new Point(62, 24));
+            ink.PointerMove(new Point(62, 24));
+            var limit = DateTime.UtcNow.AddSeconds(5);
+            while (ScreenInk.Layers.Count < 2 && DateTime.UtcNow < limit)
+            {
+                Thread.Sleep(10);
+                EditorWindowTests.Pump(); // o em andamento vai para a gravação a cada 33 ms
+            }
+            Assert.Equal(2, ScreenInk.Layers.Count);
+            using var other = new FrameGrabber(new PixelRect(0, 0, 64, 48), 64, 48, cursor: false);
+            other.Grab(buffer);
+            Assert.Equal((Red.B, Red.G, Red.R), Bgr(buffer, 64, 32, 24));
+            ink.PointerUp();
         }
         finally
         {

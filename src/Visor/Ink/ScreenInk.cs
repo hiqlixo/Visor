@@ -48,7 +48,6 @@ internal sealed class ScreenInk : IDisposable
     private int _capturing;          // gravações em andamento
     private long _version;
     private bool _drawing;
-    private InkWindow? _drawingIn;
     private List<Point> _points = [];
     private Point _pen;              // o ponto suavizado (segue o mouse só uma fração do caminho)
     private Point _raw;              // onde o mouse está
@@ -265,7 +264,6 @@ internal sealed class ScreenInk : IDisposable
             return false;
         SendMask();
         _drawing = true;
-        _drawingIn = window;
         _thickness = EditorPalette.Stroke[Math.Clamp(Level, 0, EditorPalette.Stroke.Length - 1)] * scale;
         _raw = _pen = point;
         _points = [point];
@@ -297,8 +295,7 @@ internal sealed class ScreenInk : IDisposable
             _points.Add(_raw); // ao soltar, o traço vai até onde o mouse parou
         var stroke = new FreehandAnnotation(Geometry2D.Simplify(_points, 0.5), Color, _thickness);
         _drawing = false;
-        _drawingIn?.ShowLive(null);
-        _drawingIn = null;
+        ShowLive(null);
         _points = [];
         _livePublish.Stop();
         _liveLayer = null;
@@ -329,8 +326,7 @@ internal sealed class ScreenInk : IDisposable
         if (_drawing)
         {
             _drawing = false;
-            _drawingIn?.ShowLive(null);
-            _drawingIn = null;
+            ShowLive(null);
             _points = [];
             _livePublish.Stop();
             _liveLayer = null;
@@ -348,7 +344,14 @@ internal sealed class ScreenInk : IDisposable
 
     private FreehandAnnotation LiveStroke() => new([.. _points], Color, _thickness);
 
-    private void ShowLive() => _drawingIn?.ShowLive(LiveStroke());
+    private void ShowLive() => ShowLive(LiveStroke());
+
+    /// <summary>O risco em andamento em todas as janelas: ele pode passar de um monitor para outro.</summary>
+    private void ShowLive(FreehandAnnotation? stroke)
+    {
+        foreach (var window in _windows)
+            window.ShowLive(stroke);
+    }
 
     /// <summary>
     /// A gravação começou: a janela sai da captura (o BitBlt sem CAPTUREBLT pode pegar ou não as janelas em camadas;

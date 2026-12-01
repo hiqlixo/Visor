@@ -123,7 +123,7 @@ internal sealed class FrameGrabber : IDisposable
             var layer = layers[i];
             if (layer.Bounds.Intersect(_area).IsEmpty)
                 continue;
-            if (_ink.Count <= i)
+            while (_ink.Count <= i) // uma camada antes desta pode ter ficado de fora da região
                 _ink.Add(new InkBitmap());
             var surface = _ink[i];
             if (!surface.Load(layer))
