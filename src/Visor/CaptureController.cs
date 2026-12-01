@@ -8,6 +8,7 @@ using Visor.Infrastructure;
 using Visor.Output;
 using Visor.Native;
 using Visor.Recognition;
+using Visor.Recording;
 using Visor.Scrolling;
 using Visor.Selection;
 using Visor.Settings;
@@ -28,6 +29,8 @@ internal enum CaptureAction
     PinArea,
     ScrollCapture,
     ActiveWindow,
+    RecordGif,
+    RecordVideo,
 
     // Não são capturas, mas também têm atalho global: o App cuida delas.
     Paste,
@@ -53,6 +56,9 @@ internal sealed class CaptureController(AppSettings settings, AppState state, Tr
             // O atalho da rolagem de novo, com ela em andamento, conclui.
             if (action == CaptureAction.ScrollCapture && ScrollCaptureSession.Current is { } scrolling)
                 scrolling.Finish();
+            // O atalho de uma gravação (qualquer uma das duas), com a gravação em andamento, para e salva.
+            else if (action is CaptureAction.RecordGif or CaptureAction.RecordVideo && ScreenRecording.Current is { } recording)
+                recording.Stop();
             else
                 Log.Info($"{action} ignorado: outra captura em andamento");
             return;
@@ -110,6 +116,12 @@ internal sealed class CaptureController(AppSettings settings, AppState state, Tr
                     break;
                 case CaptureAction.ActiveWindow:
                     await CaptureActiveWindowAsync();
+                    break;
+                case CaptureAction.RecordGif:
+                    await RecordAsync(RecordingFormat.Gif);
+                    break;
+                case CaptureAction.RecordVideo:
+                    await RecordAsync(RecordingFormat.Mp4);
                     break;
             }
         }
@@ -218,6 +230,55 @@ internal sealed class CaptureController(AppSettings settings, AppState state, Tr
         if (await ScrollCaptureSession.RunAsync(region) is { } scrolled)
             await DeliverAsync(scrolled.Image, new PixelRect(region.X + scrolled.Left, region.Y, scrolled.Image.PixelWidth, scrolled.Image.PixelHeight),
                 "Rolagem", Stopwatch.StartNew());
+    }
+
+    /// <summary>
+    /// Gravar a tela: seleciona a área e grava até Parar (no painel, ou o atalho de novo). O arquivo vai para a pasta
+    /// das capturas (com o nome do modelo), a área de transferência recebe o arquivo (colar num chat manda o GIF
+    /// animado ou o vídeo) e a miniatura mostra o primeiro quadro.
+    /// </summary>
+    private async Task RecordAsync(RecordingFormat format)
+    {
+        var what = format == RecordingFormat.Gif ? "o GIF" : "o vídeo";
+        var hint = $"Selecione a área para gravar {what}   ·   Clique: janela   ·   Enter: tela   ·   Esc: cancelar";
+        if (await SelectAsync(SelectionMode.Area, hint) is not (var snapshot, var result) || HandleQuickResult(result))
+            return;
+        var region = result.Area.Intersect(snapshot.Bounds);
+        if (region.Width < 16 || region.Height < 16)
+        {
+            tray.ShowInfo("Área pequena demais", "Para gravar, selecione pelo menos 16 × 16 px.");
+            return;
+        }
+        await Task.Delay(150); // a seleção some da tela antes do primeiro quadro
+
+        var settings = Settings;
+        // Com "salvar em arquivo" desligado, a gravação vai para a pasta temporária (arrastar e colar precisam de um arquivo).
+        var folder = settings.SaveToFile ? settings.SaveFolder : Path.Combine(Path.GetTempPath(), AppInfo.Name);
+        var fps = format == RecordingFormat.Gif ? settings.RecordGifFps : settings.RecordVideoFps;
+        var options = new RecordingOptions(format, fps, settings.RecordCursor, folder, CaptureOutput.NewName(_program));
+        if (await ScreenRecording.RunAsync(region, options) is not { } recording)
+            return;
+
+        string? copyProblem = null;
+        if (settings.CopyToClipboard)
+        {
+            try
+            {
+                NativeClipboard.SetFiles([recording.Path]);
+            }
+            catch (Exception ex)
+            {
+                Log.Error("Falha ao copiar a gravação", ex);
+                copyProblem = "A área de transferência estava ocupada por outro programa.";
+            }
+        }
+        var caption = $"{(format == RecordingFormat.Gif ? "GIF" : "MP4")} · {RecordingPanel.Format(recording.Duration)} · {RecordingPanel.Size(recording.Bytes)}";
+        if (settings.ThumbnailSeconds > 0)
+            ThumbnailWindow.ShowForRecording(recording.Poster, recording.Path, caption, region, settings.KeepThumbnail ? null : settings.ThumbnailSeconds, Displays.AtCursor());
+        else
+            System.Media.SystemSounds.Asterisk.Play();
+        if (copyProblem is not null)
+            tray.ShowError("A gravação não foi copiada", $"{copyProblem} O arquivo está em {recording.Path}.");
     }
 
     /// <summary>Congela a tela e abre a seleção; null se cancelada.</summary>
