@@ -115,6 +115,8 @@ internal sealed class TrayIcon : IDisposable
             item.ShortcutKeyDisplayString = MenuCommands.Shortcut(settings, command);
         foreach (var command in MenuCommands.Delayed)
             items[command.Command].Text = MenuCommands.DelayedLabel(command, settings.DelaySeconds);
+        if (items.TryGetValue("drawToggle", out var draw))
+            draw.Text = MenuCommands.DrawLabel(settings.LiveDraw);
     }
 
     /// <summary>Um ícone da fonte Segoe Fluent Icons desenhado em branco.</summary>

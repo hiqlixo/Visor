@@ -8,6 +8,22 @@ Lembrete: se outro programa já usa o PrtSc, os atalhos do Visor são Ctrl+Shift
 
 ---
 
+## ⭐ Novidades de 01/12: desenhar na tela segurando Alt (versão 2.2.0; teste estas primeiro)
+
+- [ ] Bandeja → **"Desenhar na tela (Alt)"** (ou Configurações → Desenhar na tela): aparece o aviso de como usar, e o item da bandeja passa a "Desligar o desenho na tela".
+- [ ] **Segure o Alt esquerdo e arraste** sobre o Chrome, o Explorer e a área de trabalho: o risco aparece e fica depois de soltar. O ponteiro vira uma caneta com o Alt seguro.
+- [ ] Com o **Alt solto**, clique, role e digite nos programas por baixo do desenho: tudo funciona normal, como se o desenho não estivesse lá.
+- [ ] **Menus:** risque no Bloco de Notas, no Explorer e no Chrome e solte o Alt. O menu do programa **não** deve abrir (nem a barra de menus, nem o ⋮ do Chrome). Solte o Alt sem riscar: aí o menu abre, como sempre.
+- [ ] **Alt+Tab** continua normal, com e sem desenho na tela.
+- [ ] **Alt + clique direito** desfaz o último risco; **Ctrl+Shift+0** apaga tudo.
+- [ ] AltGr (digitar / ? ° no ABNT2) não liga o desenho.
+- [ ] O traço acompanha o mouse sem atraso no monitor de 360 Hz? Risque rápido e devagar.
+- [ ] Faça um print (Ctrl+Shift+2) com o desenho: ele está na imagem.
+- [ ] **Grave um GIF** e risque durante a gravação: os riscos aparecem no arquivo, inclusive o que está sendo feito.
+- [ ] Compartilhe a tela no Meet ou no Teams e risque: quem assiste vê o desenho.
+- [ ] Configurações → **Cor do desenho** e **Espessura do desenho** valem no próximo risco.
+- [ ] Desligar pela bandeja apaga o desenho, e o Alt volta ao normal (Alt + clique no VS Code, por exemplo).
+
 ## ⭐ Novidades de 01/12: gravar a tela em GIF e vídeo (versão 2.1.0; teste estas primeiro)
 
 - [ ] **Ctrl+Shift+PrtSc** (ou bandeja → "Gravar GIF"): selecione uma área (clique numa janela, arraste, ou Enter para a tela). Aparece uma moldura vermelha em volta e o painel embaixo com o tempo e o tamanho. Mexa em alguma coisa (abra um menu, digite, role) e clique em **Parar**: a miniatura mostra o primeiro quadro, e o GIF está na pasta das capturas.

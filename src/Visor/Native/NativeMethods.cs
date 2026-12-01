@@ -169,6 +169,7 @@ internal static partial class NativeMethods
     public const nint WsExNoActivate = 0x08000000;
     public const int DwmwaExtendedFrameBounds = 9;
     public const int DwmwaCloaked = 14;
+    public const uint WdaNone = 0;
     public const uint WdaExcludeFromCapture = 0x11;
     public const uint SwpNoSize = 0x0001;
     public const uint SwpNoMove = 0x0002;
@@ -288,6 +289,44 @@ internal static partial class NativeMethods
     [LibraryImport("user32.dll", SetLastError = true)]
     public static partial uint SendInput(uint count, [In] Input[] inputs, int size);
 
+    // Desenho na tela: o estado do Alt e a tecla neutra que impede o menu do programa da frente
+
+    public const uint InputKeyboard = 1;
+    public const uint KeyEventKeyUp = 0x0002;
+    public const int VkShift = 0x10;
+    public const int VkControl = 0x11;
+    public const int VkLeftAlt = 0xA4;
+    public const int VkLeftWin = 0x5B;
+    public const int VkRightWin = 0x5C;
+
+    /// <summary>Uma tecla sem uso (0xE8, a "tecla máscara" do AutoHotkey): o programa da frente a recebe e ignora.</summary>
+    public const ushort VkUnassigned = 0xE8;
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct KeyboardInput
+    {
+        public ushort Vk;
+        public ushort Scan;
+        public uint Flags;
+        public uint Time;
+        public IntPtr ExtraInfo;
+    }
+
+    /// <summary>O INPUT com o KEYBDINPUT; o enchimento deixa o tamanho igual ao do INPUT com o MOUSEINPUT (o maior da união).</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct KeyInput
+    {
+        public uint Type;
+        public KeyboardInput Key;
+        public long Padding;
+    }
+
+    [LibraryImport("user32.dll", EntryPoint = "SendInput", SetLastError = true)]
+    public static partial uint SendKeys(uint count, [In] KeyInput[] inputs, int size);
+
+    [LibraryImport("user32.dll")]
+    public static partial short GetAsyncKeyState(int key);
+
     // Estado da tela: jogo em tela cheia e HDR
 
     /// <summary>QUNS_RUNNING_D3D_FULL_SCREEN: um jogo ou app Direct3D em tela cheia exclusiva.</summary>
@@ -392,6 +431,22 @@ internal static partial class NativeMethods
     [LibraryImport("gdi32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     public static partial bool GdiFlush();
+
+    /// <summary>BLENDFUNCTION com AC_SRC_OVER e AC_SRC_ALPHA: a origem já vem com o alfa multiplicado (Pbgra32).</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct BlendFunction
+    {
+        public byte Op;
+        public byte Flags;
+        public byte SourceAlpha;
+        public byte AlphaFormat;
+
+        public static BlendFunction PerPixel => new() { Op = 0, Flags = 0, SourceAlpha = 255, AlphaFormat = 1 };
+    }
+
+    [LibraryImport("gdi32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool GdiAlphaBlend(IntPtr hdcDest, int x, int y, int width, int height, IntPtr hdcSrc, int srcX, int srcY, int srcWidth, int srcHeight, BlendFunction blend);
 
     [LibraryImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]

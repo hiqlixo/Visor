@@ -22,6 +22,7 @@ public partial class App : Application
     private HotkeyService? _hotkeys;
     private CaptureController? _controller;
     private Preview.ExplorerSpace? _explorerSpace;
+    private Ink.ScreenInk? _ink;
     private string? _appliedJson;     // as configurações como foram lidas ou gravadas por último
     private DateTime? _settingsStamp; // e a data do settings.json naquele momento (mudou = editado à mão)
 
@@ -57,6 +58,8 @@ public partial class App : Application
         _settings = AppSettings.Load(out var firstRun);
         RememberSettings();
         _state = AppState.Load();
+        _ink = new Ink.ScreenInk();
+        Ink.ScreenInk.Current = _ink;
         ApplyEditorSettings();
         EditorWindow.CustomColor = ParseColor(_state.EditorColor);
         EditorWindow.CustomColorChanged = color =>
@@ -157,7 +160,8 @@ public partial class App : Application
             _tray?.ShowInfo("Há uma gravação em andamento", $"Pare a gravação e peça para o {AppInfo.Name} sair de novo.");
             return false;
         }
-        foreach (var window in Windows.OfType<Window>().ToList())
+        // As do desenho na tela não perguntam nada e fecham no OnExit; fechadas aqui, sumiriam se o app ficasse.
+        foreach (var window in Windows.OfType<Window>().Where(w => w is not Ink.InkWindow).ToList())
         {
             try
             {
@@ -168,7 +172,7 @@ public partial class App : Application
                 // Já está fechando, com a própria pergunta aberta: continua na lista e o app fica.
             }
         }
-        var open = Windows.OfType<Window>().Select(w => w.Title).ToList();
+        var open = Windows.OfType<Window>().Where(w => w is not Ink.InkWindow).Select(w => w.Title).ToList();
         if (open.Count == 0)
             return true;
         Log.Info($"Encerramento cancelado: continua aberta {string.Join(", ", open)}");
@@ -202,6 +206,7 @@ public partial class App : Application
             Log.Warn("Encerrando antes de terminar de guardar as edições do editor");
         _hotkeys?.Dispose();
         _explorerSpace?.Dispose();
+        _ink?.Dispose();
         _tray?.Dispose();
         _instance?.Dispose();
         base.OnExit(e);
@@ -344,7 +349,7 @@ public partial class App : Application
     /// </summary>
     private Task RunFromWindow(string command)
     {
-        if (TryParseAction(command, out var action) && action is not (CaptureAction.Paste or CaptureAction.EditLast))
+        if (TryParseAction(command, out var action) && action is not (CaptureAction.Paste or CaptureAction.EditLast or CaptureAction.DrawToggle or CaptureAction.DrawClear))
             return _controller!.RunAsync(action);
         HandleCommand(command);
         return Task.CompletedTask;
@@ -371,10 +376,29 @@ public partial class App : Application
                 else
                     _tray!.ShowInfo("Nenhuma captura ainda", $"Não há imagens em {_settings.SaveFolder}.");
                 break;
+            case CaptureAction.DrawToggle:
+                _settings.LiveDraw = !_settings.LiveDraw;
+                ApplySettings(_settings); // grava, liga ou desliga e registra (ou solta) o atalho de apagar
+                if (_settings.LiveDraw)
+                    _tray!.ShowInfo("Desenho na tela ligado", DrawHelp());
+                else
+                    _tray!.ShowInfo("Desenho na tela desligado", "O Alt voltou ao normal.");
+                break;
+            case CaptureAction.DrawClear:
+                _ink?.Clear();
+                break;
             default:
                 _controller!.Run(action);
                 break;
         }
+    }
+
+    /// <summary>Como usar o desenho na tela, com o atalho de apagar das configurações.</summary>
+    private string DrawHelp()
+    {
+        var clear = MenuCommands.Shortcut(_settings, "drawClear");
+        return "Segure o Alt esquerdo e arraste para riscar. Alt + clique direito desfaz o último risco"
+            + (clear is null ? "; o menu da bandeja apaga tudo." : $"; {clear} apaga tudo.");
     }
 
     /// <summary>O que o editor, o OCR dele e a miniatura leem das configurações (eles não conhecem o App).</summary>
@@ -391,6 +415,12 @@ public partial class App : Application
         EditorWindow.OcrLanguage = _settings.OcrDictionary();
         EditorWindow.ToolShortcuts = _settings.ToolKeys;
         EditorCanvas.PenSmoothing = _settings.PenSmoothing;
+        if (_ink is not null)
+        {
+            _ink.Color = EditorPalette.Swatches[_settings.LiveDrawColor];
+            _ink.Level = _settings.LiveDrawSize;
+            _ink.Enabled = _settings.LiveDraw;
+        }
         Selection.SelectionSession.SmartAreas = _settings.SmartSelection;
         if (_explorerSpace is not null)
             _explorerSpace.Enabled = _settings.ExplorerPreview;
@@ -425,6 +455,9 @@ public partial class App : Application
                 Log.Warn($"Ação desconhecida em settings.json: {name}");
                 continue;
             }
+            // O apagar do desenho só tira o atalho dos outros programas enquanto o desenho está ligado.
+            if (action == CaptureAction.DrawClear && !_settings.LiveDraw)
+                continue;
             foreach (var text in keys)
             {
                 if (!Hotkey.TryParse(text, out var hotkey))

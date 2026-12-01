@@ -205,7 +205,7 @@ public class RecentWindowTests
                 var tags = buttons.Select(b => (string)b.Tag).ToList();
                 // As da lista, na ordem do menu da bandeja; as configurações ficam presas embaixo.
                 Assert.Equal(
-                    ["area", "fullscreen", "repeatArea", "scrollCapture", "recordGif", "recordVideo", "areaDelayed", "fullscreenDelayed", "ocr", "colorPicker", "measure", "pinArea", "open", "paste", "editLast", "board", "batch"],
+                    ["area", "fullscreen", "repeatArea", "scrollCapture", "recordGif", "recordVideo", "areaDelayed", "fullscreenDelayed", "ocr", "colorPicker", "measure", "pinArea", "drawToggle", "drawClear", "open", "paste", "editLast", "board", "batch"],
                     tags.Where(t => t != "settings"));
                 Assert.Contains("settings", tags);
                 System.Windows.Controls.Button Find(string command) => buttons.Single(b => (string)b.Tag == command);

@@ -158,6 +158,8 @@ internal sealed class ScreenRecording
         bool save;
         try
         {
+            // O desenho na tela sai da captura e entra pelo FrameGrabber (nunca dobrado nem faltando).
+            Ink.ScreenInk.Current?.BeginCapture();
             _clock.Start();
             _started.TrySetResult();
             var capturing = new Thread(CaptureLoop) { IsBackground = true, Name = "Visor captura", Priority = ThreadPriority.AboveNormal };
@@ -178,6 +180,7 @@ internal sealed class ScreenRecording
         finally
         {
             NativeMethods.timeEndPeriod(1);
+            Ink.ScreenInk.Current?.EndCapture();
             _frame?.Close();
             _panel?.Close();
         }
