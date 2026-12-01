@@ -49,6 +49,7 @@ internal sealed class ScreenRecording
     private readonly ConcurrentBag<byte[]> _free = [];
     private readonly TaskCompletionSource<bool> _ended = new(TaskCreationOptions.RunContinuationsAsynchronously); // true = parar e salvar; false = cancelar
     private readonly TaskCompletionSource<(int Width, int Height)> _ready = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly TaskCompletionSource _started = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private IFrameWriter? _writer;
     private Window? _frame;
     private RecordingPanel? _panel;
@@ -83,6 +84,12 @@ internal sealed class ScreenRecording
     public RecordingFormat Format => _options.Format;
 
     /// <summary>
+    /// Termina quando o relógio da gravação começa: depois de o codificador abrir, o que no MP4 com a placa de vídeo
+    /// leva de 0,2 a 0,8 s. Antes disso nada é gravado, e pausar não faz nada.
+    /// </summary>
+    internal Task Started => _started.Task;
+
+    /// <summary>
     /// Grava a região até Parar (devolve o arquivo) ou Cancelar (null). Falha ao começar (o Windows sem o codificador,
     /// pasta sem permissão) ou no meio vira exceção, e o arquivo pela metade é apagado.
     /// </summary>
@@ -106,7 +113,7 @@ internal sealed class ScreenRecording
 
     public void TogglePause()
     {
-        if (_stopping)
+        if (_stopping || !_started.Task.IsCompleted)
             return;
         if (_paused)
         {
@@ -152,6 +159,7 @@ internal sealed class ScreenRecording
         try
         {
             _clock.Start();
+            _started.TrySetResult();
             var capturing = new Thread(CaptureLoop) { IsBackground = true, Name = "Visor captura", Priority = ThreadPriority.AboveNormal };
             capturing.Start();
             Log.Info($"Gravação {_options.Format} iniciada em {_region} ({_width}x{_height}, {_options.Fps} quadros/s)");

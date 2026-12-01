@@ -196,13 +196,14 @@ public class RecordingTests
         {
             var options = new RecordingOptions(format, format == RecordingFormat.Gif ? 15 : 30, Cursor: true, folder, "Gravação de teste");
             var running = Task.Run(() => ScreenRecording.RunAsync(new PixelRect(0, 0, 200, 120), options));
+            // O relógio só anda depois de o codificador abrir (o da placa de vídeo leva até ~0,8 s no PC).
+            WaitStarted(running);
             Thread.Sleep(400);
-            Assert.NotNull(ScreenRecording.Current);
-            ScreenRecording.Current.TogglePause();
+            ScreenRecording.Current!.TogglePause();
             Thread.Sleep(500); // não conta no tempo
-            ScreenRecording.Current.TogglePause();
+            ScreenRecording.Current!.TogglePause();
             Thread.Sleep(600);
-            ScreenRecording.Current.Stop();
+            ScreenRecording.Current!.Stop();
             var result = running.GetAwaiter().GetResult();
             Assert.NotNull(result);
             Assert.Null(ScreenRecording.Current);
@@ -224,6 +225,7 @@ public class RecordingTests
 
             // Cancelar não deixa arquivo.
             var cancelled = Task.Run(() => ScreenRecording.RunAsync(new PixelRect(0, 0, 64, 64), options with { Name = "Cancelada" }));
+            WaitStarted(cancelled);
             Thread.Sleep(300);
             ScreenRecording.Current!.Cancel();
             Assert.Null(cancelled.GetAwaiter().GetResult());
@@ -234,6 +236,17 @@ public class RecordingTests
             ScreenRecording.Headless = false;
         }
     });
+
+    private static void WaitStarted(Task running)
+    {
+        var limit = DateTime.UtcNow.AddSeconds(15);
+        while (ScreenRecording.Current is null && !running.IsCompleted && DateTime.UtcNow < limit)
+            Thread.Sleep(10);
+        if (running.IsCompleted)
+            running.GetAwaiter().GetResult(); // a exceção de quem falhou ao começar
+        Assert.NotNull(ScreenRecording.Current);
+        Assert.True(ScreenRecording.Current.Started.Wait(TimeSpan.FromSeconds(15)), "a gravação não começou");
+    }
 
     [Fact]
     public void TheFrameGrabberDrawsTheScreenWithThePointer()
