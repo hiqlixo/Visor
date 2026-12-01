@@ -35,6 +35,8 @@ internal enum CaptureAction
     // Não são capturas, mas também têm atalho global: o App cuida delas.
     Paste,
     EditLast,
+    DrawToggle,
+    DrawClear,
 }
 
 /// <summary>Executa as capturas pedidas por atalho, bandeja ou linha de comando.</summary>

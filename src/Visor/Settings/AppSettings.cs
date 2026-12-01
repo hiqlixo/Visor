@@ -102,6 +102,19 @@ internal sealed class AppSettings
     /// <summary>A gravação mostra o ponteiro do mouse.</summary>
     public bool RecordCursor { get; set; } = true;
 
+    /// <summary>
+    /// Desenhar na tela segurando o Alt esquerdo (o risco fica por cima de tudo até ser apagado com o atalho drawClear).
+    /// Desligado de fábrica: ligado, o app lê o estado do Alt a cada 15 ms, e com o Alt seguro o Alt + clique dos
+    /// outros programas vira desenho.
+    /// </summary>
+    public bool LiveDraw { get; set; }
+
+    /// <summary>Cor do desenho na tela: 0 a 5, as cores do editor (vermelho, amarelo, verde, azul, preto, branco).</summary>
+    public int LiveDrawColor { get; set; }
+
+    /// <summary>Espessura do desenho na tela: 0 fina, 1 média (o padrão), 2 grossa.</summary>
+    public int LiveDrawSize { get; set; } = 1;
+
     /// <summary>Espera das capturas com atraso.</summary>
     public int DelaySeconds { get; set; } = 3;
 
@@ -115,7 +128,8 @@ internal sealed class AppSettings
     /// Ação → atalhos. Ações: area, fullscreen, repeatArea, areaDelayed, fullscreenDelayed,
     /// ocr, colorPicker, measure, pinArea, scrollCapture, activeWindow, recordGif e recordVideo (gravar a tela; o atalho
     /// de novo para), paste (abrir a imagem copiada),
-    /// editLast (editar a última captura). Ex.: "Ctrl+Shift+1", "PrintScreen", "Alt+F9". Lista vazia = sem atalho.
+    /// editLast (editar a última captura), drawToggle (ligar ou desligar o desenho na tela) e drawClear (apagar o desenho;
+    /// só fica registrado com o desenho ligado). Ex.: "Ctrl+Shift+1", "PrintScreen", "Alt+F9". Lista vazia = sem atalho.
     /// </summary>
     public Dictionary<string, string[]> Hotkeys { get; set; } = DefaultHotkeys();
 
@@ -202,6 +216,8 @@ internal sealed class AppSettings
         settings.PenSmoothing = Math.Clamp(settings.PenSmoothing, 0, 3);
         settings.RecordGifFps = Math.Clamp(settings.RecordGifFps, 5, 50);
         settings.RecordVideoFps = Math.Clamp(settings.RecordVideoFps, 10, 60);
+        settings.LiveDrawColor = Math.Clamp(settings.LiveDrawColor, 0, Editor.EditorPalette.Swatches.Length - 1);
+        settings.LiveDrawSize = Math.Clamp(settings.LiveDrawSize, 0, Editor.EditorPalette.Stroke.Length - 1);
         if (settings.EditorClose is not (CloseCopy or CloseCopyAndSave or CloseAsk))
         {
             settings.EditorClose = CloseCopy;
@@ -269,5 +285,8 @@ internal sealed class AppSettings
         // Ctrl+Shift+V seria o natural, mas em muitos programas é "colar sem formatação".
         ["paste"] = ["Ctrl+Shift+8"],
         ["editLast"] = ["Ctrl+Shift+9"],
+        ["drawToggle"] = [],
+        // Continua o Ctrl+Shift+1 a 9 do app; só fica registrado com o desenho na tela ligado.
+        ["drawClear"] = ["Ctrl+Shift+0"],
     };
 }

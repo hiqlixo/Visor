@@ -46,6 +46,8 @@ internal sealed class SettingsWindow : DarkDialog
         ("fullscreenDelayed", "Tela inteira com atraso"),
         ("paste", "Abrir a imagem copiada no editor"),
         ("editLast", "Editar a última captura"),
+        ("drawToggle", "Ligar ou desligar o desenho na tela"),
+        ("drawClear", "Apagar o desenho na tela (com ele ligado)"),
     ];
 
     private static readonly (string Value, string Label)[] CloseChoices =
@@ -210,6 +212,17 @@ internal sealed class SettingsWindow : DarkDialog
             MakeChoice([.. VideoRates.Select(r => $"{r}")], Nearest(VideoRates, settings.RecordVideoFps), i => Change(s => s.RecordVideoFps = VideoRates[i]))));
         page.Children.Add(Row("Mostrar o ponteiro do mouse na gravação", "Desligado, só o que está na tela, sem o ponteiro.",
             Switch(settings.RecordCursor, on => Change(s => s.RecordCursor = on))));
+
+        page.Children.Add(Section("Desenhar na tela"));
+        page.Children.Add(Row("Desenhar na tela segurando Alt",
+            "Segure o Alt esquerdo e arraste o mouse para riscar por cima de qualquer programa; o risco fica na tela enquanto você usa o PC. "
+            + "Alt + clique direito desfaz o último risco, e o atalho \"Apagar o desenho na tela\" (Ctrl+Shift+0) apaga tudo. Aparece nos prints, "
+            + "nas gravações e no compartilhamento de tela. Ligado, o Alt + clique dos outros programas vira desenho, e o app passa a ler o estado do Alt.",
+            Switch(settings.LiveDraw, on => Change(s => s.LiveDraw = on))));
+        page.Children.Add(Row("Cor do desenho", "A suavização do traço é a da caneta do editor.",
+            MakeChoice(["Vermelho", "Amarelo", "Verde", "Azul", "Preto", "Branco"], settings.LiveDrawColor, i => Change(s => s.LiveDrawColor = i))));
+        page.Children.Add(Row("Espessura do desenho", "A mesma das canetas do editor, do tamanho certo em qualquer escala de tela.",
+            MakeChoice(["Fina", "Média", "Grossa"], settings.LiveDrawSize, i => Change(s => s.LiveDrawSize = i))));
 
         page.Children.Add(Section("Atalhos"));
         page.Children.Add(BuildHotkeys());

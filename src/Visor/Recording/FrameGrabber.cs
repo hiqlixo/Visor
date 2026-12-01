@@ -8,7 +8,8 @@ namespace Visor.Recording;
 /// <summary>
 /// Copia uma região da tela várias vezes por segundo para a gravação: o mesmo BitBlt das capturas, mas com o DIB
 /// criado uma vez só, o ponteiro do mouse desenhado por cima (o BitBlt não pega o ponteiro) e, se a saída for menor
-/// que a região (vídeo grande demais para o H.264), reduzida pelo próprio GDI (StretchBlt com HALFTONE).
+/// que a região (vídeo grande demais para o H.264), reduzida pelo próprio GDI (StretchBlt com HALFTONE). O desenho na
+/// tela (<see cref="Ink.ScreenInk.Layers"/>) entra por cima da imagem e por baixo do ponteiro.
 /// Criar, usar e descartar na mesma thread.
 /// </summary>
 internal sealed class FrameGrabber : IDisposable
@@ -22,6 +23,7 @@ internal sealed class FrameGrabber : IDisposable
     private readonly IntPtr _previous;
     private readonly IntPtr _bits;
     private readonly Dictionary<IntPtr, (int X, int Y)> _hotspots = [];
+    private readonly List<InkBitmap> _ink = [];
 
     /// <param name="width">Largura da saída (a da região, ou menor para reduzir).</param>
     /// <param name="height">Altura da saída.</param>
@@ -75,6 +77,7 @@ internal sealed class FrameGrabber : IDisposable
         {
             ReleaseDC(IntPtr.Zero, screenDc);
         }
+        DrawInk();
         if (_cursor)
             DrawCursor();
         GdiFlush();
@@ -111,10 +114,94 @@ internal sealed class FrameGrabber : IDisposable
         DrawIconEx(_memoryDc, (int)Math.Round(x * scale), (int)Math.Round(y * scale), info.Cursor, size, size, 0, IntPtr.Zero, DiNormal);
     }
 
+    /// <summary>O desenho na tela por cima do quadro (AlphaBlend do GDI, que também reduz junto com a imagem).</summary>
+    private void DrawInk()
+    {
+        var layers = Ink.ScreenInk.Layers;
+        for (var i = 0; i < layers.Count; i++)
+        {
+            var layer = layers[i];
+            if (layer.Bounds.Intersect(_area).IsEmpty)
+                continue;
+            if (_ink.Count <= i)
+                _ink.Add(new InkBitmap());
+            var surface = _ink[i];
+            if (!surface.Load(layer))
+                continue;
+            double sx = (double)_width / _area.Width, sy = (double)_height / _area.Height;
+            var b = layer.Bounds;
+            int left = (int)Math.Round((b.X - _area.X) * sx), top = (int)Math.Round((b.Y - _area.Y) * sy);
+            int right = (int)Math.Round((b.Right - _area.X) * sx), bottom = (int)Math.Round((b.Bottom - _area.Y) * sy);
+            if (right > left && bottom > top)
+                GdiAlphaBlend(_memoryDc, left, top, right - left, bottom - top, surface.Dc, 0, 0, b.Width, b.Height, BlendFunction.PerPixel);
+        }
+    }
+
     public void Dispose()
     {
+        foreach (var surface in _ink)
+            surface.Dispose();
         SelectObject(_memoryDc, _previous);
         DeleteObject(_dib);
         DeleteDC(_memoryDc);
+    }
+}
+
+/// <summary>Uma camada do desenho num DIB próprio, recopiada só quando a versão muda.</summary>
+internal sealed class InkBitmap : IDisposable
+{
+    private IntPtr _dib;
+    private IntPtr _previous;
+    private IntPtr _bits;
+    private long _version = -1;
+    private int _width;
+    private int _height;
+
+    public InkBitmap() => Dc = CreateCompatibleDC(IntPtr.Zero);
+
+    public IntPtr Dc { get; }
+
+    /// <summary>False se não deu para criar o DIB (memória do GDI).</summary>
+    public bool Load(Ink.InkLayer layer)
+    {
+        if (layer.Version == _version)
+            return _dib != IntPtr.Zero;
+        var (width, height) = (layer.Bounds.Width, layer.Bounds.Height);
+        if (_dib == IntPtr.Zero || width != _width || height != _height)
+        {
+            Release();
+            var header = new BitmapInfoHeader
+            {
+                Size = (uint)Marshal.SizeOf<BitmapInfoHeader>(),
+                Width = width,
+                Height = -height,
+                Planes = 1,
+                BitCount = 32,
+            };
+            _dib = CreateDIBSection(Dc, header, 0, out _bits, IntPtr.Zero, 0);
+            if (_dib == IntPtr.Zero)
+                return false;
+            _previous = SelectObject(Dc, _dib);
+            (_width, _height) = (width, height);
+        }
+        GdiFlush();
+        Marshal.Copy(layer.Pixels, 0, _bits, width * height * 4);
+        _version = layer.Version;
+        return true;
+    }
+
+    private void Release()
+    {
+        if (_dib == IntPtr.Zero)
+            return;
+        SelectObject(Dc, _previous);
+        DeleteObject(_dib);
+        _dib = IntPtr.Zero;
+    }
+
+    public void Dispose()
+    {
+        Release();
+        DeleteDC(Dc);
     }
 }

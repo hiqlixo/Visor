@@ -38,7 +38,12 @@ internal static class MenuCommands
         new("colorPicker", "Conta-gotas", '', Capture: true),
         new("measure", "Régua", '', Capture: true),
         new("pinArea", "Fixar área na tela", '', Capture: true),
+        new("drawToggle", DrawLabel(false), '\uEDC6'),
+        new("drawClear", "Apagar o desenho da tela", '\uE75C'),
     ];
+
+    /// <summary>O nome do item que liga e desliga o desenho na tela (o menu da bandeja troca conforme o estado).</summary>
+    public static string DrawLabel(bool on) => on ? "Desligar o desenho na tela" : "Desenhar na tela (Alt)";
 
     public static MenuCommand[] Images { get; } =
     [
