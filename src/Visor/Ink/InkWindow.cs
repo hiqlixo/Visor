@@ -11,8 +11,8 @@ using static Visor.Native.NativeMethods;
 namespace Visor.Ink;
 
 /// <summary>
-/// A janela do desenho num monitor: transparente, sempre no topo, sem pegar o foco nem aparecer no Alt+Tab. Com o Alt
-/// solto, os cliques passam (WS_EX_TRANSPARENT); com ele seguro, um fundo de alfa 1/255 (invisível) pega o mouse,
+/// A janela do desenho num monitor: transparente, sempre no topo, sem pegar o foco nem aparecer no Alt+Tab. Fora do
+/// modo de desenho, os cliques passam (WS_EX_TRANSPARENT); com ele, um fundo de alfa 1/255 (invisível) pega o mouse,
 /// porque numa janela em camadas o pixel de alfa zero deixa o clique passar.
 /// </summary>
 internal sealed class InkWindow : Window
@@ -22,6 +22,9 @@ internal sealed class InkWindow : Window
     private readonly ScreenInk _owner;
     private readonly Grid _root = new();
     private readonly InkSurface _surface = new();
+    private Cursor _pen = Cursors.Pen;
+    private (Color Color, double Width)? _penStyle;
+    private bool _armed;
 
     public InkWindow(ScreenInk owner, MonitorInfo monitor)
     {
@@ -57,11 +60,13 @@ internal sealed class InkWindow : Window
         {
             ApplyBounds();
             _surface.SetTransform(ToLocal());
+            if (_penStyle is { } pen)
+                SetPen(pen.Color, pen.Width);
         }, DispatcherPriority.Background);
 
         _root.MouseLeftButtonDown += (_, e) =>
         {
-            if (_owner.PointerDown(this, ToScreen(e.GetPosition(_root)), Scale))
+            if (_owner.PointerDown(ToScreen(e.GetPosition(_root)), Scale))
                 _root.CaptureMouse();
             e.Handled = true;
         };
@@ -80,12 +85,19 @@ internal sealed class InkWindow : Window
             e.Handled = true;
         };
         _root.LostMouseCapture += (_, _) => _owner.PointerUp();
+        // O clique direito sai do modo (os riscos ficam); o soltar não abre o menu de nada.
         _root.MouseRightButtonDown += (_, e) =>
         {
-            _owner.Undo();
+            _owner.SetActive(false);
             e.Handled = true;
         };
-        _root.MouseRightButtonUp += (_, e) => e.Handled = true; // o soltar não abre o menu de nada
+        _root.MouseRightButtonUp += (_, e) => e.Handled = true;
+        // A roda chega à janela sob o mouse mesmo sem foco ("Rolar janelas inativas", ligado de fábrica no Windows).
+        _root.MouseWheel += (_, e) =>
+        {
+            _owner.Resize(Math.Sign(e.Delta));
+            e.Handled = true;
+        };
     }
 
     public MonitorInfo Monitor { get; }
@@ -104,15 +116,25 @@ internal sealed class InkWindow : Window
         SetExcluded(excluded);
     }
 
-    /// <summary>Com o Alt: pega o mouse e mostra a caneta. Sem ele: os cliques passam.</summary>
+    /// <summary>No modo de desenho: pega o mouse e mostra o ponteiro da caneta. Fora dele: os cliques passam.</summary>
     public void SetArmed(bool armed)
     {
+        _armed = armed;
         if (Handle == IntPtr.Zero)
             return;
         var style = GetWindowLongPtr(Handle, GwlExStyle);
         SetWindowLongPtr(Handle, GwlExStyle, armed ? style & ~WsExTransparent : style | WsExTransparent);
         _root.Background = armed ? HitBrush : null;
-        _root.Cursor = armed ? Cursors.Pen : null;
+        _root.Cursor = armed ? _pen : null;
+    }
+
+    /// <summary>O ponteiro do modo: um ponto da cor e da espessura (DIPs) da caneta, na escala deste monitor.</summary>
+    public void SetPen(Color color, double width)
+    {
+        _penStyle = (color, width);
+        _pen = InkCursor.For(color, width * Scale);
+        if (_armed)
+            _root.Cursor = _pen;
     }
 
     /// <summary>Fora das capturas de tela (durante a gravação do Visor, que desenha os riscos ela mesma).</summary>
@@ -130,9 +152,11 @@ internal sealed class InkWindow : Window
         SetWindowPos(Handle, HwndTopmost, 0, 0, 0, 0, SwpNoMove | SwpNoSize | SwpNoActivate);
     }
 
-    public void Add(FreehandAnnotation stroke) => _surface.Add(stroke);
+    public void Add(FreehandAnnotation stroke, double opacity) => _surface.Add(stroke, opacity);
 
-    public void RemoveLast() => _surface.RemoveLast();
+    public void RemoveAt(int index) => _surface.RemoveAt(index);
+
+    public void SetOpacity(int index, double opacity) => _surface.SetOpacity(index, opacity);
 
     public void ClearStrokes() => _surface.Clear();
 
@@ -157,7 +181,7 @@ internal sealed class InkWindow : Window
     internal static Transform LocalTransform(PixelRect monitor, double scale) =>
         Frozen(new MatrixTransform(new Matrix(1 / scale, 0, 0, 1 / scale, -monitor.X / scale, -monitor.Y / scale)));
 
-    /// <summary>Os cliques passam direto (o Alt está solto).</summary>
+    /// <summary>Os cliques passam direto (fora do modo de desenho).</summary>
     internal bool ClickThrough => (GetWindowLongPtr(Handle, GwlExStyle) & WsExTransparent) != 0;
 
     private static T Frozen<T>(T freezable) where T : Freezable
@@ -179,7 +203,7 @@ internal sealed class InkSurface : FrameworkElement
     public InkSurface()
     {
         _children = new VisualCollection(this) { _live };
-        IsHitTestVisible = false; // quem pega o mouse é a grade de baixo (com o Alt)
+        IsHitTestVisible = false; // quem pega o mouse é a grade de baixo (no modo de desenho)
     }
 
     /// <summary>Riscos prontos (sem o em andamento).</summary>
@@ -192,19 +216,28 @@ internal sealed class InkSurface : FrameworkElement
             ((DrawingVisual)child).Transform = toLocal;
     }
 
-    public void Add(FreehandAnnotation stroke)
+    public void Add(FreehandAnnotation stroke, double opacity = 1)
     {
-        var visual = new DrawingVisual { Transform = _toLocal };
+        var visual = new DrawingVisual { Transform = _toLocal, Opacity = opacity };
         using (var dc = visual.RenderOpen())
             ScreenInk.RenderStroke(dc, stroke);
         _children.Insert(_children.Count - 1, visual);
     }
 
-    public void RemoveLast()
+    public void RemoveAt(int index)
     {
-        if (Count > 0)
-            _children.RemoveAt(_children.Count - 2);
+        if (index >= 0 && index < Count)
+            _children.RemoveAt(index);
     }
+
+    /// <summary>O risco sumindo (a caneta laser).</summary>
+    public void SetOpacity(int index, double opacity)
+    {
+        if (index >= 0 && index < Count)
+            ((DrawingVisual)_children[index]).Opacity = opacity;
+    }
+
+    internal double OpacityOf(int index) => ((DrawingVisual)_children[index]).Opacity;
 
     public void Clear()
     {

@@ -23,6 +23,7 @@ public partial class App : Application
     private CaptureController? _controller;
     private Preview.ExplorerSpace? _explorerSpace;
     private Ink.ScreenInk? _ink;
+    private System.Windows.Threading.DispatcherTimer? _inkSave;
     private string? _appliedJson;     // as configurações como foram lidas ou gravadas por último
     private DateTime? _settingsStamp; // e a data do settings.json naquele momento (mudou = editado à mão)
 
@@ -60,6 +61,7 @@ public partial class App : Application
         _state = AppState.Load();
         _ink = new Ink.ScreenInk();
         Ink.ScreenInk.Current = _ink;
+        _ink.StyleChanged += SaveInkStyleSoon;
         ApplyEditorSettings();
         EditorWindow.CustomColor = ParseColor(_state.EditorColor);
         EditorWindow.CustomColorChanged = color =>
@@ -377,12 +379,17 @@ public partial class App : Application
                     _tray!.ShowInfo("Nenhuma captura ainda", $"Não há imagens em {_settings.SaveFolder}.");
                 break;
             case CaptureAction.DrawToggle:
-                _settings.LiveDraw = !_settings.LiveDraw;
-                ApplySettings(_settings); // grava, liga ou desliga e registra (ou solta) o atalho de apagar
-                if (_settings.LiveDraw)
-                    _tray!.ShowInfo("Desenho na tela ligado", DrawHelp());
-                else
-                    _tray!.ShowInfo("Desenho na tela desligado", "O Alt voltou ao normal.");
+                if (!_ink!.Toggle())
+                {
+                    _tray!.ShowInfo("Desenho na tela", "Com um jogo em tela cheia, o desenho não liga.");
+                }
+                else if (_ink.Active && !_state.InkHelpShown)
+                {
+                    // Uma vez só: o ponteiro de ponto colorido já diz que o modo está ligado.
+                    _tray!.ShowInfo("Modo de desenho ligado", DrawHelp());
+                    _state.InkHelpShown = true;
+                    _state.Save();
+                }
                 break;
             case CaptureAction.DrawClear:
                 _ink?.Clear();
@@ -393,12 +400,36 @@ public partial class App : Application
         }
     }
 
-    /// <summary>Como usar o desenho na tela, com o atalho de apagar das configurações.</summary>
+    /// <summary>Como usar o modo de desenho, com o atalho dele das configurações.</summary>
     private string DrawHelp()
     {
-        var clear = MenuCommands.Shortcut(_settings, "drawClear");
-        return "Segure o Alt esquerdo e arraste para riscar. Alt + clique direito desfaz o último risco"
-            + (clear is null ? "; o menu da bandeja apaga tudo." : $"; {clear} apaga tudo.");
+        var toggle = MenuCommands.Shortcut(_settings, "drawToggle");
+        return "Arraste para riscar. Esc apaga tudo, Ctrl+Z desfaz, 1 a 6 trocam a cor e a roda, a espessura. "
+            + (toggle is null ? "O clique direito sai do modo." : $"{toggle} ou o clique direito saem do modo; o desenho fica.");
+    }
+
+    /// <summary>
+    /// A cor ou a espessura trocada no modo de desenho (1 a 6, a roda) vai para o settings.json um segundo depois da
+    /// última troca, para a roda não regravar o arquivo a cada passo.
+    /// </summary>
+    private void SaveInkStyleSoon()
+    {
+        _settings.LiveDrawColor = _ink!.ColorIndex;
+        _settings.LiveDrawSize = _ink.Size;
+        if (_inkSave is null)
+        {
+            _inkSave = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+            _inkSave.Tick += (_, _) =>
+            {
+                _inkSave.Stop();
+                if (_settings.ToJson() == _appliedJson)
+                    return;
+                _settings.Save();
+                RememberSettings();
+            };
+        }
+        _inkSave.Stop();
+        _inkSave.Start();
     }
 
     /// <summary>O que o editor, o OCR dele e a miniatura leem das configurações (eles não conhecem o App).</summary>
@@ -417,9 +448,9 @@ public partial class App : Application
         EditorCanvas.PenSmoothing = _settings.PenSmoothing;
         if (_ink is not null)
         {
-            _ink.Color = EditorPalette.Swatches[_settings.LiveDrawColor];
-            _ink.Level = _settings.LiveDrawSize;
-            _ink.Enabled = _settings.LiveDraw;
+            _ink.ColorIndex = _settings.LiveDrawColor;
+            _ink.Size = _settings.LiveDrawSize;
+            _ink.FadeSeconds = _settings.LiveDrawFade;
         }
         Selection.SelectionSession.SmartAreas = _settings.SmartSelection;
         if (_explorerSpace is not null)
@@ -455,9 +486,6 @@ public partial class App : Application
                 Log.Warn($"Ação desconhecida em settings.json: {name}");
                 continue;
             }
-            // O apagar do desenho só tira o atalho dos outros programas enquanto o desenho está ligado.
-            if (action == CaptureAction.DrawClear && !_settings.LiveDraw)
-                continue;
             foreach (var text in keys)
             {
                 if (!Hotkey.TryParse(text, out var hotkey))

@@ -27,6 +27,9 @@ internal sealed class AppState
     /// <summary>O último quadro branco aberto (reabre nele); null até abrirem um.</summary>
     public string? LastBoard { get; set; }
 
+    /// <summary>O aviso de como usar o modo de desenho na tela já apareceu (só na primeira vez).</summary>
+    public bool InkHelpShown { get; set; }
+
     public static AppState Load()
     {
         try

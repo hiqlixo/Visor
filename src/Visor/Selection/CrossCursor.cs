@@ -84,7 +84,12 @@ internal static class CrossCursor
                 pixels[i + 3] = 255;
             }
         }
+        return Encode(pixels, size, c, c);
+    }
 
+    /// <summary>Um .cur de uma imagem quadrada de 32 bits (BGRA de cima para baixo, alfa direto) com o ponto do mouse dado.</summary>
+    internal static byte[] Encode(byte[] pixels, int size, int hotX, int hotY)
+    {
         var stride = size * 4;
         var maskStride = (size + 31) / 32 * 4;
         var imageBytes = 40 + stride * size + maskStride * size;
@@ -98,8 +103,8 @@ internal static class CrossCursor
         w.Write((byte)(size >= 256 ? 0 : size));
         w.Write((byte)0);
         w.Write((byte)0);
-        w.Write((ushort)c);
-        w.Write((ushort)c);
+        w.Write((ushort)hotX);
+        w.Write((ushort)hotY);
         w.Write(imageBytes);
         w.Write(22);
         // BITMAPINFOHEADER: a altura conta a imagem e a máscara

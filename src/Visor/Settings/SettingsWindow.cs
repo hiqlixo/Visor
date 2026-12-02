@@ -46,8 +46,8 @@ internal sealed class SettingsWindow : DarkDialog
         ("fullscreenDelayed", "Tela inteira com atraso"),
         ("paste", "Abrir a imagem copiada no editor"),
         ("editLast", "Editar a última captura"),
-        ("drawToggle", "Ligar ou desligar o desenho na tela"),
-        ("drawClear", "Apagar o desenho na tela (com ele ligado)"),
+        ("drawToggle", "Desenhar na tela (liga e desliga o modo)"),
+        ("drawClear", "Apagar o desenho na tela"),
     ];
 
     private static readonly (string Value, string Label)[] CloseChoices =
@@ -66,6 +66,7 @@ internal sealed class SettingsWindow : DarkDialog
     private static readonly int[] ThumbnailSeconds = [3, 6, 10, 20];
     private static readonly int[] GifRates = [10, 15, 20, 30];
     private static readonly int[] VideoRates = [15, 30, 60];
+    private static readonly int[] FadeSeconds = [0, 2, 3, 5, 10];
     private static readonly int[] DelaySeconds = [3, 5, 10];
 
     /// <summary>Teclas que o editor (ou quase todo programa) já usa: como atalho global, deixariam de chegar lá.</summary>
@@ -214,15 +215,16 @@ internal sealed class SettingsWindow : DarkDialog
             Switch(settings.RecordCursor, on => Change(s => s.RecordCursor = on))));
 
         page.Children.Add(Section("Desenhar na tela"));
-        page.Children.Add(Row("Desenhar na tela segurando Alt",
-            "Segure o Alt esquerdo e arraste o mouse para riscar por cima de qualquer programa; o risco fica na tela enquanto você usa o PC. "
-            + "Alt + clique direito desfaz o último risco, e o atalho \"Apagar o desenho na tela\" (Ctrl+Shift+0) apaga tudo. Aparece nos prints, "
-            + "nas gravações e no compartilhamento de tela. Ligado, o Alt + clique dos outros programas vira desenho, e o app passa a ler o estado do Alt.",
-            Switch(settings.LiveDraw, on => Change(s => s.LiveDraw = on))));
-        page.Children.Add(Row("Cor do desenho", "A suavização do traço é a da caneta do editor.",
+        page.Children.Add(Row("Cor do desenho",
+            "O atalho \"Desenhar na tela\" (Ctrl+Shift+0) liga o modo: arraste para riscar por cima de qualquer programa. O mesmo atalho "
+            + "ou o clique direito desligam, e o desenho fica na tela enquanto você usa o PC. No modo, Esc apaga tudo (de novo, sai), Ctrl+Z "
+            + "desfaz o último risco e 1 a 6 trocam a cor. Aparece nos prints, nas gravações e no compartilhamento de tela.",
             MakeChoice(["Vermelho", "Amarelo", "Verde", "Azul", "Preto", "Branco"], settings.LiveDrawColor, i => Change(s => s.LiveDrawColor = i))));
-        page.Children.Add(Row("Espessura do desenho", "A mesma das canetas do editor, do tamanho certo em qualquer escala de tela.",
-            MakeChoice(["Fina", "Média", "Grossa"], settings.LiveDrawSize, i => Change(s => s.LiveDrawSize = i))));
+        page.Children.Add(Row("Espessura do desenho", "No modo, a roda do mouse troca. A suavização do traço é a da caneta do editor.",
+            MakeChoice([.. Ink.ScreenInk.Widths.Select(w => $"{w}")], settings.LiveDrawSize, i => Change(s => s.LiveDrawSize = i))));
+        page.Children.Add(Row("Apagar sozinho (caneta laser)", "Cada risco some alguns segundos depois de pronto, como a caneta laser do PowerPoint. Bom para apresentar.",
+            MakeChoice([.. FadeSeconds.Select(f => f == 0 ? "Não" : $"{f} s")], Nearest(FadeSeconds, settings.LiveDrawFade),
+                i => Change(s => s.LiveDrawFade = FadeSeconds[i]))));
 
         page.Children.Add(Section("Atalhos"));
         page.Children.Add(BuildHotkeys());

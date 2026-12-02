@@ -289,43 +289,10 @@ internal static partial class NativeMethods
     [LibraryImport("user32.dll", SetLastError = true)]
     public static partial uint SendInput(uint count, [In] Input[] inputs, int size);
 
-    // Desenho na tela: o estado do Alt e a tecla neutra que impede o menu do programa da frente
+    // Teclas do modo de desenho na tela (RegisterHotKey só enquanto o modo está ligado)
 
-    public const uint InputKeyboard = 1;
-    public const uint KeyEventKeyUp = 0x0002;
-    public const int VkShift = 0x10;
-    public const int VkControl = 0x11;
-    public const int VkLeftAlt = 0xA4;
-    public const int VkLeftWin = 0x5B;
-    public const int VkRightWin = 0x5C;
-
-    /// <summary>Uma tecla sem uso (0xE8, a "tecla máscara" do AutoHotkey): o programa da frente a recebe e ignora.</summary>
-    public const ushort VkUnassigned = 0xE8;
-
-    [StructLayout(LayoutKind.Sequential)]
-    public struct KeyboardInput
-    {
-        public ushort Vk;
-        public ushort Scan;
-        public uint Flags;
-        public uint Time;
-        public IntPtr ExtraInfo;
-    }
-
-    /// <summary>O INPUT com o KEYBDINPUT; o enchimento deixa o tamanho igual ao do INPUT com o MOUSEINPUT (o maior da união).</summary>
-    [StructLayout(LayoutKind.Sequential)]
-    public struct KeyInput
-    {
-        public uint Type;
-        public KeyboardInput Key;
-        public long Padding;
-    }
-
-    [LibraryImport("user32.dll", EntryPoint = "SendInput", SetLastError = true)]
-    public static partial uint SendKeys(uint count, [In] KeyInput[] inputs, int size);
-
-    [LibraryImport("user32.dll")]
-    public static partial short GetAsyncKeyState(int key);
+    public const uint VkEscape = 0x1B;
+    public const uint VkNumpad1 = 0x61;
 
     // Estado da tela: jogo em tela cheia e HDR
 

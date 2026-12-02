@@ -1,3 +1,4 @@
+using System.IO;
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -11,8 +12,9 @@ using Visor.Tray;
 namespace Visor.Tests;
 
 /// <summary>
-/// Desenho ao vivo na tela segurando Alt (seção 30 do CLAUDE.md). Nada aparece na tela: o desenho é dirigido sem
-/// janelas (<c>new ScreenInk(live: false)</c>, o Alt vem do SetHeld) e a janela de verdade é criada sem ser mostrada.
+/// Desenho ao vivo na tela (seções 30 e 31 do CLAUDE.md). Nada aparece na tela: o desenho é dirigido sem janelas
+/// (<c>new ScreenInk(live: false)</c>, as teclas do modo vêm do Press e a roda do Resize) e a janela de verdade é criada
+/// sem ser mostrada.
 /// Na mesma coleção da gravação: as camadas do desenho (<see cref="ScreenInk.Layers"/>) são lidas pelo FrameGrabber.
 /// </summary>
 [Collection(WindowTests.Name)]
@@ -21,61 +23,145 @@ public class ScreenInkTests
     private static readonly Color Red = EditorPalette.Swatches[0];
 
     [Fact]
-    public void OnlyTheLeftAltWithoutCtrlOrWinDraws()
+    public void TheShortcutTurnsTheModeOnAndTheDrawingStaysAfterIt() => Sta.Run(() =>
     {
-        Assert.True(ScreenInk.IsDrawChord(leftAlt: true, ctrl: false, win: false));
-        Assert.False(ScreenInk.IsDrawChord(leftAlt: false, ctrl: false, win: false));
-        Assert.False(ScreenInk.IsDrawChord(leftAlt: true, ctrl: true, win: false)); // AltGr do ABNT2 (Ctrl+Alt)
-        Assert.False(ScreenInk.IsDrawChord(leftAlt: true, ctrl: false, win: true));
-    }
-
-    [Fact]
-    public void TheStrokeNeedsTheAltAndStaysAfterIt() => Sta.Run(() =>
-    {
-        using var ink = new ScreenInk(live: false) { Enabled = true, Level = 2 };
-        Assert.False(ink.PointerDown(null, new Point(100, 100), 1));
+        using var ink = new ScreenInk(live: false) { Size = 3 };
+        Assert.False(ink.PointerDown(new Point(100, 100), 1)); // fora do modo, os cliques são dos programas
         Assert.Empty(ink.Strokes);
 
-        ink.SetHeld(true);
-        Assert.True(ink.Armed);
-        Assert.True(ink.PointerDown(null, new Point(100, 100), 1.5));
+        var changes = new List<bool>();
+        ink.ActiveChanged += changes.Add;
+        Assert.True(ink.Toggle());
+        Assert.True(ink.Active);
+        Assert.True(ink.PointerDown(new Point(100, 100), 1.5));
         for (var x = 102; x <= 200; x += 2)
             ink.PointerMove(new Point(x, 100 + (x - 100) / 2.0));
-        ink.SetHeld(false); // soltou o Alt no meio: o risco continua até soltar o botão
-        Assert.True(ink.Armed);
         ink.PointerUp();
-        Assert.False(ink.Armed);
+        Assert.True(ink.Active); // o modo fica até o atalho de novo
 
         var stroke = Assert.Single(ink.Strokes);
         Assert.Equal(Red, stroke.Color);
-        Assert.Equal(EditorPalette.Stroke[2] * 1.5, stroke.Thickness, 6); // em DIPs do monitor
+        Assert.Equal(ScreenInk.Widths[3] * 1.5, stroke.Thickness, 6); // em DIPs do monitor
         Assert.Equal(new Point(100, 100), stroke.Points[0]);
         Assert.Equal(new Point(200, 150), stroke.Points[^1]); // vai até onde o mouse parou, com qualquer suavização
         Assert.InRange(stroke.Points.Length, 2, 10); // simplificado
 
-        // Desfazer, apagar tudo e desligar.
-        ink.SetHeld(true);
-        ink.Undo();
-        Assert.Empty(ink.Strokes);
+        // Desligar no meio de um risco termina o risco; o desenho fica na tela.
+        Assert.True(ink.PointerDown(new Point(10, 10), 1));
+        ink.PointerMove(new Point(60, 10));
+        Assert.True(ink.Toggle());
+        Assert.False(ink.Active);
+        Assert.False(ink.Drawing);
+        Assert.Equal(2, ink.Strokes.Count);
+        Assert.Equal([true, false], changes);
+
+        // Fora do modo, as teclas não fazem nada.
+        ink.Press(InkKey.Escape, 0);
+        ink.Press(InkKey.Undo, 0);
+        Assert.Equal(2, ink.Strokes.Count);
+    });
+
+    [Fact]
+    public void EscClearsCtrlZUndoesNumbersAndTheWheelChangeThePen() => Sta.Run(() =>
+    {
+        using var ink = new ScreenInk(live: false);
+        var styleChanges = 0;
+        ink.StyleChanged += () => styleChanges++;
+        ink.SetActive(true);
         Draw(ink, 10, 10, 60, 10);
         Draw(ink, 10, 20, 60, 20);
-        Assert.Equal(2, ink.Strokes.Count);
-        ink.SetHeld(false);
-        ink.Clear();
+        ink.Press(InkKey.Undo, 0); // Ctrl+Z
+        Assert.Equal(new Point(10, 10), Assert.Single(ink.Strokes).Points[0]);
+        ink.Press(InkKey.Undo, 0);
+        ink.Press(InkKey.Undo, 0); // sem nada, não faz nada
         Assert.Empty(ink.Strokes);
-        Draw(ink, 10, 10, 60, 10, release: true);
-        ink.Enabled = false;
+
+        // 1 a 6: as cores do editor, na ordem.
+        ink.Press(InkKey.Color, 3);
+        Assert.Equal(EditorPalette.Swatches[3], ink.Color);
+        Draw(ink, 10, 10, 60, 10);
+        Assert.Equal(EditorPalette.Swatches[3], ink.Strokes[^1].Color);
+        ink.Press(InkKey.Color, 3); // a mesma: nada muda
+        Assert.Equal(1, styleChanges);
+
+        // A roda: um passo da lista por vez, parando nas pontas.
+        Assert.Equal(ScreenInk.DefaultSize, ink.Size);
+        ink.Resize(1);
+        Assert.Equal(ScreenInk.DefaultSize + 1, ink.Size);
+        for (var i = 0; i < 20; i++)
+            ink.Resize(-1);
+        Assert.Equal(0, ink.Size);
+        Assert.Equal(1 + 1 + ScreenInk.DefaultSize + 1, styleChanges); // os passos que mudaram algo
+        Draw(ink, 10, 30, 60, 30);
+        Assert.Equal(ScreenInk.Widths[0], ink.Strokes[^1].Thickness, 6);
+
+        // Esc apaga tudo e continua no modo; de novo, sem nada, sai do modo.
+        ink.Press(InkKey.Escape, 0);
         Assert.Empty(ink.Strokes);
-        Assert.False(ink.Armed);
-        ink.SetHeld(true);
-        Assert.False(ink.Armed); // desligado, o Alt é só o Alt
+        Assert.True(ink.Active);
+        ink.Press(InkKey.Escape, 0);
+        Assert.False(ink.Active);
+        ink.Resize(1); // fora do modo, a roda não muda nada
+        Assert.Equal(0, ink.Size);
+    });
+
+    [Fact]
+    public void TheLaserStrokeFadesAndGoesAway() => Sta.Run(() =>
+    {
+        long now = 1_000_000;
+        using var ink = new ScreenInk(live: false) { Clock = () => now };
+        ink.SetActive(true);
+        Draw(ink, 10, 10, 60, 10); // sem a opção, fica
+        now += 60_000;
+        ink.FadeTick();
+        Assert.Single(ink.Strokes);
+
+        ink.FadeSeconds = 3;
+        Assert.Empty(ink.Strokes); // o que já passou do prazo some ao ligar
+        Draw(ink, 10, 10, 60, 10);
+        now += 1000;
+        Draw(ink, 10, 20, 60, 20);
+        now += 2000; // o 1º chegou aos 3 s
+        ink.FadeTick();
+        Assert.Equal([1.0, 1.0], ink.Opacities);
+        now += ScreenInk.FadeOutMs / 2;
+        ink.FadeTick();
+        Assert.Equal(0.5, ink.Opacities[0], 3);
+        Assert.Equal(1, ink.Opacities[1]);
+
+        ink.BeginCapture();
+        try
+        {
+            // Na gravação, o que está sumindo vai meio transparente.
+            var layer = Assert.Single(ScreenInk.Layers);
+            Assert.InRange(Pixel(layer, 35, 10).A, 100, 150);
+            Assert.Equal(255, Pixel(layer, 35, 20).A);
+            now += ScreenInk.FadeOutMs / 2;
+            ink.FadeTick();
+            Assert.Equal(new Point(10, 20), Assert.Single(ink.Strokes).Points[0]);
+            Assert.Equal(255, Pixel(Assert.Single(ScreenInk.Layers), 35, 20).A);
+
+            // Desligar a opção no meio: o que estava sumindo volta inteiro e fica.
+            now += 250 + ScreenInk.FadeOutMs / 4; // o 2º com 3,125 s
+            ink.FadeTick();
+            Assert.Equal(0.75, ink.Opacities[0], 3);
+            ink.FadeSeconds = 0;
+            Assert.Equal([1.0], ink.Opacities);
+            now += 60_000;
+            ink.FadeTick();
+            Assert.Single(ink.Strokes);
+        }
+        finally
+        {
+            ink.EndCapture();
+        }
     });
 
     [Fact]
     public void TheRecordingGetsTheDrawingAsALayer() => Sta.Run(() =>
     {
-        using var ink = new ScreenInk(live: false) { Enabled = true, Level = 2 };
-        Draw(ink, 20, 30, 120, 30, release: true);
+        using var ink = new ScreenInk(live: false) { Size = 3 };
+        Draw(ink, 20, 30, 120, 30);
         Assert.Empty(ScreenInk.Layers); // fora da gravação, nada
 
         ink.BeginCapture();
@@ -90,7 +176,7 @@ public class ScreenInkTests
             Assert.Equal((Red.B, Red.G, Red.R, (byte)255), (b, g, r, a));
             Assert.Equal(0, Pixel(layer, 70, layer.Bounds.Y).A); // fora do risco, transparente
 
-            Draw(ink, 20, 60, 120, 60, release: true);
+            Draw(ink, 20, 60, 120, 60);
             var both = Assert.Single(ScreenInk.Layers);
             Assert.True(both.Version > layer.Version);
             Assert.True(both.Bounds.Contains(70, 60));
@@ -101,19 +187,19 @@ public class ScreenInkTests
         {
             ink.EndCapture();
         }
-        Draw(ink, 20, 30, 120, 30, release: true);
+        Draw(ink, 20, 30, 120, 30);
         Assert.Empty(ScreenInk.Layers);
     });
 
     [Fact]
     public void TheFrameGrabberDrawsTheInkOverTheScreen() => Sta.Run(() =>
     {
-        using var ink = new ScreenInk(live: false) { Enabled = true, Level = 2 };
+        using var ink = new ScreenInk(live: false) { Size = 3 };
         ink.BeginCapture();
         try
         {
-            ink.SetHeld(true);
-            Assert.True(ink.PointerDown(null, new Point(2, 24), 2)); // 16 px de espessura
+            ink.SetActive(true);
+            Assert.True(ink.PointerDown(new Point(2, 24), 2)); // 16 px de espessura
             ink.PointerMove(new Point(62, 24));
             ink.PointerUp();
             Assert.Single(ScreenInk.Layers);
@@ -133,7 +219,7 @@ public class ScreenInkTests
             // Os riscos prontos fora da região e um em andamento dentro dela: a 2ª camada sozinha também entra.
             ink.Clear();
             Draw(ink, 300, 300, 400, 300);
-            Assert.True(ink.PointerDown(null, new Point(2, 24), 2));
+            Assert.True(ink.PointerDown(new Point(2, 24), 2));
             ink.PointerMove(new Point(62, 24));
             ink.PointerMove(new Point(62, 24));
             ink.PointerMove(new Point(62, 24));
@@ -172,20 +258,23 @@ public class ScreenInkTests
         surface.ShowLive(new FreehandAnnotation([new Point(1100, 700), new Point(1300, 700)], Red, 10));
         Assert.True(ColorAt(Render(surface, 200, 100), 75, 99).A > 0); // o em andamento, por cima
         surface.ShowLive(null);
-        surface.RemoveLast();
+        surface.SetOpacity(0, 0.5); // a caneta laser sumindo
+        Assert.InRange(ColorAt(Render(surface, 200, 100), 75, 50).A, 120, 135);
+        surface.RemoveAt(0);
         Assert.Equal(0, surface.Count);
         Assert.Equal(0, ColorAt(Render(surface, 200, 100), 75, 50).A);
         surface.Add(new FreehandAnnotation([new Point(1100, 600), new Point(1300, 600)], Red, 10));
         surface.Clear();
         Assert.Equal(0, surface.Count);
 
-        // A janela de verdade, criada sem aparecer: os cliques só deixam de passar com o Alt.
+        // A janela de verdade, criada sem aparecer: os cliques só deixam de passar no modo de desenho.
         using var ink = new ScreenInk(live: false);
         var window = new InkWindow(ink, new MonitorInfo(new PixelRect(-20000, -20000, 400, 300), new PixelRect(-20000, -20000, 400, 300), false, 1));
         try
         {
             window.Prepare(excluded: false);
             Assert.True(window.ClickThrough);
+            window.SetPen(Red, ScreenInk.Widths[3]);
             window.SetArmed(true);
             Assert.False(window.ClickThrough);
             window.SetArmed(false);
@@ -204,29 +293,60 @@ public class ScreenInkTests
     public void SettingsMenuAndDefaults()
     {
         var settings = new AppSettings();
-        Assert.False(settings.LiveDraw); // a leitura do Alt fica desligada de fábrica (antivírus, seção 27)
-        Assert.Equal((0, 1), (settings.LiveDrawColor, settings.LiveDrawSize));
-        Assert.Equal(["Ctrl+Shift+0"], settings.Hotkeys["drawClear"]);
-        Assert.Empty(settings.Hotkeys["drawToggle"]);
-        var fixedUp = AppSettings.Parse("""{ "liveDrawColor": 9, "liveDrawSize": -3 }""", out var rewrite);
+        Assert.Equal((0, ScreenInk.DefaultSize, 0), (settings.LiveDrawColor, settings.LiveDrawSize, settings.LiveDrawFade));
+        Assert.Equal(5, ScreenInk.Widths[ScreenInk.DefaultSize]); // a média da caneta do editor
+        Assert.Equal(["Ctrl+Shift+0"], settings.Hotkeys["drawToggle"]);
+        Assert.Empty(settings.Hotkeys["drawClear"]); // no modo, o Esc apaga
+        var fixedUp = AppSettings.Parse("""{ "liveDrawColor": 9, "liveDrawSize": -3, "liveDrawFade": 99 }""", out var rewrite);
         Assert.True(rewrite);
-        Assert.Equal((5, 0), (fixedUp.LiveDrawColor, fixedUp.LiveDrawSize));
-        Assert.Contains(MenuCommands.Tools, c => c.Command == "drawToggle" && !c.Capture);
+        Assert.Equal((5, 0, 60), (fixedUp.LiveDrawColor, fixedUp.LiveDrawSize, fixedUp.LiveDrawFade));
+        Assert.Contains(MenuCommands.Tools, c => c.Command == "drawToggle" && !c.Capture && c.Label == "Desenhar na tela");
         Assert.Contains(MenuCommands.Tools, c => c.Command == "drawClear" && !c.Capture);
-        Assert.Equal("Desligar o desenho na tela", MenuCommands.DrawLabel(true));
-        Assert.Equal("Desenhar na tela (Alt)", MenuCommands.DrawLabel(false));
+
+        // O arquivo da 2.2.0 (segurar Alt): o Ctrl+Shift+0 do apagar passa a ligar o modo, e a espessura acompanha.
+        var old = AppSettings.Parse("""{ "liveDraw": true, "liveDrawSize": 1, "hotkeys": { "drawToggle": [], "drawClear": ["Ctrl+Shift+0"] } }""", out var again);
+        Assert.True(again);
+        Assert.Equal(["Ctrl+Shift+0"], old.Hotkeys["drawToggle"]);
+        Assert.Empty(old.Hotkeys["drawClear"]);
+        Assert.Equal(5, ScreenInk.Widths[old.LiveDrawSize]);
+        Assert.DoesNotContain("liveDraw\"", old.ToJson());
+        // Atalhos que a pessoa trocou ficam como estão.
+        var mine = AppSettings.Parse("""{ "liveDraw": false, "hotkeys": { "drawToggle": ["Ctrl+Alt+D"], "drawClear": ["Ctrl+Shift+0"] } }""", out _);
+        Assert.Equal(["Ctrl+Alt+D"], mine.Hotkeys["drawToggle"]);
+        Assert.Equal(["Ctrl+Shift+0"], mine.Hotkeys["drawClear"]);
     }
 
-    /// <summary>Um risco reto com o Alt seguro; com <paramref name="release"/>, solta o Alt depois.</summary>
-    private static void Draw(ScreenInk ink, double x1, double y1, double x2, double y2, bool release = false)
+    [Fact]
+    public void ThePointerIsADotOfThePenColorAndSize() => Sta.Run(() =>
     {
-        ink.SetHeld(true);
-        Assert.True(ink.PointerDown(null, new Point(x1, y1), 1));
+        var pixels = InkCursor.Pixels(Red, 16, out var size);
+        Assert.True(size % 2 == 1 && size >= 16 + 3, $"{size}");
+        var hot = size / 2; // o ponto do mouse: o meio do ponto
+        Assert.Equal((Red.B, Red.G, Red.R, (byte)255), At(pixels, size, hot, hot));
+        Assert.Equal((Red.B, Red.G, Red.R, (byte)255), At(pixels, size, hot + 6, hot));
+        Assert.Equal((255, 255, 255, 255), At(pixels, size, hot + 9, hot)); // o anel branco em volta do vermelho
+        Assert.Equal(0, At(pixels, size, 0, 0).A);
+        var white = InkCursor.Pixels(EditorPalette.Swatches[5], 16, out _);
+        Assert.True(At(white, size, hot + 9, hot).R < 80); // na caneta branca, o anel é escuro
+        InkCursor.Pixels(Red, 2, out var small);
+        Assert.Equal(15, small); // nunca menor que 15 × 15
+        Assert.NotEqual(System.Windows.Input.Cursors.Pen, InkCursor.For(Red, 16)); // o .cur carrega no WPF
+
+        static (byte B, byte G, byte R, byte A) At(byte[] p, int side, int x, int y)
+        {
+            var i = (y * side + x) * 4;
+            return (p[i], p[i + 1], p[i + 2], p[i + 3]);
+        }
+    });
+
+    /// <summary>Um risco reto no modo de desenho (liga o modo se precisar).</summary>
+    private static void Draw(ScreenInk ink, double x1, double y1, double x2, double y2)
+    {
+        ink.SetActive(true);
+        Assert.True(ink.PointerDown(new Point(x1, y1), 1));
         for (var t = 0.1; t <= 1.0001; t += 0.1)
             ink.PointerMove(new Point(x1 + (x2 - x1) * t, y1 + (y2 - y1) * t));
         ink.PointerUp();
-        if (release)
-            ink.SetHeld(false);
     }
 
     private static (byte B, byte G, byte R, byte A) Pixel(InkLayer layer, int x, int y)
