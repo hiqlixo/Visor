@@ -8,21 +8,21 @@ Lembrete: se outro programa já usa o PrtSc, os atalhos do Visor são Ctrl+Shift
 
 ---
 
-## ⭐ Novidades de 01/12: desenhar na tela segurando Alt (versão 2.2.0; teste estas primeiro)
+## ⭐ Novidades de 02/12: desenhar na tela por um atalho (versão 2.3.0; teste estas primeiro)
 
-- [ ] Bandeja → **"Desenhar na tela (Alt)"** (ou Configurações → Desenhar na tela): aparece o aviso de como usar, e o item da bandeja passa a "Desligar o desenho na tela".
-- [ ] **Segure o Alt esquerdo e arraste** sobre o Chrome, o Explorer e a área de trabalho: o risco aparece e fica depois de soltar. O ponteiro vira uma caneta com o Alt seguro.
-- [ ] Com o **Alt solto**, clique, role e digite nos programas por baixo do desenho: tudo funciona normal, como se o desenho não estivesse lá.
-- [ ] **Menus:** risque no Bloco de Notas, no Explorer e no Chrome e solte o Alt. O menu do programa **não** deve abrir (nem a barra de menus, nem o ⋮ do Chrome). Solte o Alt sem riscar: aí o menu abre, como sempre.
-- [ ] **Alt+Tab** continua normal, com e sem desenho na tela.
-- [ ] **Alt + clique direito** desfaz o último risco; **Ctrl+Shift+0** apaga tudo.
-- [ ] AltGr (digitar / ? ° no ABNT2) não liga o desenho.
+- [ ] **Ctrl+Shift+0** liga o modo: o ponteiro vira um ponto vermelho (na primeira vez, aparece o aviso das teclas). Arraste sobre o Chrome, o Explorer e a área de trabalho: o risco aparece.
+- [ ] **Ctrl+Shift+0** de novo (ou o **clique direito**) desliga: o desenho fica, e clicar, rolar e digitar nos programas por baixo funciona normal.
+- [ ] O Alt voltou ao normal: Alt sozinho abre o menu dos programas, **Alt+Tab** e Alt + clique (VS Code) funcionam.
+- [ ] No modo: **Ctrl+Z** desfaz o último risco (segurando, vários); **Esc** apaga tudo; **Esc** de novo, sem nada, sai do modo.
+- [ ] No modo: **1 a 6** trocam a cor (o ponto do ponteiro muda de cor) e a **roda do mouse** muda a espessura (o ponto cresce e diminui), com qualquer programa na frente.
+- [ ] Fora do modo, Esc, Ctrl+Z e os números voltam para os programas (desfazer no Bloco de Notas, por exemplo).
+- [ ] Configurações → **Apagar sozinho (caneta laser)** em 3 s: cada risco some sozinho 3 s depois de pronto, esmaecendo.
+- [ ] A cor e a espessura trocadas no modo aparecem nas Configurações depois (ficam gravadas).
 - [ ] O traço acompanha o mouse sem atraso no monitor de 360 Hz? Risque rápido e devagar.
-- [ ] Faça um print (Ctrl+Shift+2) com o desenho: ele está na imagem.
-- [ ] **Grave um GIF** e risque durante a gravação: os riscos aparecem no arquivo, inclusive o que está sendo feito.
+- [ ] Faça um print (Ctrl+Shift+2) com o desenho, **com o modo ligado**: o modo desliga, o desenho está na imagem, e o Esc cancela a seleção sem apagar o desenho.
+- [ ] Sair do modo pelo clique direito em cima do Explorer ou do Chrome: o menu de contexto deles **não** abre.
+- [ ] **Grave um GIF** e risque durante a gravação (com o modo ligado): os riscos aparecem no arquivo, inclusive o que está sendo feito e o da caneta laser sumindo.
 - [ ] Compartilhe a tela no Meet ou no Teams e risque: quem assiste vê o desenho.
-- [ ] Configurações → **Cor do desenho** e **Espessura do desenho** valem no próximo risco.
-- [ ] Desligar pela bandeja apaga o desenho, e o Alt volta ao normal (Alt + clique no VS Code, por exemplo).
 
 ## ⭐ Novidades de 01/12: gravar a tela em GIF e vídeo (versão 2.1.0; teste estas primeiro)
 

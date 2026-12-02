@@ -103,17 +103,16 @@ internal sealed class AppSettings
     public bool RecordCursor { get; set; } = true;
 
     /// <summary>
-    /// Desenhar na tela segurando o Alt esquerdo (o risco fica por cima de tudo até ser apagado com o atalho drawClear).
-    /// Desligado de fábrica: ligado, o app lê o estado do Alt a cada 15 ms, e com o Alt seguro o Alt + clique dos
-    /// outros programas vira desenho.
+    /// Cor do desenho na tela (o modo do atalho drawToggle): 0 a 5, as cores do editor (vermelho, amarelo, verde,
+    /// azul, preto, branco). As teclas 1 a 6 no modo trocam e gravam aqui.
     /// </summary>
-    public bool LiveDraw { get; set; }
-
-    /// <summary>Cor do desenho na tela: 0 a 5, as cores do editor (vermelho, amarelo, verde, azul, preto, branco).</summary>
     public int LiveDrawColor { get; set; }
 
-    /// <summary>Espessura do desenho na tela: 0 fina, 1 média (o padrão), 2 grossa.</summary>
-    public int LiveDrawSize { get; set; } = 1;
+    /// <summary>Espessura do desenho na tela: um índice de <see cref="Ink.ScreenInk.Widths"/> (2 = 5 DIPs, o padrão); a roda no modo troca e grava aqui.</summary>
+    public int LiveDrawSize { get; set; } = Ink.ScreenInk.DefaultSize;
+
+    /// <summary>Segundos até um risco do desenho na tela sumir sozinho, como a caneta laser; 0 (o padrão) = fica até apagar.</summary>
+    public int LiveDrawFade { get; set; }
 
     /// <summary>Espera das capturas com atraso.</summary>
     public int DelaySeconds { get; set; } = 3;
@@ -128,8 +127,8 @@ internal sealed class AppSettings
     /// Ação → atalhos. Ações: area, fullscreen, repeatArea, areaDelayed, fullscreenDelayed,
     /// ocr, colorPicker, measure, pinArea, scrollCapture, activeWindow, recordGif e recordVideo (gravar a tela; o atalho
     /// de novo para), paste (abrir a imagem copiada),
-    /// editLast (editar a última captura), drawToggle (ligar ou desligar o desenho na tela) e drawClear (apagar o desenho;
-    /// só fica registrado com o desenho ligado). Ex.: "Ctrl+Shift+1", "PrintScreen", "Alt+F9". Lista vazia = sem atalho.
+    /// editLast (editar a última captura), drawToggle (liga e desliga o modo de desenho na tela) e drawClear (apagar o
+    /// desenho; no modo, o Esc também apaga). Ex.: "Ctrl+Shift+1", "PrintScreen", "Alt+F9". Lista vazia = sem atalho.
     /// </summary>
     public Dictionary<string, string[]> Hotkeys { get; set; } = DefaultHotkeys();
 
@@ -202,6 +201,7 @@ internal sealed class AppSettings
         foreach (var (action, keys) in DefaultHotkeys())
             rewrite |= hotkeys.TryAdd(action, keys);
         settings.Hotkeys = hotkeys;
+        rewrite |= FromAltDrawing(json, settings);
         var tools = new Dictionary<string, string[]>(settings.ToolKeys ?? new(), StringComparer.OrdinalIgnoreCase);
         rewrite |= Editor.EditorShortcuts.Repair(tools);
         settings.ToolKeys = tools;
@@ -217,7 +217,8 @@ internal sealed class AppSettings
         settings.RecordGifFps = Math.Clamp(settings.RecordGifFps, 5, 50);
         settings.RecordVideoFps = Math.Clamp(settings.RecordVideoFps, 10, 60);
         settings.LiveDrawColor = Math.Clamp(settings.LiveDrawColor, 0, Editor.EditorPalette.Swatches.Length - 1);
-        settings.LiveDrawSize = Math.Clamp(settings.LiveDrawSize, 0, Editor.EditorPalette.Stroke.Length - 1);
+        settings.LiveDrawSize = Math.Clamp(settings.LiveDrawSize, 0, Ink.ScreenInk.Widths.Length - 1);
+        settings.LiveDrawFade = Math.Clamp(settings.LiveDrawFade, 0, 60);
         if (settings.EditorClose is not (CloseCopy or CloseCopyAndSave or CloseAsk))
         {
             settings.EditorClose = CloseCopy;
@@ -244,6 +245,26 @@ internal sealed class AppSettings
     }
 
     /// <summary>O arquivo não tem alguma das opções atuais (foi criado por uma versão anterior).</summary>
+    /// <summary>
+    /// O arquivo da 2.2.0 (desenho segurando Alt, com a chave "liveDraw"): o Ctrl+Shift+0 de fábrica do apagar passa
+    /// a ligar o modo, e as três espessuras de antes (3, 5 e 8) viram as mesmas da lista nova.
+    /// </summary>
+    private static bool FromAltDrawing(string json, AppSettings settings)
+    {
+        using var document = JsonDocument.Parse(json, new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true });
+        if (document.RootElement.ValueKind != JsonValueKind.Object || !document.RootElement.TryGetProperty("liveDraw", out _))
+            return false;
+        var hotkeys = settings.Hotkeys;
+        if (hotkeys.TryGetValue("drawToggle", out var toggle) && toggle.Length == 0
+            && hotkeys.TryGetValue("drawClear", out var clear) && clear is ["Ctrl+Shift+0"])
+        {
+            hotkeys["drawToggle"] = clear;
+            hotkeys["drawClear"] = [];
+        }
+        settings.LiveDrawSize = Math.Clamp(settings.LiveDrawSize, 0, 2) + 1;
+        return true;
+    }
+
     private static bool HasMissingOptions(string json)
     {
         using var document = JsonDocument.Parse(json, new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true });
@@ -285,8 +306,8 @@ internal sealed class AppSettings
         // Ctrl+Shift+V seria o natural, mas em muitos programas é "colar sem formatação".
         ["paste"] = ["Ctrl+Shift+8"],
         ["editLast"] = ["Ctrl+Shift+9"],
-        ["drawToggle"] = [],
-        // Continua o Ctrl+Shift+1 a 9 do app; só fica registrado com o desenho na tela ligado.
-        ["drawClear"] = ["Ctrl+Shift+0"],
+        // Continua o Ctrl+Shift+1 a 9 do app. No modo, o Esc apaga tudo.
+        ["drawToggle"] = ["Ctrl+Shift+0"],
+        ["drawClear"] = [],
     };
 }
