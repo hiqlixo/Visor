@@ -142,7 +142,7 @@ public class ScreenInkTests
             Assert.Equal(255, Pixel(Assert.Single(ScreenInk.Layers), 35, 20).A);
 
             // Desligar a opção no meio: o que estava sumindo volta inteiro e fica.
-            now += 250 + ScreenInk.FadeOutMs / 4; // o 2º com 3,125 s
+            now += 500 + ScreenInk.FadeOutMs / 4; // o 2º, com 2,5 s até aqui, passa a 3,125 s
             ink.FadeTick();
             Assert.Equal(0.75, ink.Opacities[0], 3);
             ink.FadeSeconds = 0;
