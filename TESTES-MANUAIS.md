@@ -19,7 +19,8 @@ Lembrete: se outro programa já usa o PrtSc, os atalhos do Visor são Ctrl+Shift
 - [ ] Configurações → **Apagar sozinho (caneta laser)** em 3 s: cada risco some sozinho 3 s depois de pronto, esmaecendo.
 - [ ] A cor e a espessura trocadas no modo aparecem nas Configurações depois (ficam gravadas).
 - [ ] O traço acompanha o mouse sem atraso no monitor de 360 Hz? Risque rápido e devagar.
-- [ ] Faça um print (Ctrl+Shift+2) com o desenho: ele está na imagem.
+- [ ] Faça um print (Ctrl+Shift+2) com o desenho, **com o modo ligado**: o modo desliga, o desenho está na imagem, e o Esc cancela a seleção sem apagar o desenho.
+- [ ] Sair do modo pelo clique direito em cima do Explorer ou do Chrome: o menu de contexto deles **não** abre.
 - [ ] **Grave um GIF** e risque durante a gravação (com o modo ligado): os riscos aparecem no arquivo, inclusive o que está sendo feito e o da caneta laser sumindo.
 - [ ] Compartilhe a tela no Meet ou no Teams e risque: quem assiste vê o desenho.
 

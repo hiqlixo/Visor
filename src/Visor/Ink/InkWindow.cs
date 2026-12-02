@@ -25,6 +25,7 @@ internal sealed class InkWindow : Window
     private Cursor _pen = Cursors.Pen;
     private (Color Color, double Width)? _penStyle;
     private bool _armed;
+    private bool _exitOnRelease;    // o clique direito apertado: sai do modo ao soltar
 
     public InkWindow(ScreenInk owner, MonitorInfo monitor)
     {
@@ -66,7 +67,7 @@ internal sealed class InkWindow : Window
 
         _root.MouseLeftButtonDown += (_, e) =>
         {
-            if (_owner.PointerDown(ToScreen(e.GetPosition(_root)), Scale))
+            if (!_exitOnRelease && _owner.PointerDown(ToScreen(e.GetPosition(_root)), Scale))
                 _root.CaptureMouse();
             e.Handled = true;
         };
@@ -77,21 +78,35 @@ internal sealed class InkWindow : Window
         };
         _root.MouseLeftButtonUp += (_, e) =>
         {
-            if (_root.IsMouseCaptured)
+            if (_root.IsMouseCaptured && !_exitOnRelease)
             {
                 _owner.PointerMove(ToScreen(e.GetPosition(_root)));
                 _root.ReleaseMouseCapture(); // termina o risco no LostMouseCapture
             }
             e.Handled = true;
         };
-        _root.LostMouseCapture += (_, _) => _owner.PointerUp();
-        // O clique direito sai do modo (os riscos ficam); o soltar não abre o menu de nada.
+        _root.LostMouseCapture += (_, _) =>
+        {
+            _exitOnRelease = false; // o mouse foi tirado por outra janela: fica no modo
+            _owner.PointerUp();
+        };
+        // O clique direito sai do modo (os riscos ficam), mas só ao soltar: saindo no apertar, a janela já deixaria os
+        // cliques passarem, e o soltar iria para o programa de baixo e abriria o menu dele.
         _root.MouseRightButtonDown += (_, e) =>
         {
-            _owner.SetActive(false);
+            if (!_root.IsMouseCaptured && _root.CaptureMouse())
+                _exitOnRelease = true;
             e.Handled = true;
         };
-        _root.MouseRightButtonUp += (_, e) => e.Handled = true;
+        _root.MouseRightButtonUp += (_, e) =>
+        {
+            e.Handled = true;
+            if (!_exitOnRelease)
+                return;
+            _exitOnRelease = false;
+            _root.ReleaseMouseCapture();
+            _owner.SetActive(false);
+        };
         // A roda chega à janela sob o mouse mesmo sem foco ("Rolar janelas inativas", ligado de fábrica no Windows).
         _root.MouseWheel += (_, e) =>
         {

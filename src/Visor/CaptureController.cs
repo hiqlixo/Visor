@@ -68,6 +68,9 @@ internal sealed class CaptureController(AppSettings settings, AppState state, Tr
         _busy = true;
         try
         {
+            // O modo de desenho na tela sai antes de qualquer captura (os riscos ficam e saem na imagem): ligado, ele
+            // tem o Esc (que cancela a seleção e a rolagem) e a janela dele pegaria o encaixe da seleção.
+            Ink.ScreenInk.Current?.SetActive(false);
             RememberProgram();
             WarnIfHdr();
             if (DisplayState.IsFullScreenGame())
