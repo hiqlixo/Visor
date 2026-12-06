@@ -104,7 +104,7 @@ internal sealed class EditorCanvas : FrameworkElement
         }
     }
 
-    /// <summary>Quadro de um GIF animado mostrado no lugar da imagem base (só enquanto ela não é editada).</summary>
+    /// <summary>Mostrada no lugar da imagem base (a prévia dos ajustes).</summary>
     public BitmapSource? LiveFrame
     {
         get => _liveFrame;
@@ -114,6 +114,30 @@ internal sealed class EditorCanvas : FrameworkElement
             InvalidateVisual();
         }
     }
+
+    /// <summary>
+    /// Num GIF animado, o quadro mostrado: a base é ele, e só as anotações que aparecem nele são desenhadas e
+    /// respondem ao mouse.
+    /// </summary>
+    public int FrameIndex
+    {
+        get => _frameIndex;
+        set
+        {
+            if (_frameIndex == value)
+                return;
+            _frameIndex = value;
+            // A selecionada que não aparece no quadro novo sai da seleção (ficaria com alças sobre nada).
+            if (_selection.Any(i => i < _document.Annotations.Count && !Shown(_document.Annotations[i])))
+                SelectMany([.. _selection.Where(i => i < _document.Annotations.Count && Shown(_document.Annotations[i]))]);
+            InvalidateVisual();
+        }
+    }
+
+    private int _frameIndex;
+
+    /// <summary>A anotação aparece no quadro mostrado (numa imagem parada, sempre).</summary>
+    private bool Shown(Annotation annotation) => !_document.IsAnimated || annotation.ShowsOn(_frameIndex);
 
     /// <summary>Proporção do recorte (largura ÷ altura, deitado); null = livre.</summary>
     public double? CropRatio { get; set; }
@@ -258,7 +282,7 @@ internal sealed class EditorCanvas : FrameworkElement
         SelectMany(_selection.Contains(index) ? _selection.Where(i => i != index) : [.. _selection, index]);
 
     /// <summary>Ctrl+A: todas as anotações.</summary>
-    public void SelectAll() => SelectMany(Enumerable.Range(0, _document.Annotations.Count));
+    public void SelectAll() => SelectMany(Enumerable.Range(0, _document.Annotations.Count).Where(i => Shown(_document.Annotations[i])));
 
     /// <summary>Desmarca o trecho (Esc, outra ferramenta, uma edição).</summary>
     public void ClearArea()
@@ -343,6 +367,8 @@ internal sealed class EditorCanvas : FrameworkElement
             if (i == HiddenIndex)
                 continue;
             var annotation = annotations[i];
+            if (!Shown(annotation))
+                continue;
             if (_duplicating && _selection.Contains(i))
             {
                 // Alt + arrastar: os originais ficam, e as cópias vão por cima de tudo, como ao colar.
@@ -379,7 +405,7 @@ internal sealed class EditorCanvas : FrameworkElement
                 DrawSelection(overlay, shape, k, handles: selectedShapes.Count == 1);
             if (_pick is not null)
                 DrawPick(overlay, crop, _pickArea, k);
-        }, _liveFrame);
+        }, _liveFrame, _frameIndex);
         dc.Pop();
     }
 
@@ -853,7 +879,7 @@ internal sealed class EditorCanvas : FrameworkElement
         var tolerance = 4 / DipsPerPixel;
         for (var i = _document.Annotations.Count - 1; i >= 0; i--)
         {
-            if (_document.Annotations[i].HitTest(p, tolerance))
+            if (Shown(_document.Annotations[i]) && _document.Annotations[i].HitTest(p, tolerance))
                 return i;
         }
         return null;

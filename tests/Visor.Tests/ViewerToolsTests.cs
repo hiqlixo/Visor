@@ -117,7 +117,7 @@ public class ViewerToolsTests
     }
 
     [Fact]
-    public void AnimatedGifsPlayUntilEdited()
+    public void AnimatedGifsKeepPlayingWhenEdited()
     {
         Sta.Run(() =>
         {
@@ -126,28 +126,33 @@ public class ViewerToolsTests
 
             var loaded = ImageFiles.Load(file);
             var animation = Assert.IsType<GifAnimation>(loaded.Animation);
-            Assert.Equal(3, animation.Frames.Length);
+            Assert.Equal(3, animation.Count);
             Assert.Equal([TimeSpan.FromMilliseconds(200), TimeSpan.FromMilliseconds(100), TimeSpan.FromMilliseconds(50)], animation.Delays);
             Assert.Equal((4, 4), (loaded.Pixels.Width, loaded.Pixels.Height));
-            Assert.Equal((255, 0, 0, 255), Bgra(animation.Frames[0], 3, 3));
-            Assert.Equal((0, 255, 0, 255), Bgra(animation.Frames[1], 3, 3)); // quadro pequeno no canto
-            Assert.Equal((255, 0, 0, 255), Bgra(animation.Frames[1], 0, 0)); // o resto continua do anterior
-            Assert.Equal(0, Bgra(animation.Frames[2], 3, 3).A);               // "apagar" do quadro 2: fica transparente
-            Assert.Equal((0, 0, 255, 255), Bgra(animation.Frames[2], 0, 0));
-            Assert.Equal((255, 0, 0, 255), Bgra(animation.Frames[2], 1, 1));
-            Assert.False(loaded.Pixels.HasAlpha); // a imagem do documento é o primeiro quadro, todo vermelho
+            Assert.Equal((255, 0, 0, 255), Bgra(animation.Bitmap(0), 3, 3));
+            Assert.Equal((0, 255, 0, 255), Bgra(animation.Bitmap(1), 3, 3)); // quadro pequeno no canto
+            Assert.Equal((255, 0, 0, 255), Bgra(animation.Bitmap(1), 0, 0)); // o resto continua do anterior
+            Assert.Equal(0, Bgra(animation.Bitmap(2), 3, 3).A);               // "apagar" do quadro 2: fica transparente
+            Assert.Equal((0, 0, 255, 255), Bgra(animation.Bitmap(2), 0, 0));
+            Assert.Equal((255, 0, 0, 255), Bgra(animation.Bitmap(2), 1, 1));
+            // Um quadro com transparência faz a animação inteira transparente (o fundo xadrez não pisca de um quadro para o outro).
+            Assert.True(loaded.Pixels.HasAlpha);
 
             var window = Offscreen(EditorWindow.Create(loaded));
             try
             {
                 Assert.True(window.IsAnimating);
+                Assert.True(window.Document.IsAnimated);
                 // O timer pode já ter avançado enquanto a janela abria: confere só que passa ao seguinte.
-                var shown = Array.IndexOf(animation.Frames, window.Surface.LiveFrame ?? animation.Frames[0]);
+                var shown = window.CurrentFrame;
                 window.StepAnimation();
-                Assert.Same(animation.Frames[(shown + 1) % 3], window.Surface.LiveFrame);
-                window.HandleKeyPress(Key.R, ModifierKeys.Control); // editar para a animação
-                Assert.False(window.IsAnimating);
-                Assert.Null(window.Surface.LiveFrame);
+                Assert.Equal((shown + 1) % 3, window.CurrentFrame);
+                Assert.Equal(window.CurrentFrame, window.Surface.FrameIndex);
+                window.HandleKeyPress(Key.R, ModifierKeys.Control); // girar vale para todos os quadros, e continua tocando
+                Assert.True(window.IsAnimating);
+                Assert.Equal(3, window.Document.FrameCount);
+                // O verde do canto de baixo à direita, girado no sentido do relógio, vai para o canto de baixo à esquerda.
+                Assert.Equal(((byte)0, (byte)255, (byte)0), PixelAt(window.Document.FramePixels(1), 0, 3));
             }
             finally
             {
@@ -310,7 +315,7 @@ public class ViewerToolsTests
         return ((BitmapMetadata)frame.Metadata).ContainsQuery("/app1/ifd/{ushort=274}");
     }
 
-    private static (int R, int G, int B, int A) Bgra(BitmapSource image, int x, int y)
+    internal static (int R, int G, int B, int A) Bgra(BitmapSource image, int x, int y)
     {
         var pixel = new byte[4];
         new FormatConvertedBitmap(image, PixelFormats.Bgra32, null, 0).CopyPixels(new Int32Rect(x, y, 1, 1), pixel, 4, 0);
@@ -321,7 +326,7 @@ public class ViewerToolsTests
     /// GIF de 4×4 com três quadros: tudo vermelho (200 ms); verde 2×2 no canto de baixo, que depois
     /// é apagado (atraso 0, vira 100 ms); azul 1×1 no canto de cima (50 ms).
     /// </summary>
-    private static byte[] MakeGif()
+    internal static byte[] MakeGif()
     {
         var gif = new List<byte>();
         void Add(params byte[] bytes) => gif.AddRange(bytes);

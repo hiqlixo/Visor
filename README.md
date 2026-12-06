@@ -65,12 +65,13 @@ Um quadro sem bordas para organizar ideias em volta das capturas, no espírito d
 ![Uma foto aberta no visualizador, com o painel de informações](docs/imagens/visualizador.png)
 
 - Abre qualquer imagem do PC (PNG, JPEG, GIF animado, WebP, HEIC, AVIF, JPEG XL) e percorre a pasta com ← e →.
+- GIF animado continua tocando enquanto você edita: a barra de quadros embaixo apaga, duplica, inverte e muda o tempo de cada quadro, e cada anotação pode aparecer em todos os quadros ou só em alguns. Salvar como .gif grava todos.
 - Gira JPEG sem perder qualidade; ajustes (automático, brilho, contraste, modo Documento); informações da foto e remover a localização.
 - Cada formato tem o próprio ícone, que o Windows mostra nos arquivos dos tipos em que o Visor é o app padrão (Configurações → Aplicativos → Aplicativos padrão → Visor):
 
 ![Os ícones de PNG, JPG, GIF, WebP, HEIC, HEIF, AVIF, JPEG XL, BMP, TIFF e ICO](docs/imagens/icones.png)
 
-- **Espaço pré-visualiza**, como o Quick Look do Mac: com um arquivo selecionado no Explorer ou na área de trabalho, Espaço mostra a imagem (GIF animado também), o PDF ou o texto sem abrir nenhum programa, e as setas passam para o próximo; Espaço ou Esc fecha, Enter abre. Outros arquivos mostram a miniatura do Windows, o tipo e o tamanho. Vale também nas capturas recentes (a que está sob o mouse) e no converter/PDF. No Explorer vem desligado: ligue em Configurações → Sistema.
+- **Espaço pré-visualiza**, como o Quick Look do Mac: com um arquivo selecionado no Explorer ou na área de trabalho, Espaço mostra a imagem (GIF animado também), o vídeo (toca ali mesmo), o PDF ou o texto sem abrir nenhum programa, e as setas passam para o próximo; Espaço ou Esc fecha, Enter abre. Outros arquivos mostram a miniatura do Windows, o tipo e o tamanho. Vale também nas capturas recentes (a que está sob o mouse) e no converter/PDF. No Explorer vem desligado: ligue em Configurações → Sistema.
 - Converte várias imagens de uma vez e junta em PDF (também pelo "Enviar para" do Explorer):
 
 ![Converter ou juntar várias imagens em PDF](docs/imagens/lote.png)

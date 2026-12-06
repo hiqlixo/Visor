@@ -33,6 +33,13 @@ internal sealed class PreviewWindow : DarkDialog
     private readonly TextBlock _pageText = new() { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 8, 0), FontSize = 12.5 };
     private readonly Button _open1;
     private readonly DispatcherTimer _animation = new();
+    private readonly DispatcherTimer _clock = new() { Interval = TimeSpan.FromMilliseconds(200) };
+    private MediaElement? _media;   // o vídeo tocando
+    private Slider? _seek;
+    private TextBlock? _time;
+    private TextBlock? _playGlyph;
+    private bool _mediaPlaying;
+    private bool _seeking;
     private readonly (int X, int Y)? _near;
     private object _source;
     private Func<string, int, string?>? _step;
@@ -86,6 +93,7 @@ internal sealed class PreviewWindow : DarkDialog
         Content = _root;
 
         _animation.Tick += (_, _) => NextFrame();
+        _clock.Tick += (_, _) => UpdateClock();
         PreviewKeyDown += OnKey;
         MouseDoubleClick += (_, e) =>
         {
@@ -96,6 +104,7 @@ internal sealed class PreviewWindow : DarkDialog
         {
             _closed = true;
             _animation.Stop();
+            StopVideo();
             if (_open == this)
                 _open = null;
         };
@@ -223,6 +232,7 @@ internal sealed class PreviewWindow : DarkDialog
     {
         _content = content;
         _animation.Stop();
+        StopVideo(); // solta o arquivo (senão a Lixeira e o Explorer não conseguem mexer nele)
         _page = 0;
         _details.Text = content.Details;
         _details.ToolTip = content.Path;
@@ -269,12 +279,178 @@ internal sealed class PreviewWindow : DarkDialog
                     _animation.Start();
                 }
                 break;
+            case PreviewKind.Video:
+                _body.Child = VideoView(content);
+                // O tamanho do vídeo (pixel por pixel na escala do monitor) até caber; sem ele, 16:9.
+                double videoWidth = content.Video is { Width: > 0 } v ? v.Width / s : 960, videoHeight = content.Video is { Height: > 0 } h ? h.Height / s : 540;
+                var scale = Math.Min(1, Math.Min(maxWidth / videoWidth, (maxHeight - VideoBarHeight) / videoHeight));
+                (width, height) = (Math.Max(MinWidth, videoWidth * scale), Math.Max(MinHeight - HeaderHeight, videoHeight * scale + VideoBarHeight));
+                break;
             default:
                 _body.Child = OtherView(content);
                 (width, height) = (480, 360);
                 break;
         }
         Resize(width, height);
+    }
+
+    private const double VideoBarHeight = 40;
+
+    /// <summary>
+    /// O vídeo, em laço, com a barra de baixo: tocar e parar, a posição (arrastar pula) e o tempo. A miniatura do
+    /// Explorer fica atrás até o vídeo abrir; se o Windows não conseguir tocar (formato sem codec, Windows N sem o
+    /// Media Feature Pack), ela fica, com o motivo.
+    /// </summary>
+    private FrameworkElement VideoView(PreviewContent content)
+    {
+        var stage = new Grid { Background = Brushes.Black };
+        if (content.Picture is { } poster)
+        {
+            var image = new Image { Source = poster, Stretch = Stretch.Uniform };
+            RenderOptions.SetBitmapScalingMode(image, BitmapScalingMode.HighQuality);
+            stage.Children.Add(image);
+        }
+        var media = new MediaElement
+        {
+            LoadedBehavior = MediaState.Manual,
+            UnloadedBehavior = MediaState.Close,
+            Stretch = Stretch.Uniform,
+            ScrubbingEnabled = true,
+            Volume = 0.8,
+            Opacity = 0, // aparece quando abrir (a miniatura fica por baixo até lá)
+        };
+        var problem = new TextBlock
+        {
+            Foreground = Brushes.White,
+            Background = new SolidColorBrush(Color.FromArgb(0xCC, 0x10, 0x10, 0x10)),
+            Padding = new Thickness(10, 6, 10, 6),
+            TextWrapping = TextWrapping.Wrap,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Bottom,
+            Margin = new Thickness(16),
+            Visibility = Visibility.Collapsed,
+        };
+        stage.Children.Add(media);
+        stage.Children.Add(problem);
+        stage.MouseLeftButtonUp += (_, _) => ToggleVideo();
+
+        _playGlyph = new TextBlock { Text = "\uE769", FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = 14 };
+        var play = MakeButton("", ToggleVideo, accent: false);
+        play.Content = _playGlyph;
+        play.ToolTip = "Tocar ou parar (K ou clique no vídeo)";
+        play.VerticalAlignment = VerticalAlignment.Center;
+        _time = new TextBlock { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 4, 0), FontSize = 12, Foreground = Theme.Dim, MinWidth = 90, TextAlignment = TextAlignment.Right };
+        _seek = new Slider { Minimum = 0, Maximum = 1, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 0, 0), IsMoveToPointEnabled = true };
+        _seek.PreviewMouseLeftButtonDown += (_, _) => _seeking = true;
+        _seek.PreviewMouseLeftButtonUp += (_, _) =>
+        {
+            _seeking = false;
+            SeekTo(TimeSpan.FromSeconds(_seek.Value));
+        };
+        _seek.ValueChanged += (_, _) =>
+        {
+            if (_seeking)
+                SeekTo(TimeSpan.FromSeconds(_seek.Value));
+        };
+        var bar = new DockPanel { Height = VideoBarHeight, Margin = new Thickness(10, 0, 12, 0) };
+        DockPanel.SetDock(play, Dock.Left);
+        DockPanel.SetDock(_time, Dock.Right);
+        bar.Children.Add(play);
+        bar.Children.Add(_time);
+        bar.Children.Add(_seek);
+
+        media.MediaOpened += (_, _) =>
+        {
+            media.Opacity = 1;
+            if (media.NaturalDuration.HasTimeSpan)
+                _seek.Maximum = Math.Max(0.1, media.NaturalDuration.TimeSpan.TotalSeconds);
+            UpdateClock();
+        };
+        media.MediaEnded += (_, _) =>
+        {
+            media.Position = TimeSpan.Zero; // em laço, como o Quick Look
+            media.Play();
+        };
+        media.MediaFailed += (_, e) =>
+        {
+            Log.Warn($"Pré-visualização: não deu para tocar {content.Path}: {e.ErrorException?.Message}");
+            problem.Text = $"Não deu para tocar o vídeo aqui ({e.ErrorException?.Message ?? "formato não suportado"}). Enter abre no programa padrão.";
+            problem.Visibility = Visibility.Visible;
+            _mediaPlaying = false;
+            _clock.Stop();
+        };
+        _media = media;
+        media.Source = new Uri(content.Path);
+        media.Play();
+        _mediaPlaying = true;
+        _clock.Start();
+
+        var layout = new DockPanel();
+        DockPanel.SetDock(bar, Dock.Bottom);
+        layout.Children.Add(bar);
+        layout.Children.Add(stage);
+        return layout;
+    }
+
+    /// <summary>Tocando o vídeo (para os testes).</summary>
+    internal bool VideoPlaying => _media is not null && _mediaPlaying;
+
+    internal void ToggleVideo()
+    {
+        if (_media is not { } media)
+            return;
+        if (_mediaPlaying)
+            media.Pause();
+        else
+            media.Play();
+        _mediaPlaying = !_mediaPlaying;
+        if (_playGlyph is not null)
+            _playGlyph.Text = _mediaPlaying ? "\uE769" : "\uE768";
+    }
+
+    private void SeekTo(TimeSpan position)
+    {
+        if (_media is not { } media)
+            return;
+        media.Position = position;
+        UpdateClock();
+    }
+
+    private void SeekBy(double seconds)
+    {
+        if (_media is not { } media)
+            return;
+        var max = media.NaturalDuration.HasTimeSpan ? media.NaturalDuration.TimeSpan : TimeSpan.MaxValue;
+        var target = media.Position + TimeSpan.FromSeconds(seconds);
+        SeekTo(target < TimeSpan.Zero ? TimeSpan.Zero : target > max ? max : target);
+    }
+
+    private void UpdateClock()
+    {
+        if (_media is not { } media || _time is null || _seek is null)
+            return;
+        var position = media.Position;
+        var total = media.NaturalDuration.HasTimeSpan ? media.NaturalDuration.TimeSpan : _content?.Video?.Duration ?? TimeSpan.Zero;
+        _time.Text = $"{VideoFiles.Clock(position)} / {VideoFiles.Clock(total)}";
+        if (!_seeking)
+            _seek.Value = Math.Min(_seek.Maximum, position.TotalSeconds);
+    }
+
+    private void StopVideo()
+    {
+        _clock.Stop();
+        if (_media is { } media)
+        {
+            media.Stop();
+            media.Close();
+            media.Source = null;
+        }
+        _media = null;
+        _seek = null;
+        _time = null;
+        _playGlyph = null;
+        _mediaPlaying = false;
+        _seeking = false;
     }
 
     private static FrameworkElement OtherView(PreviewContent content)
@@ -371,8 +547,8 @@ internal sealed class PreviewWindow : DarkDialog
     {
         if (_content?.Animation is not { } animation || _body.Child is not Image image)
             return;
-        _frame = (_frame + 1) % animation.Frames.Length;
-        image.Source = animation.Frames[_frame];
+        _frame = (_frame + 1) % animation.Count;
+        image.Source = animation.Bitmap(_frame);
         _animation.Interval = animation.Delays[_frame];
     }
 
@@ -449,6 +625,9 @@ internal sealed class PreviewWindow : DarkDialog
             case Key.Enter:
                 OpenFile();
                 break;
+            case Key.K when _media is not null:
+                ToggleVideo();
+                break;
             case Key.PageUp:
                 TurnPage(-1);
                 break;
@@ -462,6 +641,9 @@ internal sealed class PreviewWindow : DarkDialog
                 // Quem abriu pode já ter trocado (a lista seleciona a vizinha e chama o Follow).
                 if (_step(Path, key == Key.Left ? -1 : 1) is { } other && !string.Equals(other, Path, StringComparison.OrdinalIgnoreCase))
                     Load(other);
+                break;
+            case Key.Left or Key.Right when _media is not null:
+                SeekBy(key == Key.Left ? -5 : 5);
                 break;
             case Key.Left or Key.Right when _content?.Kind != PreviewKind.Text:
                 TurnPage(key == Key.Left ? -1 : 1);

@@ -9,6 +9,8 @@ namespace Visor.Preview;
 internal enum PreviewKind
 {
     Image,
+    /// <summary>Vídeo: toca na janela (MediaElement, o Windows Media Player por baixo), com a miniatura do Explorer até começar.</summary>
+    Video,
     Pdf,
     Text,
     /// <summary>Qualquer outro arquivo, ou uma pasta: a miniatura do Explorer (ou o ícone), o tipo e o tamanho.</summary>
@@ -25,7 +27,8 @@ internal sealed record PreviewContent(
     BitmapSource? Picture = null,
     GifAnimation? Animation = null,
     string? Text = null,
-    PdfPages? Pdf = null);
+    PdfPages? Pdf = null,
+    VideoInfo? Video = null);
 
 /// <summary>
 /// Lê um arquivo para a pré-visualização (Espaço no Explorer, nas capturas recentes e no converter/PDF): imagens
@@ -66,6 +69,8 @@ internal static class FilePreview
         var extension = System.IO.Path.GetExtension(path);
         if (ImageFiles.IsImage(path))
             return PreviewKind.Image;
+        if (VideoFiles.IsVideo(path))
+            return PreviewKind.Video;
         if (extension.Equals(".pdf", StringComparison.OrdinalIgnoreCase))
             return PreviewKind.Pdf;
         if (TextExtensions.Contains(extension))
@@ -143,6 +148,7 @@ internal static class FilePreview
             {
                 PreviewKind.Image => await Task.Run(() => LoadImage(path)),
                 PreviewKind.Pdf => await LoadPdf(path, pdfWidth),
+                PreviewKind.Video => await LoadVideo(path),
                 PreviewKind.Text => await Task.Run(() => LoadText(path)),
                 _ => await LoadOther(path),
             };
@@ -161,10 +167,21 @@ internal static class FilePreview
         var image = ImageFiles.Load(path);
         var details = $"{image.Pixels.Width} × {image.Pixels.Height} · {Size(path)}";
         if (image.Animation is { } animation)
-            details += $" · {animation.Frames.Length} quadros";
+            details += $" · {animation.Count} quadros · {Seconds(animation.Duration)}";
         else if (image.Pages > 1)
             details += $" · {image.Pages} páginas (mostra a 1ª)";
         return new PreviewContent(path, PreviewKind.Image, details, image.Pixels.Bitmap, image.Animation);
+    }
+
+    /// <summary>A miniatura do Explorer (o quadro que aparece antes de tocar), o tamanho e a duração.</summary>
+    private static async Task<PreviewContent> LoadVideo(string path)
+    {
+        var info = await VideoFiles.InfoAsync(path);
+        var poster = await LoadOther(path, 1024);
+        var details = info is { } v
+            ? $"{(v.Width > 0 ? $"{v.Width} × {v.Height} · " : "")}{VideoFiles.Clock(v.Duration)} · {Size(path)}"
+            : $"Vídeo · {Size(path)}";
+        return new PreviewContent(path, PreviewKind.Video, details, poster.Picture, Video: info);
     }
 
     private static PreviewContent LoadText(string path)
@@ -190,14 +207,14 @@ internal static class FilePreview
         return new PreviewContent(path, PreviewKind.Pdf, details, first, Pdf: pdf);
     }
 
-    private static Task<PreviewContent> LoadOther(string path)
+    private static Task<PreviewContent> LoadOther(string path, int size = 256)
     {
         var done = new TaskCompletionSource<PreviewContent>(TaskCreationOptions.RunContinuationsAsynchronously);
         var thread = new Thread(() =>
         {
             try
             {
-                var thumbnail = ShellInterop.Thumbnail(path, 256);
+                var thumbnail = ShellInterop.Thumbnail(path, size);
                 done.SetResult(new PreviewContent(path, PreviewKind.Other, DescribeOther(path), thumbnail));
             }
             catch (Exception ex)
@@ -234,6 +251,10 @@ internal static class FilePreview
         var type = ShellInterop.TypeName(path) ?? file.Extension.TrimStart('.').ToUpperInvariant();
         return $"{type} · {Size(path)} · modificado em {file.LastWriteTime.ToString("d 'de' MMMM 'de' yyyy, HH:mm", Portuguese)}";
     }
+
+    /// <summary>"3,2 s" ou, de um minuto para cima, "1:05".</summary>
+    internal static string Seconds(TimeSpan time) =>
+        time.TotalSeconds < 60 ? $"{time.TotalSeconds.ToString("0.#", Portuguese)} s" : $"{(int)time.TotalMinutes}:{time.Seconds:00}";
 
     private static string Size(string path)
     {

@@ -58,7 +58,8 @@ public class PreviewTests
         Assert.Equal(PreviewKind.Text, FilePreview.KindOf(Write("c.json", [])));
         Assert.Equal(PreviewKind.Text, FilePreview.KindOf(Write("LEIAME", "sem extensão, mas é texto"u8.ToArray())));
         Assert.Equal(PreviewKind.Other, FilePreview.KindOf(Write("d.dat", [0, 1, 2, 3])));
-        Assert.Equal(PreviewKind.Other, FilePreview.KindOf(Write("e.mp4", "parece texto"u8.ToArray())));
+        Assert.Equal(PreviewKind.Other, FilePreview.KindOf(Write("e.mp3", "parece texto"u8.ToArray())));
+        Assert.Equal(PreviewKind.Video, FilePreview.KindOf(Write("f.mp4", "parece texto"u8.ToArray()))); // vídeo pela extensão
         Assert.Equal(PreviewKind.Other, FilePreview.KindOf(folder));
     }
 

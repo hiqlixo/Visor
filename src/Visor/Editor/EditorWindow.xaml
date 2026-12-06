@@ -387,6 +387,10 @@
             </DockPanel>
         </Border>
 
+        <!-- Quadros de um GIF animado (EditorWindow.Frames.cs monta o conteúdo); some nas imagens paradas. -->
+        <Border x:Name="FramesBar" DockPanel.Dock="Bottom" Background="#FF202020" BorderBrush="#FF323232" BorderThickness="0,1,0,0"
+                Padding="6,4,6,2" Visibility="Collapsed" />
+
         <Border x:Name="InfoPanel" DockPanel.Dock="Right" Width="260" Background="#FF1F1F1F" BorderBrush="#FF323232" BorderThickness="1,0,0,0" Visibility="Collapsed">
             <DockPanel>
                 <DockPanel DockPanel.Dock="Top" Margin="16,10,8,4">
