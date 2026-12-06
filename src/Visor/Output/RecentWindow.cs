@@ -11,14 +11,16 @@ using Visor.Capture;
 using Visor.Editor;
 using Visor.Infrastructure;
 using Visor.Native;
+using Visor.Preview;
 using Visor.Tray;
 using Visor.Ui;
 
 namespace Visor.Output;
 
 /// <summary>
-/// Capturas recentes (clique esquerdo no ícone da bandeja, como no ShareX): as imagens mais novas da
-/// pasta das capturas em miniaturas, agrupadas por dia. Clique abre no editor; arrastar solta o arquivo
+/// Capturas recentes (clique esquerdo no ícone da bandeja, como no ShareX): as imagens e os vídeos mais novos da
+/// pasta das capturas em miniaturas, agrupados por dia, com um selo nos GIFs e nos vídeos (e a duração deles).
+/// Clique abre no editor (o vídeo, no programa padrão do Windows); arrastar solta o arquivo
 /// em outro app; o clique direito copia, fixa na tela, mostra no Explorer ou manda para a Lixeira. A
 /// lista se atualiza sozinha quando uma captura nova entra na pasta. À esquerda ficam as funções do
 /// menu da bandeja, também como no ShareX.
@@ -33,6 +35,7 @@ internal sealed class RecentWindow : DarkDialog
     private static readonly Brush TileBrush = Frozen(Color.FromRgb(0x2B, 0x2B, 0x2B));
     private static readonly Brush TileHover = Frozen(Color.FromRgb(0x35, 0x35, 0x35));
     private static readonly Brush PictureBrush = Frozen(Color.FromRgb(0x1B, 0x1B, 0x1B));
+    private static readonly Brush BadgeBrush = Frozen(Color.FromArgb(0xCC, 0x10, 0x10, 0x10));
     private static readonly Brush SidebarBrush = Frozen(Color.FromRgb(0x1C, 0x1C, 0x1C));
     private static readonly Brush SidebarLine = Frozen(Color.FromRgb(0x2E, 0x2E, 0x2E));
     private static readonly FontFamily IconFont = new("Segoe Fluent Icons");
@@ -63,6 +66,8 @@ internal sealed class RecentWindow : DarkDialog
 
     private static RecentWindow? _open;
 
+    private const string DefaultNote = "Clique abre no editor (vídeos, no player) · Espaço pré-visualiza · arraste para soltar em outro app · botão direito: copiar, fixar, Lixeira";
+
     private readonly string _folder;
     private readonly bool _nearTray;
     private readonly StackPanel _days = new();
@@ -73,9 +78,9 @@ internal sealed class RecentWindow : DarkDialog
     private readonly FileSystemWatcher? _watcher;
     private readonly DispatcherTimer _refresh = new() { Interval = TimeSpan.FromMilliseconds(400) };
     private readonly DispatcherTimer _noteTimer = new() { Interval = TimeSpan.FromSeconds(3) };
-    private readonly Dictionary<string, (DateTime Modified, BitmapSource? Thumb, int Width, int Height)> _thumbs = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, (DateTime Modified, Peeked Info)> _thumbs = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<string> _files = [];
-    private readonly Dictionary<string, (Image Picture, TextBlock Size)> _tiles = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, (Image Picture, TextBlock Size, TextBlock Badge)> _tiles = new(StringComparer.OrdinalIgnoreCase);
     private int _ticket;
     private int _pending; // miniaturas ainda decodificando
     private string? _menuPath;
@@ -154,9 +159,9 @@ internal sealed class RecentWindow : DarkDialog
         _noteTimer.Tick += (_, _) =>
         {
             _noteTimer.Stop();
-            _note.Text = "Clique abre no editor · Espaço pré-visualiza · arraste para soltar em outro app · botão direito: copiar, fixar, Lixeira";
+            _note.Text = DefaultNote;
         };
-        _note.Text = "Clique abre no editor · Espaço pré-visualiza · arraste para soltar em outro app · botão direito: copiar, fixar, Lixeira";
+        _note.Text = DefaultNote;
         try
         {
             // Antes da 1ª captura a pasta ainda não existe: sem ela, não havia quem avisar, e a captura
@@ -254,6 +259,13 @@ internal sealed class RecentWindow : DarkDialog
 
     /// <summary>"Abrir no editor"; os testes trocam (para não abrir o editor na tela).</summary>
     internal static Action<string> OpenInEditor { get; set; } = EditorWindow.OpenFile;
+
+    /// <summary>Clique num vídeo: o programa padrão do Windows (o editor é de imagens). Os testes trocam.</summary>
+    internal static Action<string> OpenVideo { get; set; } = path =>
+        System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(path) { UseShellExecute = true });
+
+    /// <summary>"Copiar arquivo" (o GIF continua animado ao colar no WhatsApp ou no Discord); os testes trocam.</summary>
+    internal static Action<IReadOnlyList<string>> SetClipboardFiles { get; set; } = NativeClipboard.SetFiles;
 
     /// <summary>
     /// Quando a lista foi limpa: só aparecem as imagens gravadas depois disso (os arquivos continuam na
@@ -453,7 +465,7 @@ internal sealed class RecentWindow : DarkDialog
         {
             files = Directory.Exists(_folder)
                 ? [.. new DirectoryInfo(_folder).EnumerateFiles()
-                    .Where(f => ImageFiles.IsImage(f.FullName) && (since is null || f.LastWriteTime > since))
+                    .Where(f => (ImageFiles.IsImage(f.FullName) || VideoFiles.IsVideo(f.FullName)) && (since is null || f.LastWriteTime > since))
                     .OrderByDescending(f => f.LastWriteTime).Take(Limit)]
                 : [];
         }
@@ -479,7 +491,7 @@ internal sealed class RecentWindow : DarkDialog
             : $" · lista limpa em {when.ToString("d/M", Portuguese)} às {when:HH:mm}";
         _summary.Text = (files.Length == 0 ? _folder
             : files.Length == Limit ? $"As {Limit} mais novas de {_folder}"
-            : $"{(files.Length == 1 ? "1 imagem" : $"{files.Length} imagens")} em {_folder}") + cleared;
+            : $"{(files.Length == 1 ? "1 captura" : $"{files.Length} capturas")} em {_folder}") + cleared;
 
         WrapPanel? row = null;
         DateTime? day = null;
@@ -522,12 +534,28 @@ internal sealed class RecentWindow : DarkDialog
         var picture = new Image { Stretch = Stretch.Uniform, Margin = new Thickness(6) };
         RenderOptions.SetBitmapScalingMode(picture, BitmapScalingMode.HighQuality);
         var size = new TextBlock { Foreground = Theme.Dim, FontSize = 11.5, VerticalAlignment = VerticalAlignment.Center };
+        // O selo de GIF ou vídeo aparece já pela extensão; a duração chega com a miniatura.
+        var badgeText = new TextBlock { Foreground = Brushes.White, FontSize = 11, FontWeight = FontWeights.SemiBold };
+        var badge = new Border
+        {
+            Background = BadgeBrush,
+            CornerRadius = new CornerRadius(4),
+            Padding = new Thickness(6, 1, 6, 2),
+            Margin = new Thickness(12, 0, 0, 6),
+            HorizontalAlignment = HorizontalAlignment.Left,
+            VerticalAlignment = VerticalAlignment.Bottom,
+            IsHitTestVisible = false,
+            Child = badgeText,
+        };
+        var kind = KindOf(path);
+        badge.Visibility = kind == MediaKind.Still ? Visibility.Collapsed : Visibility.Visible;
         if (_thumbs.TryGetValue(path, out var cached))
         {
-            picture.Source = cached.Thumb;
-            size.Text = cached.Width > 0 ? $"{cached.Width} × {cached.Height}" : "";
+            picture.Source = cached.Info.Thumb;
+            size.Text = cached.Info.Width > 0 ? $"{cached.Info.Width} × {cached.Info.Height}" : "";
         }
-        _tiles[path] = (picture, size);
+        ShowBadge(badgeText, kind, cached.Info?.Length);
+        _tiles[path] = (picture, size, badgeText);
 
         var caption = new DockPanel { Margin = new Thickness(10, 0, 10, 0), Height = 26 };
         DockPanel.SetDock(size, Dock.Right);
@@ -538,6 +566,7 @@ internal sealed class RecentWindow : DarkDialog
         grid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(112) });
         grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         grid.Children.Add(new Border { Background = PictureBrush, CornerRadius = new CornerRadius(6), Margin = new Thickness(6, 6, 6, 0), Child = picture });
+        grid.Children.Add(badge);
         Grid.SetRow(caption, 1);
         grid.Children.Add(caption);
 
@@ -549,7 +578,8 @@ internal sealed class RecentWindow : DarkDialog
             Margin = new Thickness(0, 0, 10, 10),
             Cursor = Cursors.Hand,
             Child = grid,
-            ToolTip = $"{file.Name}\n{file.LastWriteTime.ToString("d 'de' MMMM, HH:mm:ss", Portuguese)} · {EditorWindow.FormatSize(file.Length)}",
+            ToolTip = $"{file.Name}\n{file.LastWriteTime.ToString("d 'de' MMMM, HH:mm:ss", Portuguese)} · {EditorWindow.FormatSize(file.Length)}"
+                + (kind == MediaKind.Video ? "\nClique abre no programa de vídeo do Windows" : ""),
         };
         tile.MouseEnter += (_, _) =>
         {
@@ -626,33 +656,84 @@ internal sealed class RecentWindow : DarkDialog
         set => _hoverPath = value;
     }
 
-    /// <summary>Decodifica as miniaturas que faltam, uma por vez, fora da thread da interface.</summary>
+    /// <summary>
+    /// Decodifica as miniaturas que faltam, uma por vez, fora da thread da interface. A thread é STA: a miniatura dos
+    /// vídeos vem do Explorer (COM do Shell).
+    /// </summary>
     private void LoadThumbnails(List<(string Path, DateTime Modified)> missing, int ticket)
     {
         _pending = missing.Count;
         if (missing.Count == 0)
             return;
-        Task.Run(() =>
+        var thread = new Thread(() =>
         {
             foreach (var (path, modified) in missing)
             {
                 if (_closed || ticket != _ticket)
                     return;
-                var (thumb, width, height) = Decode(path);
+                var info = Peek(path);
                 Dispatcher.BeginInvoke(() =>
                 {
                     if (ticket != _ticket)
                         return;
-                    _thumbs[path] = (modified, thumb, width, height);
+                    _thumbs[path] = (modified, info);
                     if (_tiles.TryGetValue(path, out var tile))
                     {
-                        tile.Picture.Source = thumb;
-                        tile.Size.Text = width > 0 ? $"{width} × {height}" : "";
+                        tile.Picture.Source = info.Thumb;
+                        tile.Size.Text = info.Width > 0 ? $"{info.Width} × {info.Height}" : "";
+                        ShowBadge(tile.Badge, KindOf(path), info.Length);
                     }
                     _pending--;
                 });
             }
-        });
+        }) { IsBackground = true, Name = "Miniaturas das recentes" };
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+    }
+
+    /// <summary>O que a miniatura mostra: a imagem pequena, o tamanho e, de um GIF animado ou de um vídeo, a duração.</summary>
+    internal sealed record Peeked(BitmapSource? Thumb, int Width, int Height, TimeSpan? Length);
+
+    internal enum MediaKind
+    {
+        Still,
+        Gif,
+        Video,
+    }
+
+    internal static MediaKind KindOf(string path) =>
+        VideoFiles.IsVideo(path) ? MediaKind.Video : VideoFiles.IsGif(path) ? MediaKind.Gif : MediaKind.Still;
+
+    /// <summary>"GIF · 3,2 s" (só "GIF" se é parado) e "▶ 0:12" nos vídeos.</summary>
+    private static void ShowBadge(TextBlock badge, MediaKind kind, TimeSpan? length)
+    {
+        badge.Inlines.Clear();
+        if (kind == MediaKind.Gif)
+        {
+            badge.Inlines.Add(new System.Windows.Documents.Run("GIF"));
+            if (length is { } gif)
+                badge.Inlines.Add(new System.Windows.Documents.Run($" · {Preview.FilePreview.Seconds(gif)}") { FontWeight = FontWeights.Normal });
+        }
+        else if (kind == MediaKind.Video)
+        {
+            badge.Inlines.Add(new System.Windows.Documents.Run("\uE768") { FontFamily = IconFont, FontSize = 9.5, BaselineAlignment = BaselineAlignment.Center });
+            badge.Inlines.Add(new System.Windows.Documents.Run(length is { } video ? $" {VideoFiles.Clock(video)}" : " Vídeo"));
+        }
+    }
+
+    /// <summary>A miniatura e o que vai no selo. Precisa rodar numa thread STA (a miniatura dos vídeos).</summary>
+    internal static Peeked Peek(string path)
+    {
+        if (VideoFiles.IsVideo(path))
+        {
+            var thumb = ShellInterop.Thumbnail(path, ThumbPixels);
+            // As propriedades do vídeo são assíncronas (WinRT): esperadas numa thread do pool, não nesta STA.
+            var info = Task.Run(() => VideoFiles.InfoAsync(path)).GetAwaiter().GetResult();
+            return new Peeked(thumb, info?.Width ?? 0, info?.Height ?? 0, info?.Duration);
+        }
+        var (picture, width, height) = Decode(path);
+        var length = VideoFiles.IsGif(path) && VideoFiles.GifLength(path) is { Frames: > 1 } gif ? gif.Duration : (TimeSpan?)null;
+        return new Peeked(picture, width, height, length);
     }
 
     private static (BitmapSource? Thumb, int Width, int Height) Decode(string path)
@@ -689,7 +770,10 @@ internal sealed class RecentWindow : DarkDialog
     {
         try
         {
-            OpenInEditor(path);
+            if (VideoFiles.IsVideo(path))
+                OpenVideo(path);
+            else
+                OpenInEditor(path);
         }
         catch (Exception ex)
         {
@@ -701,7 +785,7 @@ internal sealed class RecentWindow : DarkDialog
     private ContextMenu BuildMenu()
     {
         var menu = Theme.Menu();
-        void Add(string header, Action<string> action)
+        MenuItem Add(string header, Action<string> action)
         {
             var item = new MenuItem { Header = header };
             item.Click += (_, _) =>
@@ -710,10 +794,22 @@ internal sealed class RecentWindow : DarkDialog
                     action(path);
             };
             menu.Items.Add(item);
+            return item;
         }
-        Add("Abrir no editor", OpenFile);
-        Add("Copiar imagem", CopyImage);
-        Add("Fixar na tela", Pin);
+        var open = Add("Abrir no editor", OpenFile);
+        var copyImage = Add("Copiar imagem", CopyImage);
+        var copyFile = Add("Copiar arquivo", CopyFile);
+        var pin = Add("Fixar na tela", Pin);
+        // Vídeo: abre no programa do Windows, e só dá para copiar o arquivo. GIF: a imagem (um quadro) ou o arquivo (animado).
+        menu.Opened += (_, _) =>
+        {
+            var kind = _menuPath is { } path ? KindOf(path) : MediaKind.Still;
+            open.Header = kind == MediaKind.Video ? "Abrir no programa de vídeo" : "Abrir no editor";
+            copyImage.Header = kind == MediaKind.Gif ? "Copiar imagem (o 1º quadro)" : "Copiar imagem";
+            copyFile.Header = kind == MediaKind.Gif ? "Copiar arquivo (animado)" : "Copiar arquivo";
+            copyImage.Visibility = pin.Visibility = kind == MediaKind.Video ? Visibility.Collapsed : Visibility.Visible;
+            copyFile.Visibility = kind == MediaKind.Still ? Visibility.Collapsed : Visibility.Visible;
+        };
         menu.Items.Add(new Separator());
         Add("Mostrar no Explorer", CaptureOutput.RevealInExplorer);
         Add("Copiar caminho", CopyPath);
@@ -736,6 +832,20 @@ internal sealed class RecentWindow : DarkDialog
         catch (Exception ex)
         {
             Log.Error($"Falha ao copiar {path}", ex);
+            ShowNote($"Não deu para copiar: {ex.Message}");
+        }
+    }
+
+    internal void CopyFile(string path)
+    {
+        try
+        {
+            SetClipboardFiles([path]);
+            ShowNote($"Arquivo copiado: {Path.GetFileName(path)} · cole no Explorer, no WhatsApp ou no Discord");
+        }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or IOException)
+        {
+            Log.Error($"Falha ao copiar o arquivo {path}", ex);
             ShowNote($"Não deu para copiar: {ex.Message}");
         }
     }

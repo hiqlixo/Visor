@@ -10,6 +10,11 @@ namespace Visor.Recording;
 /// parado, e o arquivo fica pequeno. Quadros iguais ao anterior só aumentam o tempo dele. Paleta por quadro: as
 /// cores exatas quando são até 255 (a maioria das telas de programa), senão um corte pela mediana num histograma
 /// de 15 bits, sem pontilhado (o pontilhado faz o texto tremer de um quadro para o outro).
+/// <para>
+/// Com <c>transparency</c> (um GIF transparente salvo pelo editor), os pixels com alfa abaixo de 128 ficam
+/// transparentes: cada quadro vai inteiro e apaga o anterior (descarte 2), porque o "deixar como está" não tem como
+/// voltar um pixel a ser transparente.
+/// </para>
 /// </summary>
 internal sealed class GifWriter : IFrameWriter
 {
@@ -21,6 +26,7 @@ internal sealed class GifWriter : IFrameWriter
     private readonly uint[] _previous;
     private readonly MemoryStream _pending = new(); // o quadro que espera o tempo dele (só se sabe quando vem o próximo)
     private readonly LzwEncoder _lzw = new();
+    private readonly bool _transparency;
     private bool _hasPending;
     private bool _pendingTransparent;
     private byte _pendingTransparentIndex;
@@ -29,7 +35,7 @@ internal sealed class GifWriter : IFrameWriter
     private long _written;
     private bool _finished;
 
-    public GifWriter(Stream output, int width, int height)
+    public GifWriter(Stream output, int width, int height, bool transparency = false)
     {
         if (width < 1 || height < 1 || width > ushort.MaxValue || height > ushort.MaxValue)
             throw new ArgumentOutOfRangeException(nameof(width), $"GIF de {width} × {height} não existe");
@@ -37,6 +43,7 @@ internal sealed class GifWriter : IFrameWriter
         _width = width;
         _height = height;
         _previous = new uint[width * height];
+        _transparency = transparency;
         WriteHeader();
     }
 
@@ -67,8 +74,9 @@ internal sealed class GifWriter : IFrameWriter
             _pendingStart = 0;
             return;
         }
-        if (Changed(pixels) is not { } region)
+        if (Changed(pixels) is not { } changed)
             return; // igual ao anterior: o anterior só fica mais tempo na tela
+        var region = _transparency ? new Region(0, 0, _width, _height) : changed;
         var start = Math.Max(cs - _origin, _pendingStart + MinDelay);
         FlushPending(start - _pendingStart);
         Encode(pixels, region, first: false);
@@ -144,14 +152,14 @@ internal sealed class GifWriter : IFrameWriter
     {
         var count = region.Width * region.Height;
         var indices = new byte[count];
-        var palette = Palette.Build(pixels, _previous, _width, region, first, out var transparent);
+        var palette = Palette.Build(pixels, _previous, _width, region, first, _transparency, out var transparent);
         var i = 0;
         for (var y = region.Y; y < region.Y + region.Height; y++)
         {
             var row = pixels.Slice(y * _width + region.X, region.Width);
             var before = _previous.AsSpan(y * _width + region.X, region.Width);
             for (var x = 0; x < row.Length; x++, i++)
-                indices[i] = !first && row[x] == before[x] ? transparent : palette.IndexOf(row[x]);
+                indices[i] = Palette.IsHole(row[x], before[x], first, _transparency) ? transparent : palette.IndexOf(row[x]);
         }
 
         // Tamanho da tabela de cores: a potência de 2 que cabe, de 2 a 256.
@@ -204,7 +212,8 @@ internal sealed class GifWriter : IFrameWriter
     private void WriteControl(ushort delay)
     {
         Span<byte> control = [0x21, 0xF9, 4, 0, 0, 0, 0, 0];
-        control[3] = (byte)(1 << 2 | (_pendingTransparent ? 1 : 0)); // descarte 1: o quadro fica na tela
+        // Descarte 1: o quadro fica na tela. Com transparência, 2: o próximo começa do vazio.
+        control[3] = (byte)((_transparency ? 2 : 1) << 2 | (_pendingTransparent ? 1 : 0));
         BinaryPrimitives.WriteUInt16LittleEndian(control[4..], delay);
         control[6] = _pendingTransparentIndex;
         Write(control);
@@ -241,8 +250,12 @@ internal sealed class GifWriter : IFrameWriter
 
         public byte IndexOf(uint pixel) => _exact is not null ? _exact[pixel & 0xFFFFFF] : _cells![Cell(pixel)];
 
+        /// <summary>O pixel vai transparente: igual ao do quadro anterior ou, com transparência, com alfa abaixo de 128.</summary>
+        public static bool IsHole(uint pixel, uint before, bool first, bool transparency) =>
+            transparency ? pixel >> 24 < 128 : !first && pixel == before;
+
         /// <param name="transparent">O índice dos pixels iguais ao quadro anterior (logo depois das cores).</param>
-        public static Palette Build(ReadOnlySpan<uint> pixels, uint[] previous, int width, Region region, bool first, out byte transparent)
+        public static Palette Build(ReadOnlySpan<uint> pixels, uint[] previous, int width, Region region, bool first, bool transparency, out byte transparent)
         {
             // 1ª passada: as cores exatas, enquanto couberem; e se algum pixel ficou igual ao anterior.
             var exact = new Dictionary<uint, byte>();
@@ -255,7 +268,7 @@ internal sealed class GifWriter : IFrameWriter
                 var before = previous.AsSpan(y * width + region.X, region.Width);
                 for (var x = 0; x < row.Length; x++)
                 {
-                    if (!first && row[x] == before[x])
+                    if (IsHole(row[x], before[x], first, transparency))
                     {
                         unchanged = true;
                         continue;
@@ -289,7 +302,7 @@ internal sealed class GifWriter : IFrameWriter
                 var before = previous.AsSpan(y * width + region.X, region.Width);
                 for (var x = 0; x < row.Length; x++)
                 {
-                    if (!first && row[x] == before[x])
+                    if (IsHole(row[x], before[x], first, transparency))
                         continue;
                     var c = Cell(row[x]) * 3;
                     sums[c] += row[x] >> 16 & 0xFF;

@@ -53,7 +53,7 @@ internal static class ImageFiles
         var frame = decoder.Frames[0];
         var metadata = ReadMetadata(frame);
         if (decoder is GifBitmapDecoder && GifAnimation.TryCreate(decoder, path) is { } animation)
-            return new LoadedImage(path, ImagePixels.From(animation.Frames[0]), metadata, animation);
+            return new LoadedImage(path, animation.Frame(0), metadata, animation);
         var pages = decoder is TiffBitmapDecoder ? decoder.Frames.Count : 1;
         return new LoadedImage(path, Orient(ImagePixels.From(frame), Orientation(metadata)), metadata, Pages: pages);
     }

@@ -43,22 +43,22 @@ public class RecordingTests
             Assert.Equal(0x3B, bytes[^1]);
             var animation = ImageFiles.Load(path).Animation;
             Assert.NotNull(animation);
-            Assert.Equal(3, animation.Frames.Length);
+            Assert.Equal(3, animation.Count);
             Assert.Equal([100, 200, 200], animation.Delays.Select(d => (int)d.TotalMilliseconds));
 
             // Cores exatas quando cabem na paleta, e o que não mudou continua da tela anterior (transparência).
-            Assert.Equal((255, 255, 255), Rgb(animation.Frames[0], 5, 5));
-            Assert.Equal((0x20, 0x20, 0x20), Rgb(animation.Frames[0], 80, 50));
-            Assert.Equal((255, 0, 0), Rgb(animation.Frames[1], 20, 20));
-            Assert.Equal((0x20, 0x20, 0x20), Rgb(animation.Frames[1], 80, 50));
-            Assert.Equal((255, 255, 255), Rgb(animation.Frames[1], 5, 5));
+            Assert.Equal((255, 255, 255), Rgb(animation.Bitmap(0), 5, 5));
+            Assert.Equal((0x20, 0x20, 0x20), Rgb(animation.Bitmap(0), 80, 50));
+            Assert.Equal((255, 0, 0), Rgb(animation.Bitmap(1), 20, 20));
+            Assert.Equal((0x20, 0x20, 0x20), Rgb(animation.Bitmap(1), 80, 50));
+            Assert.Equal((255, 255, 255), Rgb(animation.Bitmap(1), 5, 5));
             // O degradê (9.600 cores em 255) sai aproximado, mas perto.
             long error = 0;
             for (var y = 0; y < h; y++)
             {
                 for (var x = 0; x < w; x++)
                 {
-                    var (r, g, b) = Rgb(animation.Frames[2], x, y);
+                    var (r, g, b) = Rgb(animation.Bitmap(2), x, y);
                     var worst = Math.Max(Math.Abs(r - x * 2), Math.Max(Math.Abs(g - y * 3), Math.Abs(b - (x + y))));
                     Assert.True(worst <= 28, $"({x},{y}) = {r},{g},{b}");
                     error += worst;

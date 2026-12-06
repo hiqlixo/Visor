@@ -74,9 +74,6 @@ internal partial class EditorWindow : Window
     private bool _closed;
     private (WindowState State, WindowStyle Style, ResizeMode Resize)? _beforeFullScreen;
     private readonly DispatcherTimer _animationTimer = new();
-    private GifAnimation? _animation; // GIF animado tocando; para na primeira edição
-    private int _animationFrame;
-    private int _animationVersion;
     private bool _infoOpen; // painel de informações (I); some na tela cheia, volta depois
     private ImagePixels? _filePixels;  // a base como veio do arquivo: outra (girada, ajustada) também é edição a guardar
     private EditSnapshot? _cleanState; // a última versão aceita (copiada, salva ou arrastada): é a que fica guardada ao sair
@@ -88,7 +85,7 @@ internal partial class EditorWindow : Window
         InitializeComponent();
         _pages = pages;
         Ui.Theme.Use(this); // menus, dicas e barras de rolagem escuros
-        _document = new EditorDocument(pixels, path, metadata);
+        _document = new EditorDocument(pixels, path, metadata, animation);
         _restoredHint = RestoreEdits(allowed: animation is null && pages == 1);
         _fileOrientation = JpegOrientation(path, metadata);
         _canvas = new EditorCanvas(_document);
@@ -180,6 +177,7 @@ internal partial class EditorWindow : Window
             UpdateStatus();
         };
         _animationTimer.Tick += (_, _) => StepAnimation();
+        InitFrames();
         PreviewKeyDown += OnKeyDown;
         PreviewKeyUp += (_, e) =>
         {
@@ -213,11 +211,11 @@ internal partial class EditorWindow : Window
             _closed = true;
             RememberEdits();
             _prefetch = null;
-            StopAnimation();
+            Pause();
             ReleaseSpace();
             EndPan();
         };
-        Play(animation);
+        StartFrames();
         UpdateStatus();
     }
 
@@ -267,7 +265,6 @@ internal partial class EditorWindow : Window
     /// <summary>"Imprimir": a janela de impressão do Windows; os testes trocam (para não abrir janelas nem imprimir).</summary>
     internal static Func<BitmapSource, string, bool> Print { get; set; } = ImagePrinting.Print;
 
-    internal bool IsAnimating => _animation is not null;
 
     /// <summary>Cria sem mostrar (os testes posicionam fora da tela antes do Show).</summary>
     internal static EditorWindow Create(BitmapSource image, string? path) => new(ImagePixels.From(image), path, null);
@@ -337,7 +334,7 @@ internal partial class EditorWindow : Window
     /// Captura da pasta das capturas, com o arquivo no disco: só ela guarda a edição ao sair. Fotos do PC e as
     /// cópias temporárias do arrastar ficam de fora.
     /// </summary>
-    private bool KeepsEdits => _document.Path is { } path && IsInside(path, SaveFolder) && File.Exists(path);
+    private bool KeepsEdits => _document.Path is { } path && !_document.IsAnimated && IsInside(path, SaveFolder) && File.Exists(path);
 
     /// <summary>
     /// Logo depois de abrir um arquivo: se ele tem uma edição guardada (de quando o editor fechou) e não mudou
@@ -1094,8 +1091,17 @@ internal partial class EditorWindow : Window
 
     // Teclado e zoom
 
-    private void OnKeyDown(object sender, KeyEventArgs e) =>
-        e.Handled = HandleKeyPress(e.Key == Key.System ? e.SystemKey : e.Key, Keyboard.Modifiers);
+    private void OnKeyDown(object sender, KeyEventArgs e)
+    {
+        var key = e.Key == Key.System ? e.SystemKey : e.Key;
+        // A faixa de quadros e o tempo do quadro têm teclas próprias (setas, Delete, digitar o tempo).
+        if (FramesKey(e.OriginalSource, key, Keyboard.Modifiers) is { } handled)
+        {
+            e.Handled = handled;
+            return;
+        }
+        e.Handled = HandleKeyPress(key, Keyboard.Modifiers);
+    }
 
     private void UseToolKey(string id)
     {
@@ -1236,6 +1242,15 @@ internal partial class EditorWindow : Window
             case Key.F:
                 SetFrame(_document.Frame is null ? _lastFrame : null);
                 return true;
+            case Key.K when _document.IsAnimated:
+                TogglePlay();
+                return true;
+            case Key.OemComma when _document.IsAnimated:
+                StepFrame(-1);
+                return true;
+            case Key.OemPeriod when _document.IsAnimated:
+                StepFrame(1);
+                return true;
             case Key.Left or Key.Right or Key.Up or Key.Down when Nudge(key, 1):
                 return true;
             case Key.OemCloseBrackets:
@@ -1325,7 +1340,9 @@ internal partial class EditorWindow : Window
     internal void OpenOnBoard()
     {
         CommitText();
-        var items = AnnotationClipboard.ForBoardWithImage(_document.Pixels, _document.Crop, _document.Annotations);
+        // Num GIF animado, o quadro mostrado, com as anotações dele.
+        var items = AnnotationClipboard.ForBoardWithImage(_document.FramePixels(_frame), _document.Crop,
+            [.. _document.Annotations.Where(a => !_document.IsAnimated || a.ShowsOn(_frame))]);
         BoardToOpen().AddGroup(items);
         ShowStatus(items.Count == 1 ? "Imagem levada para o quadro" : $"Imagem e {items.Count - 1} anotações levadas para o quadro");
     }
@@ -1397,11 +1414,7 @@ internal partial class EditorWindow : Window
 
     private void OnDocumentChanged()
     {
-        if (_animation is not null && _document.Version != _animationVersion)
-        {
-            StopAnimation();
-            ShowStatus("Animação parada: a edição vale para o primeiro quadro (salve como PNG)");
-        }
+        RefreshFrames();
         UpdateStatus();
         UpdateInfo();
         UpdateToolOptions(); // o próximo número do contador muda a cada contador posto
@@ -1689,9 +1702,9 @@ internal partial class EditorWindow : Window
         EndText(commit: false);
         _canvas.CancelGesture();
         _canvas.Select(null);
-        StopAnimation();
+        Pause();
         RememberEdits(); // da imagem que sai
-        _document.Load(image.Pixels, image.Path, image.Metadata);
+        _document.Load(image.Pixels, image.Path, image.Metadata, image.Animation);
         _pages = image.Pages;
         _savedVersion = _cleanVersion = _document.Version;
         var restored = RestoreEdits(allowed: image.Animation is null && image.Pages == 1);
@@ -1700,42 +1713,11 @@ internal partial class EditorWindow : Window
         _statusTimer.Stop(); // a mensagem era sobre a imagem anterior
         UpdateTitle();
         FitToWindow(maxZoom: 1);
-        Play(image.Animation);
+        StartFrames();
         UpdateStatus();
         UpdateInfo();
         if (restored)
             ShowRestoredHint();
-    }
-
-    // GIF animado: toca enquanto a imagem não é editada
-
-    private void Play(GifAnimation? animation)
-    {
-        StopAnimation();
-        if (animation is null)
-            return;
-        _animation = animation;
-        _animationFrame = 0;
-        _animationVersion = _document.Version;
-        _animationTimer.Interval = animation.Delays[0];
-        _animationTimer.Start();
-    }
-
-    /// <summary>Passa para o quadro seguinte (o timer chama; os testes também).</summary>
-    internal void StepAnimation()
-    {
-        if (_animation is not { } animation)
-            return;
-        _animationFrame = (_animationFrame + 1) % animation.Frames.Length;
-        _canvas.LiveFrame = animation.Frames[_animationFrame];
-        _animationTimer.Interval = animation.Delays[_animationFrame];
-    }
-
-    private void StopAnimation()
-    {
-        _animationTimer.Stop();
-        _animation = null;
-        _canvas.LiveFrame = null;
     }
 
     private void OpenDialog()
@@ -1955,16 +1937,14 @@ internal partial class EditorWindow : Window
     {
         CommitText();
         _canvas.CancelGesture();
-        var animation = _animation;
-        StopAnimation(); // a prévia ocupa o lugar dos quadros do GIF
-        var settings = AdjustDialog.Ask(this, _document.Pixels, frame => _canvas.LiveFrame = frame);
+        var playing = IsAnimating;
+        Pause(); // a prévia ocupa o lugar do quadro mostrado
+        var settings = AdjustDialog.Ask(this, _document.FramePixels(_frame), frame => _canvas.LiveFrame = frame);
         _canvas.LiveFrame = null;
-        if (settings is null || settings.IsNeutral)
-        {
-            Play(animation);
-            return;
-        }
-        ApplyAdjustments(settings);
+        if (settings is not null && !settings.IsNeutral)
+            ApplyAdjustments(settings);
+        if (playing)
+            Play();
     }
 
     internal void ApplyAdjustments(Adjustments settings)
@@ -1972,7 +1952,7 @@ internal partial class EditorWindow : Window
         Mouse.OverrideCursor = Cursors.Wait;
         try
         {
-            _document.ReplacePixels(settings.Apply(_document.Pixels));
+            _document.Adjust(settings.Apply); // num GIF animado, todos os quadros
         }
         finally
         {
@@ -2388,7 +2368,7 @@ internal partial class EditorWindow : Window
     private (BitmapSource Image, byte[] Png) Export()
     {
         CommitText();
-        var image = EditorRenderer.Render(_document);
+        var image = EditorRenderer.Render(_document, _frame); // num GIF animado, o quadro mostrado
         return (image, CaptureOutput.EncodePng(image));
     }
 
@@ -2449,7 +2429,7 @@ internal partial class EditorWindow : Window
         }
         // Numa captura, copiar é usar (como no Shottr): fechar não pergunta. Numa imagem do PC o arquivo
         // continua como estava, então fechar ou trocar de imagem ainda pergunta se salva (a rotação não some calada).
-        if (IsCapture)
+        if (IsCapture && !_document.IsAnimated) // de um GIF, a cópia é um quadro só: a animação editada ainda não foi usada
             MarkClean();
         return true;
     }
@@ -2638,7 +2618,7 @@ internal partial class EditorWindow : Window
         var exists = path is not null && File.Exists(path);
         if (exists)
         {
-            if (!ImageFiles.CanSave(path!))
+            if (!CanSaveTo(path!))
                 return SaveAs(); // WebP, HEIC...: o Windows lê, mas não grava nesses formatos
             if (_pages > 1)
             {
@@ -2670,7 +2650,13 @@ internal partial class EditorWindow : Window
                 MarkSaved(lossless: true);
                 return true;
             }
-            var image = EditorRenderer.Render(_document);
+            if (exists && IsGif(path!))
+            {
+                WriteGif(path!);
+                MarkSaved();
+                return true;
+            }
+            var image = EditorRenderer.Render(_document, _frame);
             if (exists)
             {
                 SafeFile.WriteAllBytes(path!, ImageFiles.Encode(image, path!, _document.Metadata, JpegQuality()));
@@ -2718,9 +2704,10 @@ internal partial class EditorWindow : Window
         var jpeg = current is not null ? ImageFiles.IsJpeg(current) : CaptureOutput.Extension == ".jpg";
         var dialog = new SaveFileDialog
         {
-            Title = "Salvar imagem como",
-            Filter = "PNG (*.png)|*.png|JPEG (*.jpg)|*.jpg",
-            FilterIndex = jpeg ? 2 : 1,
+            Title = _document.IsAnimated ? "Salvar GIF como" : "Salvar imagem como",
+            // Num GIF animado, PNG e JPEG levam só o quadro mostrado; GIF, a animação inteira.
+            Filter = "PNG (*.png)|*.png|JPEG (*.jpg)|*.jpg|GIF (*.gif)|*.gif",
+            FilterIndex = _document.IsAnimated || (current is not null && IsGif(current)) ? 3 : jpeg ? 2 : 1,
             FileName = current is null ? CaptureOutput.NewName() : Path.GetFileNameWithoutExtension(current),
             InitialDirectory = current is null ? SaveFolder : Path.GetDirectoryName(current),
             AddExtension = true,
@@ -2728,7 +2715,7 @@ internal partial class EditorWindow : Window
         if (dialog.ShowDialog(this) != true)
             return false;
         // Só grava formatos que sabe codificar (um "foto.webp" digitado vira "foto.png").
-        var target = ImageFiles.CanSave(dialog.FileName) ? dialog.FileName : Path.ChangeExtension(dialog.FileName, ".png");
+        var target = CanSaveTo(dialog.FileName) ? dialog.FileName : Path.ChangeExtension(dialog.FileName, ".png");
         // O diálogo perguntou sobre o nome digitado; se a extensão mudou e o novo nome já existe, pergunta de novo.
         if (!string.Equals(target, dialog.FileName, StringComparison.OrdinalIgnoreCase) && File.Exists(target)
             && DarkMessage.Ask(this, "Substituir o arquivo?", Path.GetFileName(target),
@@ -2737,8 +2724,10 @@ internal partial class EditorWindow : Window
             return false;
         try
         {
-            var image = EditorRenderer.Render(_document);
-            SafeFile.WriteAllBytes(target, ImageFiles.Encode(image, target, _document.Metadata, JpegQuality()));
+            if (IsGif(target))
+                WriteGif(target);
+            else
+                SafeFile.WriteAllBytes(target, ImageFiles.Encode(EditorRenderer.Render(_document, _frame), target, _document.Metadata, JpegQuality()));
             _document.Path = target;
             _folder = null;
             _overwriteConfirmed = true; // o próprio diálogo já perguntou se podia substituir
@@ -2814,7 +2803,8 @@ internal partial class EditorWindow : Window
         // Saindo do Windows, a área de transferência some junto: só copiar perderia a edição, então pergunta.
         var copyOnly = CloseAction == AppSettings.CloseCopy && EndingSession;
         var (clean, cleanState, cleanMatches) = (_cleanVersion, _cleanState, _cleanMatchesFile);
-        if (IsCapture && CloseAction != AppSettings.CloseAsk && !copyOnly && CopyImage())
+        // Num GIF animado, copiar levaria um quadro só: fechar pergunta se salva.
+        if (IsCapture && !_document.IsAnimated && CloseAction != AppSettings.CloseAsk && !copyOnly && CopyImage())
         {
             // Se a gravação falhar, o Save já avisou: a janela fica aberta para salvar de outro jeito, ainda
             // com "alterações não salvas" (a cópia marcava tudo como limpo, e o próximo Esc fechava calado).
@@ -2857,8 +2847,8 @@ internal partial class EditorWindow : Window
         var onDisk = path is not null && File.Exists(path);
         if (onDisk)
             parts.Add(FormatSize(new FileInfo(path!).Length));
-        if (_animation is not null)
-            parts.Add($"GIF animado, {_animation.Frames.Length} quadros");
+        if (_document.Animation is { } animation)
+            parts.Add($"GIF animado, {animation.Count} quadros, {Preview.FilePreview.Seconds(animation.Duration)}");
         if (HasUnsavedChanges)
             parts.Add("alterações não salvas");
         if (!_statusTimer.IsEnabled)

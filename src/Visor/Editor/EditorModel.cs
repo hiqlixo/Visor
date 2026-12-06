@@ -68,16 +68,22 @@ internal static class EditorPalette
 /// </summary>
 internal sealed class ImagePixels
 {
-    private ImagePixels(BitmapSource bitmap, byte[] bgra, int width, int height, bool hasAlpha)
+    private readonly Lazy<BitmapSource> _bitmap;
+
+    private ImagePixels(Lazy<BitmapSource> bitmap, byte[] bgra, int width, int height, bool hasAlpha)
     {
-        Bitmap = bitmap;
+        _bitmap = bitmap;
         Bgra = bgra;
         Width = width;
         Height = height;
         HasAlpha = hasAlpha;
     }
 
-    public BitmapSource Bitmap { get; }
+    /// <summary>
+    /// A imagem para o WPF desenhar. Feita só quando alguém pede (é outra cópia dos pixels): os quadros de um GIF
+    /// que só passam por uma conta (girar, ajustar, gravar) nunca precisam dela.
+    /// </summary>
+    public BitmapSource Bitmap => _bitmap.Value;
 
     public byte[] Bgra { get; }
 
@@ -100,16 +106,17 @@ internal sealed class ImagePixels
         source.CopyPixels(bgra, width * 4, 0);
         // No Bgr32 o 4º byte é lixo (nas capturas costuma ser 0): só formatos com alfa contam.
         var hasAlpha = CanBeTransparent(bitmap) && AnyTransparent(bgra);
-        return new ImagePixels(bitmap, bgra, width, height, hasAlpha);
+        return new ImagePixels(new Lazy<BitmapSource>(bitmap), bgra, width, height, hasAlpha);
     }
 
     /// <summary>Pixels BGRA já prontos (depois de girar, espelhar ou redimensionar).</summary>
-    public static ImagePixels FromBgra(byte[] bgra, int width, int height, bool hasAlpha)
-    {
-        var bitmap = BitmapSource.Create(width, height, 96, 96, hasAlpha ? PixelFormats.Bgra32 : PixelFormats.Bgr32, null, bgra, width * 4);
-        bitmap.Freeze();
-        return new ImagePixels(bitmap, bgra, width, height, hasAlpha);
-    }
+    public static ImagePixels FromBgra(byte[] bgra, int width, int height, bool hasAlpha) =>
+        new(new Lazy<BitmapSource>(() =>
+        {
+            var bitmap = BitmapSource.Create(width, height, 96, 96, hasAlpha ? PixelFormats.Bgra32 : PixelFormats.Bgr32, null, bgra, width * 4);
+            bitmap.Freeze();
+            return bitmap;
+        }), bgra, width, height, hasAlpha);
 
     /// <summary>Gira 90° (no sentido do relógio ou ao contrário).</summary>
     public ImagePixels Rotate(bool clockwise)

@@ -21,6 +21,15 @@ internal abstract record Annotation
     public bool Clipped { get; init; }
 
     /// <summary>
+    /// Num GIF animado, os quadros em que a anotação aparece (do primeiro ao último, contando de 0); null = em todos.
+    /// Numa imagem parada não vale (o documento tira ao receber).
+    /// </summary>
+    public FrameSpan? Frames { get; init; }
+
+    /// <summary>Aparece no quadro <paramref name="frame"/> (num GIF animado).</summary>
+    public bool ShowsOn(int frame) => Frames is not { } span || span.Contains(frame);
+
+    /// <summary>
     /// Desenhada para fora da imagem, aumenta a tela. As que mexem nos pixels da imagem (esconder, borracha,
     /// holofote) e o marca-texto não: fora da imagem não teriam o que marcar.
     /// </summary>
@@ -899,5 +908,29 @@ internal sealed record TextAnnotation(
         if (Width is double width)
             text.MaxTextWidth = Math.Max(width, MinWidth); // quebra entre as palavras (uma palavra mais larga quebra no meio)
         return text;
+    }
+}
+
+/// <summary>Do quadro <paramref name="First"/> ao <paramref name="Last"/> de um GIF animado (contando de 0, os dois incluídos).</summary>
+internal readonly record struct FrameSpan(int First, int Last)
+{
+    public bool Contains(int frame) => frame >= First && frame <= Last;
+
+    /// <summary>
+    /// O mesmo trecho depois de apagar quadros: <paramref name="newIndex"/> dá a posição nova de cada quadro antigo
+    /// (−1 se saiu). Null se todos os quadros do trecho saíram.
+    /// </summary>
+    public FrameSpan? Remap(IReadOnlyList<int> newIndex)
+    {
+        int first = -1, last = -1;
+        for (var i = Math.Max(0, First); i <= Math.Min(Last, newIndex.Count - 1); i++)
+        {
+            if (newIndex[i] < 0)
+                continue;
+            if (first < 0)
+                first = newIndex[i];
+            last = newIndex[i];
+        }
+        return first < 0 ? null : new FrameSpan(first, last);
     }
 }
