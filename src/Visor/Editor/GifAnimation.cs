@@ -180,10 +180,11 @@ internal sealed class GifAnimation
     public GifAnimation Map(Func<int, ImagePixels, ImagePixels> change, bool parallel)
     {
         ImagePixels Source(int i) => ImagePixels.FromBgra(Bgra(i), Width, Height, HasAlpha);
-        // O primeiro diz o tamanho (redimensionar muda), e com ele se decide se os quadros vão comprimidos.
+        // O primeiro diz o tamanho (redimensionar muda), e com ele se decide se os quadros vão comprimidos;
+        // comprimidos continuam comprimidos (quem decidiu, ao abrir, sabia da memória).
         var first = change(0, Source(0));
         int width = first.Width, height = first.Height;
-        var packed = (long)width * height * 4 * Count > RawLimit;
+        var packed = Packed || (long)width * height * 4 * Count > RawLimit;
         var data = new byte[Count][];
         var alpha = new bool[Count];
         void Keep(int i, ImagePixels result)
