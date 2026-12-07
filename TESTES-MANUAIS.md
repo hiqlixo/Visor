@@ -8,6 +8,17 @@ Lembrete: se outro programa já usa o PrtSc, os atalhos do Visor são Ctrl+Shift
 
 ---
 
+## ⭐ Novidades de 07/12: o ponteiro do mouse na captura (versão 2.5.0; teste estas primeiro)
+
+- [ ] Com o ponteiro em cima de um botão, aperte **Ctrl+Shift+2** e selecione uma área em volta dele. Abra a miniatura: no editor aparece o **botão da seta** na barra de baixo. Clique nele (ou **Ctrl+M**): o ponteiro volta no lugar exato em que estava. De novo: some.
+- [ ] Com o ponteiro mostrado, arraste-o para outro lugar e puxe um canto para aumentar; esconda e mostre de novo: ele volta como você deixou. Ctrl+Z desfaz.
+- [ ] Teste com o ponteiro em forma de **mão** (em cima de um link) e de **barra de texto** (em cima de um campo): a forma certa aparece.
+- [ ] Ponteiro **fora** da área selecionada: o botão não aparece, e Ctrl+M só avisa.
+- [ ] Configurações → Captura → **"Pôr o ponteiro do mouse nas capturas"** ligado: o print colado no WhatsApp e o arquivo já saem com o ponteiro; no editor ele começa mostrado, e Ctrl+M esconde.
+- [ ] Com a opção ligada, feche o editor e reabra a captura pelas **capturas recentes**: o ponteiro continua editável (dá para esconder).
+- [ ] Ferramenta do ponteiro (**U**, o botão ao lado da lupa): um clique põe a seta com a ponta no clique; arrastar leva até soltar. Na barra, troque entre **branca, preta, colorida e com anel**; as cores e os 3 tamanhos valem para ela.
+- [ ] Com a janela do editor estreita (meia tela), a barra de cima ainda cabe (o Imprimir e o Copiar texto saem da barra quando falta espaço).
+
 ## ⭐ Novidades de 02/12: desenhar na tela por um atalho (versão 2.3.0; teste estas primeiro)
 
 - [ ] **Ctrl+Shift+0** liga o modo: o ponteiro vira um ponto vermelho (na primeira vez, aparece o aviso das teclas). Arraste sobre o Chrome, o Explorer e a área de trabalho: o risco aparece.

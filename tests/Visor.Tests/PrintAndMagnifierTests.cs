@@ -69,7 +69,7 @@ public class PrintAndMagnifierTests
             var bigger = (MagnifierAnnotation)AnnotationHandles.Drag(lens, Handle.BottomRight, new Point(lens.Rect.Right + 30, lens.Rect.Bottom + 5), shift: false, snap: 4);
             Assert.Equal(bigger.Rect.Width, bigger.Rect.Height, 3);
             Assert.All(AnnotationHandles.Of(lens), h => Assert.True(h.Kind is Handle.TopLeft or Handle.TopRight or Handle.BottomLeft or Handle.BottomRight));
-            Assert.Equal("magnifier", EditorShortcuts.Tools[^1].Id);
+            Assert.Equal("magnifier", EditorShortcuts.Tools[^2].Id); // o ponteiro (U, 2.5.0) veio depois
             Assert.Equal(["M"], EditorShortcuts.Defaults()["magnifier"]);
         });
     }

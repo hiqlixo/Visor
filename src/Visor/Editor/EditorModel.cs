@@ -21,6 +21,7 @@ internal enum EditorTool
     Spotlight,
     Crop,
     Magnifier,
+    Pointer, // o ponteiro do mouse: uma seta desenhada (o da captura, de verdade, liga e desliga à parte)
 }
 
 /// <summary>Pontas da ferramenta de seta: uma, duas ou nenhuma (linha).</summary>

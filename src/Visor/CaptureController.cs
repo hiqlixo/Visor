@@ -198,7 +198,7 @@ internal sealed class CaptureController(AppSettings settings, AppState state, Tr
         // Com vários monitores, só o do mouse (como no Shottr 1.10), a não ser que as configurações peçam todos.
         var (x, y) = Displays.CursorPosition();
         var area = Displays.FullScreenArea(snapshot.Monitors, snapshot.Bounds, x, y, Settings.FullScreenAllMonitors);
-        await DeliverAsync(snapshot.Crop(area), area, "Tela inteira", clock, quiet);
+        await DeliverAsync(snapshot.Crop(area), area, "Tela inteira", clock, quiet, snapshot.PointerIn(area));
     }
 
     /// <summary>
@@ -215,7 +215,7 @@ internal sealed class CaptureController(AppSettings settings, AppState state, Tr
             var (x, y) = Displays.CursorPosition();
             area = Displays.At(snapshot.Monitors, x, y).Bounds;
         }
-        await DeliverAsync(snapshot.Crop(area), area, "Janela", clock);
+        await DeliverAsync(snapshot.Crop(area), area, "Janela", clock, pointer: snapshot.PointerIn(area));
     }
 
     /// <summary>Captura com rolagem: seleciona a região, depois rola (à mão ou sozinho) e costura.</summary>
@@ -330,7 +330,7 @@ internal sealed class CaptureController(AppSettings settings, AppState state, Tr
         var area = result.Area.Intersect(snapshot.Bounds);
         state.LastArea = area;
         state.Save();
-        await DeliverAsync(snapshot.Crop(area), area, "Área", Stopwatch.StartNew());
+        await DeliverAsync(snapshot.Crop(area), area, "Área", Stopwatch.StartNew(), pointer: snapshot.PointerIn(area));
     }
 
     /// <summary>OCR de uma área: o texto (ou o conteúdo de um QR code) vai para a área de transferência.</summary>
@@ -375,14 +375,19 @@ internal sealed class CaptureController(AppSettings settings, AppState state, Tr
             await CaptureAreaAsync();
             return;
         }
-        await DeliverAsync(snapshot.Crop(area), area, "Área repetida", clock);
+        await DeliverAsync(snapshot.Crop(area), area, "Área repetida", clock, pointer: snapshot.PointerIn(area));
     }
 
     /// <param name="quiet">Sem miniatura nem editor (jogo em tela cheia): só um som.</param>
-    private async Task DeliverAsync(BitmapSource bitmap, PixelRect bounds, string label, Stopwatch clock, bool quiet = false)
+    /// <param name="pointer">O ponteiro do mouse na hora do atalho, dentro da captura (posição relativa a ela).</param>
+    private async Task DeliverAsync(BitmapSource clean, PixelRect bounds, string label, Stopwatch clock, bool quiet = false, PointerShot? pointer = null)
     {
         var settings = Settings;
         var program = _program;
+        // Com a opção ligada, o ponteiro vai junto no arquivo, na área de transferência e na miniatura; o editor
+        // recebe a captura sem ele e o ponteiro como anotação (Ctrl+M esconde). Com o jogo em tela cheia, nunca.
+        var withPointer = settings.CapturePointer && pointer is not null && !quiet;
+        var bitmap = withPointer ? pointer!.DrawOn(clean) : clean;
         var png = await Task.Run(() => CaptureOutput.EncodePng(bitmap));
         // Cada destino falha sozinho: a área de transferência ocupada por outro programa (ou um disco
         // cheio) não pode fazer a captura sumir sem miniatura nem arquivo.
@@ -413,13 +418,16 @@ internal sealed class CaptureController(AppSettings settings, AppState state, Tr
             }
         }
         Log.Info($"{label} {bounds}: {clock.ElapsedMilliseconds} ms, PNG {png.Length / 1024} KB -> {path ?? "(sem arquivo)"}");
+        if (pointer is not null && !quiet)
+            RememberPointer(clean, path, pointer, withPointer);
 
         if (quiet)
             System.Media.SystemSounds.Asterisk.Play();
         else if (settings.OpenEditorAfterCapture)
-            EditorWindow.Open(bitmap, path);
+            EditorWindow.Open(clean, path, pointer, withPointer);
         else if (settings.ThumbnailSeconds > 0)
-            ThumbnailWindow.ShowFor(bitmap, png, path, bounds, settings.KeepThumbnail ? null : settings.ThumbnailSeconds, Displays.AtCursor());
+            ThumbnailWindow.ShowFor(bitmap, png, path, bounds, settings.KeepThumbnail ? null : settings.ThumbnailSeconds, Displays.AtCursor(),
+                pointer is null ? null : (clean, pointer, withPointer));
         // "Nada" nas configurações: nem miniatura nem aviso.
 
         if (copyProblem is null && saveProblem is null)
@@ -428,5 +436,30 @@ internal sealed class CaptureController(AppSettings settings, AppState state, Tr
             : copyProblem is not null ? "A captura não foi copiada" : "A captura não foi salva";
         var where = quiet ? "" : settings.OpenEditorAfterCapture ? " Ela está aberta no editor." : settings.ThumbnailSeconds > 0 ? " Ela está na miniatura." : "";
         tray.ShowError(title, $"{copyProblem} {saveProblem}".Trim() + where);
+    }
+
+    /// <summary>
+    /// Para o editor oferecer o ponteiro quando o arquivo for aberto de novo (capturas recentes, Ctrl+Shift+9, ← →).
+    /// Sem ele no arquivo, basta lembrar onde ele estava. Com ele no arquivo, a captura sem o ponteiro vira a edição
+    /// guardada do arquivo (o ponteiro como anotação): reabrir traz o ponteiro editável, e Ctrl+M esconde.
+    /// </summary>
+    private static void RememberPointer(BitmapSource clean, string? path, PointerShot pointer, bool inFile)
+    {
+        if (path is null)
+            return;
+        try
+        {
+            if (!inFile)
+            {
+                PointerShots.Remember(path, pointer);
+                return;
+            }
+            var pixels = ImagePixels.From(clean);
+            EditSessions.Remember(path, new EditSnapshot(pixels, [PointerAnnotation.From(pointer)], pixels.Full, null), fileMatches: true);
+        }
+        catch (Exception ex)
+        {
+            Log.Warn($"Não deu para guardar o ponteiro de {path}: {ex.Message}");
+        }
     }
 }

@@ -427,6 +427,22 @@ internal static partial class NativeMethods
     [return: MarshalAs(UnmanagedType.Bool)]
     public static partial bool DrawIconEx(IntPtr hdc, int x, int y, IntPtr icon, int width, int height, int step, IntPtr brush, int flags);
 
+    /// <summary>BITMAP do GDI: o tamanho dos bitmaps do ponteiro (GetIconInfo).</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct GdiBitmap
+    {
+        public int Type;
+        public int Width;
+        public int Height;
+        public int WidthBytes;
+        public ushort Planes;
+        public ushort BitsPixel;
+        public IntPtr Bits;
+    }
+
+    [LibraryImport("gdi32.dll", EntryPoint = "GetObjectW")]
+    public static partial int GetObject(IntPtr obj, int size, out GdiBitmap bitmap);
+
     /// <summary>Relógio do Windows a 1 ms durante a gravação (o padrão, ~15,6 ms, deixaria os quadros irregulares).</summary>
     [LibraryImport("winmm.dll")]
     public static partial uint timeBeginPeriod(uint period);

@@ -666,6 +666,172 @@ internal sealed record MagnifierAnnotation(Rect Rect, Color Color, int Level = 1
     }
 }
 
+/// <summary>Como a ferramenta do ponteiro desenha a seta.</summary>
+internal enum PointerLook
+{
+    /// <summary>A seta do Windows: branca com contorno preto.</summary>
+    White,
+
+    /// <summary>Preta com contorno branco (o esquema "Preto" do Windows).</summary>
+    Black,
+
+    /// <summary>Na cor da barra, com contorno branco (para chamar atenção num tutorial).</summary>
+    Colored,
+
+    /// <summary>A seta branca com um anel na cor da barra em volta da ponta: "clique aqui".</summary>
+    Click,
+}
+
+/// <summary>
+/// O ponteiro do mouse por cima da imagem. Feito pela ferramenta (U), é uma seta desenhada (<paramref name="Look"/>)
+/// com a ponta no canto de cima à esquerda de <paramref name="Rect"/>; vindo da captura (<paramref name="Image"/>),
+/// é o ponteiro de verdade, com a imagem e a posição do instante do atalho (o editor liga e desliga). Move e muda de
+/// tamanho pelos cantos (mantém a proporção); a cor só vale na seta colorida e no anel do clique. Girar ou espelhar a
+/// imagem leva o ponteiro junto, mas ele continua de pé, como na tela.
+/// </summary>
+internal sealed record PointerAnnotation(Rect Rect, PointerLook Look, Color Color, BitmapSource? Image = null) : BoxAnnotation(Rect)
+{
+    /// <summary>As alturas da seta desenhada nos três tamanhos da barra (a do Windows a 100% tem uns 20 px).</summary>
+    public static readonly double[] Heights = [22, 32, 46];
+
+    /// <summary>O ponteiro da captura cresce por estes fatores nos tamanhos da barra.</summary>
+    public static readonly double[] ImageScales = [1, 1.5, 2];
+
+    // A seta em unidades: a ponta em (0, 0) e 20 de altura, com o contorno (1 unidade) dentro da caixa (Margin).
+    private const double Margin = 0.6;
+    private const double UnitWidth = 12.2 + 2 * Margin;
+    private const double UnitHeight = 18.6 + 2 * Margin;
+
+    private static readonly Geometry Arrow = MakeArrow();
+
+    /// <summary>É o ponteiro de verdade, gravado na captura.</summary>
+    public bool Captured => Image is not null;
+
+    /// <summary>O da captura fica cortado na borda da imagem, como estava na tela (perto da borda, não aumenta a tela).</summary>
+    public override bool GrowsCanvas => !Captured;
+
+    /// <summary>A seta desenhada com a ponta em <paramref name="tip"/>, no tamanho do nível da barra.</summary>
+    public static PointerAnnotation At(Point tip, PointerLook look, Color color, int level)
+    {
+        var height = Heights[Math.Clamp(level, 0, Heights.Length - 1)];
+        var scale = height / UnitHeight;
+        return new PointerAnnotation(new Rect(tip.X - Margin * scale, tip.Y - Margin * scale, UnitWidth * scale, height), look, color);
+    }
+
+    /// <summary>O ponteiro gravado na captura, no lugar dele.</summary>
+    public static PointerAnnotation From(Visor.Capture.PointerShot shot) =>
+        new(new Rect(shot.X, shot.Y, shot.Width, shot.Height), PointerLook.White, EditorPalette.Swatches[0], shot.Image);
+
+    /// <summary>Onde fica a ponta (o ponto do clique) da seta desenhada.</summary>
+    public Point Tip => new(Rect.X + Margin * Rect.Width / UnitWidth, Rect.Y + Margin * Rect.Height / UnitHeight);
+
+    /// <summary>O anel do clique em volta da ponta: centro e raio.</summary>
+    private (Point Center, double Radius, double Thickness) Ring => (Tip, Rect.Height * 0.42, Math.Max(1.5, Rect.Height * 0.07));
+
+    public override Rect Bounds
+    {
+        get
+        {
+            if (Image is not null || Look != PointerLook.Click)
+                return Rect;
+            var (center, radius, thickness) = Ring;
+            var outer = radius + thickness / 2;
+            var bounds = Rect;
+            bounds.Union(new Rect(center.X - outer, center.Y - outer, 2 * outer, 2 * outer));
+            return bounds;
+        }
+    }
+
+    public override Annotation Map(Matrix m)
+    {
+        // Continua de pé: o canto da ponta vai para onde a imagem levou a ponta, e o tamanho acompanha a escala.
+        var scale = Scale(m);
+        var corner = m.Transform(Rect.TopLeft);
+        return this with { Rect = new Rect(corner, new Size(Rect.Width * scale, Rect.Height * scale)) };
+    }
+
+    /// <summary>O ponteiro da captura é uma imagem: a cor da barra não muda ele.</summary>
+    public override Annotation WithColor(Color color) => Captured ? this : this with { Color = color };
+
+    public override Annotation WithSize(int level)
+    {
+        level = Math.Clamp(level, 0, Heights.Length - 1);
+        var height = Image is { } image ? image.PixelHeight * ImageScales[level] : Heights[level];
+        var scale = height / Rect.Height;
+        return this with { Rect = new Rect(Rect.X, Rect.Y, Rect.Width * scale, height) };
+    }
+
+    /// <summary>O nível da barra mais perto do tamanho de agora.</summary>
+    public int Level
+    {
+        get
+        {
+            double[] sizes = Image is { } image ? [.. ImageScales.Select(s => s * image.PixelHeight)] : Heights;
+            var best = 0;
+            for (var i = 1; i < sizes.Length; i++)
+                if (Math.Abs(sizes[i] - Rect.Height) < Math.Abs(sizes[best] - Rect.Height))
+                    best = i;
+            return best;
+        }
+    }
+
+    /// <summary>Pequeno como é, o ponteiro pega o clique pela caixa inteira (com qualquer ferramenta, clicar nele move).</summary>
+    public override bool HitStroke(Point point, double tolerance) => HitTest(point, tolerance);
+
+    public override void Render(DrawingContext dc, ImagePixels image)
+    {
+        if (Rect.Width < 1 || Rect.Height < 1)
+            return;
+        if (Image is { } picture)
+        {
+            if (Math.Abs(Rect.Width - picture.PixelWidth) < 0.5 && Math.Abs(Rect.Height - picture.PixelHeight) < 0.5)
+            {
+                dc.DrawImage(picture, Rect); // no tamanho de verdade: pixel a pixel
+                return;
+            }
+            var group = new DrawingGroup();
+            RenderOptions.SetBitmapScalingMode(group, BitmapScalingMode.HighQuality);
+            using (var inner = group.Open())
+                inner.DrawImage(picture, Rect);
+            dc.DrawDrawing(group);
+            return;
+        }
+        if (Look == PointerLook.Click)
+        {
+            var (center, radius, thickness) = Ring;
+            dc.DrawEllipse(Brush(Color.FromArgb(0x48, Color.R, Color.G, Color.B)), Stroke(Color, thickness), center, radius, radius);
+        }
+        var (fill, edge) = Look switch
+        {
+            PointerLook.Black => (Colors.Black, Colors.White),
+            PointerLook.Colored => (Color, Colors.White),
+            _ => (Colors.White, Colors.Black),
+        };
+        double sx = Rect.Width / UnitWidth, sy = Rect.Height / UnitHeight;
+        // Uma sombra leve, como a do ponteiro do Windows 11: três camadas um pouco deslocadas.
+        var shadow = Brush(Color.FromArgb(0x1C, 0, 0, 0));
+        foreach (var (dx, dy) in new[] { (0.35, 0.7), (0.7, 1.2), (1.0, 1.7) })
+        {
+            dc.PushTransform(new MatrixTransform(sx, 0, 0, sy, Rect.X + (Margin + dx) * sx, Rect.Y + (Margin + dy) * sy));
+            dc.DrawGeometry(shadow, null, Arrow);
+            dc.Pop();
+        }
+        var pen = new Pen(Brush(edge), 1) { LineJoin = PenLineJoin.Round };
+        pen.Freeze();
+        dc.PushTransform(new MatrixTransform(sx, 0, 0, sy, Rect.X + Margin * sx, Rect.Y + Margin * sy));
+        dc.DrawGeometry(Brush(fill), pen, Arrow);
+        dc.Pop();
+    }
+
+    /// <summary>A seta clássica do Windows, com a ponta em (0, 0).</summary>
+    private static Geometry MakeArrow()
+    {
+        var geometry = Geometry.Parse("M0,0 L0,16.3 L4,12.6 L6.6,18.6 L9.3,17.4 L6.8,11.6 L12.2,11.6 Z");
+        geometry.Freeze();
+        return geometry;
+    }
+}
+
 internal static class Spotlights
 {
     private static readonly Brush[] Dims = [FrozenDim(0x55), FrozenDim(0x8C), FrozenDim(0xC4)];

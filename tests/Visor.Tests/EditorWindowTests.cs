@@ -152,6 +152,16 @@ public class EditorWindowTests
         encoder.Save(stream);
     }
 
+    /// <summary>Uma imagem para conferência visual, em %TEMP%\Visor-testes.</summary>
+    internal static void SavePng(BitmapSource image, string name)
+    {
+        Directory.CreateDirectory(Folder);
+        var encoder = new PngBitmapEncoder();
+        encoder.Frames.Add(BitmapFrame.Create(image));
+        using var stream = File.Create(Path.Combine(Folder, name));
+        encoder.Save(stream);
+    }
+
     private static PixelReader Load(string file)
     {
         var decoder = BitmapDecoder.Create(new Uri(file), BitmapCreateOptions.IgnoreImageCache, BitmapCacheOption.OnLoad);

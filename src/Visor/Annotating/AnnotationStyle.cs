@@ -24,6 +24,7 @@ internal static class AnnotationStyle
             TextAnnotation t => t.Color,
             CounterAnnotation c => c.Color,
             MagnifierAnnotation m => m.Color,
+            PointerAnnotation { Captured: false, Look: PointerLook.Colored or PointerLook.Click } p => p.Color,
             NoteAnnotation n => n.Color,
             _ => null,
         };
@@ -45,6 +46,7 @@ internal static class AnnotationStyle
         BlurAnnotation b => Nearest([.. EditorPalette.BlurRadius.Select(r => (double)r)], b.Radius),
         SpotlightAnnotation s => Math.Clamp(s.Level, 0, 2),
         MagnifierAnnotation m => Math.Clamp(m.Level, 0, 2),
+        PointerAnnotation p => p.Level,
         _ => null,
     };
 

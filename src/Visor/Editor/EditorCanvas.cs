@@ -151,6 +151,9 @@ internal sealed class EditorCanvas : FrameworkElement
     /// <summary>A ferramenta de esconder desfoca em vez de pixelizar.</summary>
     public bool BlurMode { get; set; }
 
+    /// <summary>Como a ferramenta do ponteiro desenha a seta.</summary>
+    public PointerLook PointerLook { get; set; }
+
     /// <summary>Esconder só o texto: o fundo da região continua como era.</summary>
     public bool TextOnly { get; set; }
 
@@ -248,7 +251,7 @@ internal sealed class EditorCanvas : FrameworkElement
 
     /// <summary>As ferramentas que começam um desenho fora da imagem (no fundo escuro em volta): a tela cresce até ele.</summary>
     public bool DrawsOutside => _pick is null && _tool is EditorTool.Arrow or EditorTool.Rectangle or EditorTool.Ellipse
-        or EditorTool.Pen or EditorTool.Text or EditorTool.Counter;
+        or EditorTool.Pen or EditorTool.Text or EditorTool.Counter or EditorTool.Pointer;
 
     /// <summary>Clique no fundo em volta da imagem (o canvas não recebe): com <see cref="DrawsOutside"/>, começa ali o gesto.</summary>
     public bool PointerDownOutside(MouseButtonEventArgs e)
@@ -526,6 +529,8 @@ internal sealed class EditorCanvas : FrameworkElement
         }
         _start = p;
         _move = default;
+        if (_tool == EditorTool.Pointer)
+            _preview = CreateShape(p, p, shift: false); // um clique já põe o ponteiro; arrastar leva ele até soltar
         if (_tool == EditorTool.Pen)
         {
             _stroke = [p];
@@ -823,6 +828,8 @@ internal sealed class EditorCanvas : FrameworkElement
                 ? new LineAnnotation(from, end, Color, stroke)
                 : new ArrowAnnotation(from, end, Color, stroke, BothEnds: ArrowEnds == ArrowEnds.Both);
         }
+        if (_tool == EditorTool.Pointer)
+            return PointerAnnotation.At(to, PointerLook, Color, SizeLevel); // a ponta onde o mouse está
         if (_tool == EditorTool.Magnifier)
             return new MagnifierAnnotation(new Rect(from, Geometry2D.SnapSquare(from, to)), Color, SizeLevel); // sempre redonda
         var box = new Rect(from, shift ? Geometry2D.SnapSquare(from, to) : to);
