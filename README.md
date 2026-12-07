@@ -30,6 +30,7 @@ Captura de tela, editor e visualizador de imagens para o Windows 11, inspirado n
 ![Anotando: seta que entorta, retângulo, etiqueta, contadores e desfoque só das letras](docs/imagens/anotar.gif)
 
 - Seta (reta, curva ou de duas pontas), linha, retângulo e elipse (contorno, cheio ou translúcido), caneta, texto com estilos e fontes, marca-texto, contador, holofote e lupa (um círculo que amplia o que está embaixo, 1,5× a 3×).
+- Ponteiro do mouse: a posição e a imagem do ponteiro ficam gravadas em cada captura, e Ctrl+M (ou o botão da seta na barra de baixo) mostra ou esconde ele no lugar em que estava; depois ele move e muda de tamanho como as anotações. Nas configurações, "Pôr o ponteiro do mouse nas capturas" já entrega a captura com ele. A ferramenta do ponteiro (U) põe uma seta desenhada onde você clicar: branca, preta, colorida ou com o anel do clique.
 - Esconder dados: pixelizar ou desfocar, também só as letras (o fundo continua nítido); borracha inteligente.
 - Imprimir a imagem editada (Ctrl+P ou o botão da impressora), centralizada numa página.
 - Várias anotações de uma vez: Shift + clique soma, Ctrl+A pega todas, e mover, recolorir, mudar o tamanho, apagar e duplicar valem para todas; as setas do teclado as movem 1 px.

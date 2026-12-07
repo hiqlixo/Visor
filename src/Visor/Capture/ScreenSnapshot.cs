@@ -10,9 +10,10 @@ namespace Visor.Capture;
 /// </summary>
 internal sealed class ScreenSnapshot
 {
-    private ScreenSnapshot(PixelRect bounds, byte[] pixels, IReadOnlyList<MonitorInfo> monitors, IReadOnlyList<WindowInfo> windows)
+    private ScreenSnapshot(PixelRect bounds, byte[] pixels, IReadOnlyList<MonitorInfo> monitors, IReadOnlyList<WindowInfo> windows, PointerShot? pointer = null)
     {
         Bounds = bounds;
+        Pointer = pointer;
         Pixels = pixels;
         Monitors = monitors;
         Windows = windows;
@@ -33,17 +34,26 @@ internal sealed class ScreenSnapshot
     /// <summary>De cima para baixo na pilha de janelas.</summary>
     public IReadOnlyList<WindowInfo> Windows { get; }
 
+    /// <summary>O ponteiro do mouse no instante do atalho (antes da seleção trocá-lo pela cruz); null se escondido.</summary>
+    public PointerShot? Pointer { get; }
+
     /// <param name="scrollAreas">Encaixe também nas áreas que rolam dentro das janelas (captura com rolagem).</param>
     public static ScreenSnapshot Take(bool includeWindows, bool scrollAreas = false)
     {
         var bounds = Displays.VirtualScreen();
         // Os pixels primeiro: menus e dicas de ferramenta podem sumir em milissegundos.
         var pixels = ScreenCapture.Grab(bounds);
-        return new ScreenSnapshot(bounds, pixels, Displays.GetAll(), includeWindows ? WindowList.GetVisible(scrollAreas) : []);
+        // O ponteiro logo depois: o BitBlt não traz ele, e a seleção, quando aparece, troca o ponteiro pela cruz.
+        var pointer = PointerShot.Take(pixels, bounds);
+        return new ScreenSnapshot(bounds, pixels, Displays.GetAll(), includeWindows ? WindowList.GetVisible(scrollAreas) : [], pointer);
     }
 
-    public static ScreenSnapshot FromPixels(PixelRect bounds, byte[] pixels, IReadOnlyList<MonitorInfo> monitors, IReadOnlyList<WindowInfo>? windows = null) =>
-        new(bounds, pixels, monitors, windows ?? []);
+    public static ScreenSnapshot FromPixels(PixelRect bounds, byte[] pixels, IReadOnlyList<MonitorInfo> monitors, IReadOnlyList<WindowInfo>? windows = null,
+        PointerShot? pointer = null) =>
+        new(bounds, pixels, monitors, windows ?? [], pointer);
+
+    /// <summary>O ponteiro na captura de <paramref name="area"/> (posição relativa a ela), se ele estava dentro dela.</summary>
+    public PointerShot? PointerIn(PixelRect area) => Pointer?.Within(area);
 
     /// <summary>Cor do pixel como 0xRRGGBB (0 fora da tela).</summary>
     public uint ColorAt(int x, int y)

@@ -52,6 +52,13 @@ internal sealed class AppSettings
     public bool FullScreenAllMonitors { get; set; }
 
     /// <summary>
+    /// O ponteiro do mouse entra na captura (no arquivo, na área de transferência e na miniatura), como estava na
+    /// hora do atalho. Desligado (o padrão), a captura sai sem ele, mas a posição fica gravada: o editor mostra o
+    /// ponteiro com Ctrl+M. Ligado, o editor abre com ele, e Ctrl+M esconde.
+    /// </summary>
+    public bool CapturePointer { get; set; }
+
+    /// <summary>
     /// Ao fechar o editor de uma captura, guarda a imagem base e as anotações em dados\edicoes: reabrir o arquivo
     /// (pelas capturas recentes, Ctrl+Shift+9 ou o Explorer) traz as anotações editáveis de volta. Desligado, as
     /// guardadas são apagadas.

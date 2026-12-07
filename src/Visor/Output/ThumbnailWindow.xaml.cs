@@ -37,6 +37,7 @@ internal partial class ThumbnailWindow : Window
     private bool _closing;
     private bool _dragging; // arrastando para outro app
     private bool _asking; // o "Salvar como" está aberto: não some enquanto isso
+    private (BitmapSource Clean, PointerShot Shot, bool InFile)? _pointer; // o ponteiro gravado: vai para o editor
 
     /// <param name="seconds">Quanto fica na tela; null = até ser usada (arrastada, aberta ou fechada).</param>
     private ThumbnailWindow(BitmapSource bitmap, byte[] png, string? path, PixelRect origin, int? seconds, MonitorInfo monitor, string? recording = null)
@@ -238,10 +239,15 @@ internal partial class ThumbnailWindow : Window
 
     /// <summary>Mostra a miniatura de uma captura, substituindo a anterior.</summary>
     /// <param name="seconds">Quanto fica na tela; null = até ser usada.</param>
-    public static void ShowFor(BitmapSource bitmap, byte[] png, string? path, PixelRect origin, int? seconds, MonitorInfo monitor)
+    /// <param name="pointer">
+    /// O ponteiro do mouse gravado na captura: a captura sem ele, o ponteiro e se <paramref name="bitmap"/> já está
+    /// com ele. Clicar abre o editor com a captura sem o ponteiro e o ponteiro como anotação (Ctrl+M liga e desliga).
+    /// </param>
+    public static void ShowFor(BitmapSource bitmap, byte[] png, string? path, PixelRect origin, int? seconds, MonitorInfo monitor,
+        (BitmapSource Clean, PointerShot Shot, bool InFile)? pointer = null)
     {
         _current?.CloseNow();
-        _current = new ThumbnailWindow(bitmap, png, path, origin, seconds, monitor);
+        _current = new ThumbnailWindow(bitmap, png, path, origin, seconds, monitor) { _pointer = pointer };
         _current.Show();
     }
 
@@ -317,6 +323,8 @@ internal partial class ThumbnailWindow : Window
         e.Handled = true;
         if (_recording)
             OpenRecording(_path!);
+        else if (_pointer is var (clean, shot, inFile))
+            EditorWindow.Open(clean, _path, shot, inFile);
         else
             EditorWindow.Open(_bitmap, _path);
         FadeOut();

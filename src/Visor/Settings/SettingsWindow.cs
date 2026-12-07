@@ -178,6 +178,9 @@ internal sealed class SettingsWindow : DarkDialog
             "Só o monitor onde está o mouse, ou todos juntos numa imagem só. Na seleção de área, Enter também pega o monitor do mouse.",
             MakeChoice(["Monitor do mouse", "Todos os monitores"], settings.FullScreenAllMonitors ? 1 : 0,
                 i => Change(s => s.FullScreenAllMonitors = i == 1))));
+        page.Children.Add(Row("Pôr o ponteiro do mouse nas capturas",
+            "O ponteiro como estava na hora do atalho. Ligado ou não, a posição fica gravada: no editor, Ctrl+M (ou o botão da seta na barra de baixo) mostra e esconde, e ele move e muda de tamanho como as anotações.",
+            Switch(settings.CapturePointer, on => Change(s => s.CapturePointer = on))));
         page.Children.Add(Row("Reconhecer áreas na seleção",
             "Com o mouse parado, a seleção marca a caixa em volta dele (um botão, um campo, um cartão): o clique pega essa área, e a roda do mouse passa para as maiores, a janela e a tela. Desligado, o clique pega a janela.",
             Switch(settings.SmartSelection, on => Change(s => s.SmartSelection = on))));

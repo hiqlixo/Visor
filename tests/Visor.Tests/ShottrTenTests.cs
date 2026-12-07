@@ -76,6 +76,7 @@ public class ShottrTenTests
                 new CounterAnnotation(new Point(600, 600), 3, EditorPalette.Swatches[2], 15),
                 new SpotlightAnnotation(new Rect(820, 120, 300, 180), 2),
                 new MagnifierAnnotation(new Rect(300, 700, 120, 120), EditorPalette.Swatches[3], 0),
+                PointerAnnotation.At(new Point(320, 240), PointerLook.Click, EditorPalette.Swatches[3], 2),
                 new FreehandAnnotation([new Point(5, 5), new Point(6.5, 9), new Point(20, 12)], Red, 5),
                 new TextAnnotation(new Point(50, 620), "Ação: \"conferir\"\nlinha 2", Colors.White, 26, TextLook.Box, "Georgia", Bold: false),
             ];
@@ -266,7 +267,7 @@ public class ShottrTenTests
     }
 
     /// <summary>Uma captura de mentira gravada na pasta.</summary>
-    private static string Capture(string folder, string name)
+    internal static string Capture(string folder, string name)
     {
         var file = Path.Combine(folder, name);
         File.WriteAllBytes(file, CaptureOutput.EncodePng(EditorWindowTests.SampleImage()));
@@ -277,7 +278,7 @@ public class ShottrTenTests
     /// Liga as edições guardadas numa pasta de teste, com <paramref name="captures"/> como a pasta das capturas
     /// (só elas guardam edição); desfaz no fim.
     /// </summary>
-    private static EditsScope UseEdits(string captures)
+    internal static EditsScope UseEdits(string captures)
     {
         var folder = Path.Combine(Path.GetDirectoryName(captures)!, Path.GetFileName(captures) + "-dados");
         if (Directory.Exists(folder))
@@ -289,7 +290,7 @@ public class ShottrTenTests
         return scope;
     }
 
-    private sealed record EditsScope(string Folder, string? PreviousFolder, string PreviousSaveFolder) : IDisposable
+    internal sealed record EditsScope(string Folder, string? PreviousFolder, string PreviousSaveFolder) : IDisposable
     {
         public void Dispose()
         {

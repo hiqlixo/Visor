@@ -79,14 +79,17 @@ internal partial class EditorWindow : Window
     private EditSnapshot? _cleanState; // a última versão aceita (copiada, salva ou arrastada): é a que fica guardada ao sair
     private bool _cleanMatchesFile;    // o arquivo já tem a _cleanState gravada
     private bool _restoredHint;        // abriu com a edição guardada: avisa quando a janela aparecer
+    private PointerAnnotation? _capturedPointer; // o ponteiro gravado na captura (aparecendo ou não): Ctrl+M liga e desliga
 
-    private EditorWindow(ImagePixels pixels, string? path, BitmapMetadata? metadata, GifAnimation? animation = null, int pages = 1)
+    private EditorWindow(ImagePixels pixels, string? path, BitmapMetadata? metadata, GifAnimation? animation = null, int pages = 1,
+        PointerShot? pointer = null, bool pointerInFile = false)
     {
         InitializeComponent();
         _pages = pages;
         Ui.Theme.Use(this); // menus, dicas e barras de rolagem escuros
         _document = new EditorDocument(pixels, path, metadata, animation);
         _restoredHint = RestoreEdits(allowed: animation is null && pages == 1);
+        OfferPointer(pointer, pointerInFile);
         _fileOrientation = JpegOrientation(path, metadata);
         _canvas = new EditorCanvas(_document);
         _shownSize = _document.OutputSize;
@@ -159,6 +162,7 @@ internal partial class EditorWindow : Window
         InfoButton.Click += (_, _) => ToggleInfo();
         CloseInfoButton.Click += (_, _) => ToggleInfo();
         FullScreenButton.Click += (_, _) => ToggleFullScreen();
+        CapturedPointerButton.Click += (_, _) => ToggleCapturedPointer();
         Scroller.ContextMenu = BuildImageMenu();
         ZoomText.MouseLeftButtonUp += (_, _) =>
         {
@@ -217,6 +221,7 @@ internal partial class EditorWindow : Window
         };
         StartFrames();
         UpdateStatus();
+        UpdatePointerButton();
     }
 
     /// <summary>Pasta do "Salvar" quando a captura ainda não tem arquivo. O App mantém em dia com as configurações.</summary>
@@ -266,12 +271,18 @@ internal partial class EditorWindow : Window
     internal static Func<BitmapSource, string, bool> Print { get; set; } = ImagePrinting.Print;
 
 
-    /// <summary>Cria sem mostrar (os testes posicionam fora da tela antes do Show).</summary>
-    internal static EditorWindow Create(BitmapSource image, string? path) => new(ImagePixels.From(image), path, null);
+    /// <summary>
+    /// Cria sem mostrar (os testes posicionam fora da tela antes do Show). <paramref name="pointer"/>: o ponteiro do
+    /// mouse gravado na captura (<paramref name="image"/> é a captura sem ele); <paramref name="pointerInFile"/>: o
+    /// arquivo e a área de transferência já saíram com ele (as configurações pedem), então ele já começa aparecendo.
+    /// </summary>
+    internal static EditorWindow Create(BitmapSource image, string? path, PointerShot? pointer = null, bool pointerInFile = false) =>
+        new(ImagePixels.From(image), path, null, pointer: pointer, pointerInFile: pointerInFile);
 
     internal static EditorWindow Create(LoadedImage image) => new(image.Pixels, image.Path, image.Metadata, image.Animation, image.Pages);
 
-    public static void Open(BitmapSource image, string? path) => Present(Create(image, path));
+    public static void Open(BitmapSource image, string? path, PointerShot? pointer = null, bool pointerInFile = false) =>
+        Present(Create(image, path, pointer, pointerInFile));
 
     /// <summary>Abre um arquivo do PC. Se ele já está aberto num editor, traz essa janela para a frente.</summary>
     public static void OpenFile(string path)
@@ -385,6 +396,72 @@ internal partial class EditorWindow : Window
         _cleanState = null;
     }
 
+    // O ponteiro do mouse gravado na captura
+
+    /// <summary>O ponteiro da captura está na imagem agora (como anotação: move, muda de tamanho, sai com Delete).</summary>
+    internal bool ShowsCapturedPointer => _document.Annotations.Any(a => a is PointerAnnotation { Captured: true });
+
+    /// <summary>
+    /// Ao abrir uma imagem: o ponteiro gravado na captura, se houver (o que veio junto, o que uma edição guardada
+    /// trouxe, ou o das últimas capturas salvas sem ele). Com <paramref name="inFile"/>, o arquivo já saiu com o
+    /// ponteiro: ele começa aparecendo, e a base sem ele passa a ser uma edição (para esconder e guardar assim).
+    /// </summary>
+    private void OfferPointer(PointerShot? shot, bool inFile)
+    {
+        _capturedPointer = _document.Annotations.OfType<PointerAnnotation>().FirstOrDefault(p => p.Captured);
+        if (_capturedPointer is null && (shot ?? PointerShots.For(_document.Path)) is { } found)
+            _capturedPointer = PointerAnnotation.From(found);
+        if (shot is null || !inFile || _capturedPointer is null)
+            return;
+        if (!ShowsCapturedPointer)
+        {
+            // Sem a edição guardada (desligada nas configurações, ou sem arquivo): o ponteiro entra aqui, como o arquivo está.
+            _document.Add(_capturedPointer);
+            _cleanVersion = _document.Version;
+            if (_document.Path is not null)
+                _savedVersion = _document.Version;
+        }
+        _filePixels = null;    // o arquivo tem o ponteiro: a captura sem ele já é uma edição a guardar
+        _restoredHint = false; // a "edição" que voltou é só o ponteiro, que estava ali
+    }
+
+    /// <summary>Ctrl+M, o botão da barra de baixo ou o clique direito: mostra ou esconde o ponteiro da captura.</summary>
+    internal void ToggleCapturedPointer()
+    {
+        CommitText();
+        var shown = Enumerable.Range(0, _document.Annotations.Count)
+            .Where(i => _document.Annotations[i] is PointerAnnotation { Captured: true }).ToArray();
+        if (shown.Length > 0)
+        {
+            // Volta depois como estava (movido, maior): o desfazer também traz.
+            _capturedPointer = (PointerAnnotation)_document.Annotations[shown[0]];
+            _canvas.Select(null);
+            _document.RemoveMany(shown);
+        }
+        else if (_capturedPointer is { } pointer)
+        {
+            _document.Add(pointer with { Clipped = false, Frames = null });
+            _canvas.Select(_document.Annotations.Count - 1);
+        }
+        else
+        {
+            ShowHint("Esta imagem não tem o ponteiro do mouse gravado  ·  a ferramenta do ponteiro (U) põe uma seta", seconds: 4);
+        }
+        UpdatePointerButton();
+    }
+
+    private void UpdatePointerButton()
+    {
+        var on = ShowsCapturedPointer;
+        if (on)
+            _capturedPointer = _document.Annotations.OfType<PointerAnnotation>().First(p => p.Captured);
+        CapturedPointerButton.Visibility = on || _capturedPointer is not null ? Visibility.Visible : Visibility.Collapsed;
+        CapturedPointerIcon.Fill = on ? Brushes.White : null;
+        CapturedPointerButton.ToolTip = on
+            ? "Esconder o ponteiro do mouse da captura (Ctrl+M)"
+            : "Mostrar o ponteiro do mouse como estava na hora da captura (Ctrl+M) · depois ele move e muda de tamanho como as anotações";
+    }
+
     // Ferramentas, cores e tamanhos
 
     private void SetTool(EditorTool tool)
@@ -410,6 +487,7 @@ internal partial class EditorWindow : Window
     private RadioButton? _pixelateOption, _blurOption;
     private System.Windows.Controls.Primitives.ToggleButton? _textOnlyOption;
     private TextBlock? _counterNumber;
+    private readonly List<(RadioButton Button, PointerLook Look)> _pointerOptions = [];
 
     private void BuildToolOptions()
     {
@@ -509,6 +587,35 @@ internal partial class EditorWindow : Window
         };
         CounterOptions.Children.Add(_counterNumber);
         CounterOptions.Children.Add(Step("", "Número um a mais", 1));
+
+        (PointerLook Look, string Tip, Brush? Fill, bool Ring)[] looks =
+        [
+            (PointerLook.White, "Seta branca, a do Windows", Brushes.White, false),
+            (PointerLook.Black, "Seta preta com contorno branco", new SolidColorBrush(Color.FromRgb(0x20, 0x20, 0x20)), false),
+            (PointerLook.Colored, "Seta na cor escolhida, com contorno branco", new SolidColorBrush(EditorPalette.Swatches[0]), false),
+            (PointerLook.Click, "Seta com um anel na ponta, na cor escolhida: \"clique aqui\"", Brushes.White, true),
+        ];
+        foreach (var (look, tip, fill, ring) in looks)
+        {
+            var icon = new Grid { Width = 20, Height = 20 };
+            if (ring)
+                icon.Children.Add(new System.Windows.Shapes.Ellipse
+                {
+                    Width = 10,
+                    Height = 10,
+                    Stroke = Brushes.White,
+                    StrokeThickness = 1.3,
+                    HorizontalAlignment = HorizontalAlignment.Left,
+                    VerticalAlignment = VerticalAlignment.Top,
+                    Margin = new Thickness(1, -2, 0, 0),
+                });
+            var arrow = Icon("M6,3 L6,16 L9.2,12.9 L11.4,17.6 L13.4,16.7 L11.2,12.1 L15.5,12.1 Z");
+            arrow.Fill = fill;
+            arrow.StrokeThickness = 1.2;
+            icon.Children.Add(arrow);
+            _pointerOptions.Add((Option(PointerOptions, "PointerLook", tip, icon, () => SetPointerLook(look)), look));
+        }
+        _pointerOptions[0].Button.IsChecked = true;
     }
 
     /// <summary>Que opções aparecem: as da anotação selecionada, se ela tem; senão, as da ferramenta.</summary>
@@ -522,21 +629,25 @@ internal partial class EditorWindow : Window
         var fill = Each(a => a is RectangleAnnotation or EllipseAnnotation) || (selected is null && tool is EditorTool.Rectangle or EditorTool.Ellipse);
         var hide = Each(a => a is PixelateAnnotation or BlurAnnotation) || (selected is null && tool == EditorTool.Pixelate);
         var counter = (all.Count == 1 && selected is CounterAnnotation) || (selected is null && tool == EditorTool.Counter);
+        var pointer = Each(a => a is PointerAnnotation { Captured: false }) || (selected is null && tool == EditorTool.Pointer);
         ArrowOptions.Visibility = arrow ? Visibility.Visible : Visibility.Collapsed;
         FillOptions.Visibility = fill ? Visibility.Visible : Visibility.Collapsed;
         HideOptions.Visibility = hide ? Visibility.Visible : Visibility.Collapsed;
         CounterOptions.Visibility = counter ? Visibility.Visible : Visibility.Collapsed;
-        ToolOptions.Visibility = (arrow || fill || hide || counter) && tool != EditorTool.Crop ? Visibility.Visible : Visibility.Collapsed;
+        PointerOptions.Visibility = pointer ? Visibility.Visible : Visibility.Collapsed;
+        ToolOptions.Visibility = (arrow || fill || hide || counter || pointer) && tool != EditorTool.Crop ? Visibility.Visible : Visibility.Collapsed;
         if (counter && _counterNumber is not null)
             _counterNumber.Text = (selected is CounterAnnotation c ? c.Number : _canvas.NextCounterNumber).ToString(CultureInfo.InvariantCulture);
         Dispatcher.InvokeAsync(UpdateCompactBar, DispatcherPriority.Loaded); // as opções mudam a largura da barra
     }
 
-    private double _labelsWidth; // "Copiar" e "Salvar", medidos enquanto apareciam
+    private double _labelsWidth, _printWidth, _ocrWidth; // medidos enquanto apareciam
 
     /// <summary>
-    /// Janela estreita (meia tela de 2560 px, com o Windows encaixando lado a lado): "Copiar" e "Salvar"
-    /// ficam só com o ícone para a barra caber inteira; com espaço, os nomes voltam.
+    /// Janela estreita (meia tela de 2560 px, com o Windows encaixando lado a lado): primeiro "Copiar" e "Salvar"
+    /// ficam só com o ícone; se ainda falta espaço (as opções de uma ferramenta, como as quatro setas do ponteiro),
+    /// saem da barra o Imprimir (Ctrl+P e o clique direito continuam) e depois o Copiar texto (Ctrl+Shift+C). Com
+    /// espaço, tudo volta.
     /// </summary>
     private void UpdateCompactBar()
     {
@@ -545,9 +656,25 @@ internal partial class EditorWindow : Window
         static double Natural(Panel panel) => panel.Children.OfType<UIElement>().Sum(c => c.DesiredSize.Width);
         if (CopyLabel.Visibility == Visibility.Visible)
             _labelsWidth = CopyLabel.DesiredSize.Width + SaveLabel.DesiredSize.Width;
-        var full = Natural(LeftBar) + Natural(RightBar) + (CopyLabel.Visibility == Visibility.Visible ? 0 : _labelsWidth);
-        var compact = full + TopBar.Padding.Left + TopBar.Padding.Right > TopBar.ActualWidth;
-        CopyLabel.Visibility = SaveLabel.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
+        if (PrintButton.Visibility == Visibility.Visible)
+            _printWidth = PrintButton.DesiredSize.Width;
+        if (TextButton.Visibility == Visibility.Visible)
+            _ocrWidth = TextButton.DesiredSize.Width;
+        var full = Natural(LeftBar) + Natural(RightBar)
+            + (CopyLabel.Visibility == Visibility.Visible ? 0 : _labelsWidth)
+            + (PrintButton.Visibility == Visibility.Visible ? 0 : _printWidth)
+            + (TextButton.Visibility == Visibility.Visible ? 0 : _ocrWidth);
+        var excess = full + TopBar.Padding.Left + TopBar.Padding.Right - TopBar.ActualWidth;
+        static Visibility Fits(ref double excess, double width)
+        {
+            if (excess <= 0)
+                return Visibility.Visible;
+            excess -= width;
+            return Visibility.Collapsed;
+        }
+        CopyLabel.Visibility = SaveLabel.Visibility = Fits(ref excess, _labelsWidth);
+        PrintButton.Visibility = Fits(ref excess, _printWidth);
+        TextButton.Visibility = Fits(ref excess, _ocrWidth);
     }
 
     internal void SetArrowEnds(ArrowEnds ends)
@@ -595,6 +722,13 @@ internal partial class EditorWindow : Window
             BlurAnnotation b => b with { TextOnly = textOnly },
             _ => a,
         });
+    }
+
+    internal void SetPointerLook(PointerLook look)
+    {
+        _canvas.PointerLook = look;
+        SyncOption(_pointerOptions, look);
+        ChangeSelected(a => a is PointerAnnotation { Captured: false } p ? p with { Look = look } : a);
     }
 
     /// <summary>+1 ou −1 no número: o do contador selecionado, ou o do próximo.</summary>
@@ -1036,6 +1170,10 @@ internal partial class EditorWindow : Window
                     _canvas.Fill = annotation is RectangleAnnotation r ? r.Fill : ((EllipseAnnotation)annotation).Fill;
                     SyncOption(_fillOptions, _canvas.Fill);
                     break;
+                case PointerAnnotation { Captured: false } pointer:
+                    _canvas.PointerLook = pointer.Look;
+                    SyncOption(_pointerOptions, pointer.Look);
+                    break;
                 case PixelateAnnotation or BlurAnnotation:
                     _canvas.BlurMode = annotation is BlurAnnotation;
                     _canvas.TextOnly = annotation is PixelateAnnotation p ? p.TextOnly : ((BlurAnnotation)annotation).TextOnly;
@@ -1160,6 +1298,9 @@ internal partial class EditorWindow : Window
                 return true;
             case Key.B when !shift:
                 OpenOnBoard();
+                return true;
+            case Key.M when !shift:
+                ToggleCapturedPointer();
                 return true;
             case Key.S when shift:
                 SaveAs();
@@ -1418,6 +1559,7 @@ internal partial class EditorWindow : Window
         UpdateStatus();
         UpdateInfo();
         UpdateToolOptions(); // o próximo número do contador muda a cada contador posto
+        UpdatePointerButton();
         // A tela cresceu (ou diminuiu) para a esquerda ou para cima: com zoom livre, a vista acompanha, para a
         // imagem não pular de lugar.
         var origin = CanvasOrigin();
@@ -1708,6 +1850,8 @@ internal partial class EditorWindow : Window
         _pages = image.Pages;
         _savedVersion = _cleanVersion = _document.Version;
         var restored = RestoreEdits(allowed: image.Animation is null && image.Pages == 1);
+        OfferPointer(null, inFile: false);
+        UpdatePointerButton();
         _overwriteConfirmed = false;
         _fileOrientation = JpegOrientation(image.Path, image.Metadata);
         _statusTimer.Stop(); // a mensagem era sobre a imagem anterior
@@ -2110,6 +2254,7 @@ internal partial class EditorWindow : Window
         Add("Informações", ToggleInfo, "I");
         Add("Converter ou juntar em PDF…", OpenBatch);
         Add("Abrir no quadro", OpenOnBoard, "Ctrl+B");
+        var pointer = Add("Mostrar o ponteiro da captura", ToggleCapturedPointer, "Ctrl+M");
         menu.Items.Add(new Separator());
         var delete = Add("Mover para a Lixeira", () => DeleteCurrentFile(confirm: true), "Delete");
         menu.Opened += (_, _) =>
@@ -2118,6 +2263,8 @@ internal partial class EditorWindow : Window
             copyPath.IsEnabled = reveal.IsEnabled = delete.IsEnabled = onDisk;
             flatten.IsEnabled = _document.CanFlatten;
             copy.Header = _canvas.Area is null ? "Copiar imagem" : "Copiar o trecho marcado";
+            pointer.Visibility = _capturedPointer is null && !ShowsCapturedPointer ? Visibility.Collapsed : Visibility.Visible;
+            pointer.Header = ShowsCapturedPointer ? "Esconder o ponteiro da captura" : "Mostrar o ponteiro da captura";
         };
         return menu;
     }
