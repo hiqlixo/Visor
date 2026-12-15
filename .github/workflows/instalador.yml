@@ -1,0 +1,62 @@
+# Gera o instalador numa máquina Windows do GitHub e publica a versão em Releases, com a tag v<versão>
+# tirada do <Version> do Visor.csproj. Rodar à mão (Actions → "Gerar o instalador" → Run workflow) depois
+# de subir a versão e mesclar na main. Se a versão já existe em Releases, só troca o instalador dela.
+name: Gerar o instalador
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: 1
+  DOTNET_NOLOGO: 1
+
+jobs:
+  instalador:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Inno Setup 6
+        shell: pwsh
+        run: |
+          $iscc = @("${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:ProgramFiles\Inno Setup 6\ISCC.exe") | Where-Object { Test-Path $_ }
+          if (-not $iscc) { choco install innosetup --no-progress -y; if ($LASTEXITCODE -ne 0) { throw "choco falhou ($LASTEXITCODE)" } }
+
+      - name: Gerar
+        shell: pwsh
+        run: powershell -ExecutionPolicy Bypass -File tools\gerar-instalador.ps1
+
+      - name: Publicar em Releases
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $version = (Select-Xml -Path src\Visor\Visor.csproj -XPath '//Version').Node.InnerText
+          $tag = "v$version"
+          $setup = "dist\Visor-$version-instalador.exe"
+          $hash = (Get-FileHash $setup -Algorithm SHA256).Hash
+          $notes = @"
+          Visor $version para Windows 11 (64 bits). Instala só para o seu usuário, em %LOCALAPPDATA%\Programs\Visor, sem administrador e sem precisar instalar o .NET.
+
+          Como instalar e o que fazer se o Windows ou o antivírus reclamarem: veja "Baixar e instalar" no README.
+
+          O instalador não tem assinatura de código. O SmartScreen avisa ("Mais informações" → "Executar assim mesmo"), e com o Controle Inteligente de Aplicativos ligado o Windows bloqueia.
+
+          SHA-256: $hash
+          "@
+          gh release view $tag *> $null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $tag $setup --clobber
+          } else {
+            gh release create $tag $setup --target $env:GITHUB_SHA --title "Visor $version" --notes $notes
+          }
+          if ($LASTEXITCODE -ne 0) { throw "gh falhou ($LASTEXITCODE)" }
+          Write-Host "Publicado: $tag ($hash)"
