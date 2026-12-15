@@ -34,7 +34,8 @@ public class FontSizeAndOverlayTests
         Assert.Equal(TextStyleBar.MinSize, TextStyleBar.ParseSize("1"));
         Assert.Null(TextStyleBar.ParseSize("grande"));
         Assert.Null(TextStyleBar.ParseSize("0"));
-        Assert.Equal("26", TextStyleBar.Describe(26.4));
+        Assert.Equal("26", TextStyleBar.Describe(26));
+        Assert.Equal("26,4", TextStyleBar.Describe(26.4));
         Assert.Equal("7,5", TextStyleBar.Describe(7.5));
     }
 
@@ -152,7 +153,7 @@ public class FontSizeAndOverlayTests
                 var opaque = EditSessions.DescribeAnnotation(image with { Opacity = 1 }, _ => "colada.png");
                 Assert.Null(opaque["opacity"]);
                 Assert.Equal(1, Assert.IsType<ImageAnnotation>(EditSessions.ReadAnnotation(opaque, _ => red)).Opacity);
-                var old = new JsonObject { ["type"] = "image", ["rect"] = new JsonArray(1, 2, 3, 4), ["image"] = "colada.png" };
+                var old = new JsonObject { ["type"] = "image", ["rect"] = JsonNode.Parse("[1, 2, 3, 4]"), ["image"] = "colada.png" };
                 Assert.Equal(1, Assert.IsType<ImageAnnotation>(EditSessions.ReadAnnotation(old, _ => red)).Opacity);
 
                 window.HandleKeyPress(Key.Z, ModifierKeys.Control);

@@ -163,8 +163,8 @@ internal sealed class TextStyleBar
         return Presets.LastOrDefault(p => p < size - 0.05, Math.Max(MinSize, Math.Min(size, Presets[0])));
     }
 
-    /// <summary>"26", "7,5": inteiro a partir de 10, uma casa abaixo.</summary>
-    public static string Describe(double size) => size.ToString(size >= 10 ? "0" : "0.#", Portuguese);
+    /// <summary>"26", "26,5": até uma casa (o tamanho é guardado com uma casa; um canto puxado dá 31,7).</summary>
+    public static string Describe(double size) => size.ToString("0.#", Portuguese);
 
     /// <summary>"26", "26,5", "26.5", "26 px" → o número (dentro dos limites); null se não é um número.</summary>
     public static double? ParseSize(string text)
