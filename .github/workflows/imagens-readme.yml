@@ -1,0 +1,49 @@
+# Refaz as imagens do README (docs/imagens) numa máquina Windows do GitHub, com o mesmo gerador do
+# dotnet test (ReadmeImages), e deixa o resultado nos artefatos da execução, para conferir e pôr no git.
+# Roda à mão (Actions → "Imagens do README" → Run workflow) ou quando o gerador muda.
+name: Imagens do README
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - tests/Visor.Tests/ReadmeImages.cs
+      - .github/workflows/imagens-readme.yml
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: 1
+  DOTNET_NOLOGO: 1
+
+jobs:
+  imagens:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Formatos do Brasil
+        shell: pwsh
+        run: Set-Culture pt-BR
+
+      - name: Tela de 1920 × 1080
+        shell: pwsh
+        run: Set-DisplayResolution -Width 1920 -Height 1080 -Force
+
+      - name: Gerar
+        shell: pwsh
+        env:
+          VISOR_README_IMAGES: "1"
+        run: dotnet test Visor.slnx --filter "FullyQualifiedName~ReadmeImages" --logger "console;verbosity=normal"
+
+      - uses: actions/upload-artifact@v6
+        with:
+          name: imagens-readme
+          path: docs/imagens
+          retention-days: 14
