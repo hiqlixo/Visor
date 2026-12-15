@@ -1,8 +1,35 @@
 # Visor
 
-Captura de tela, editor e visualizador de imagens para o Windows 11, inspirado no Shottr do macOS. App pessoal, escrito em C# + WPF no .NET 10, que fica na bandeja perto do relógio.
+Captura de tela, editor e visualizador de imagens para o Windows 11, inspirado no Shottr do macOS. Fica na bandeja perto do relógio: um atalho tira o print, você anota em segundos e arrasta para o WhatsApp, o e-mail ou onde quiser. Grátis, sem conta, sem propaganda e sem mandar nada para a internet.
 
 ![O editor do Visor com um print anotado: seta curva, retângulo, etiqueta, contadores e os dados da reserva desfocados](docs/imagens/editor.png)
+
+## Baixar e instalar
+
+1. Baixe o **`Visor-<versão>-instalador.exe`** na [página da versão mais recente](https://github.com/hiqlixo/visor/releases/latest) (em "Assets").
+2. Abra o arquivo. Como o Visor não tem assinatura digital paga, o Windows avisa "O Windows protegeu o computador": clique em **Mais informações → Executar assim mesmo**.
+3. Avance o instalador. Não pede senha de administrador nem precisa instalar mais nada (o .NET vai junto). Se quiser, deixe marcado "Iniciar o Visor com o Windows".
+4. Pronto: o ícone do Visor aparece perto do relógio (se não aparecer, está na setinha ^ da bandeja; dá para arrastá-lo para fora).
+
+Feito para o Windows 11 de 64 bits (o instalador aceita o Windows 10, mas o Visor não é testado nele). Para atualizar, é só rodar o instalador da versão nova por cima: as configurações ficam. Para desinstalar: Configurações do Windows → Aplicativos → Visor → Desinstalar (as capturas ficam na pasta Imagens).
+
+**Se o antivírus reclamar:** um programa novo, sem assinatura, que tira prints da tela, registra atalhos de teclado e usa a área de transferência pode ser confundido com um programa espião pela heurística de alguns antivírus (em 30/11/2026 o Kaspersky apagou o Visor como `VHO:Trojan.Win32.Sdum.gen`). É um falso positivo, e o código está todo aqui para conferir. Restaure o arquivo da quarentena, crie uma exclusão para a pasta `%LOCALAPPDATA%\Programs\Visor` e, se puder, mande o arquivo ao fabricante como falso positivo (no Kaspersky: [opentip.kaspersky.com](https://opentip.kaspersky.com/) → "Submit to reanalyze"). Com o Controle Inteligente de Aplicativos do Windows ligado, o Windows bloqueia o instalador sem dar opção.
+
+### Primeiros passos
+
+| Atalho | O que faz |
+| --- | --- |
+| **Ctrl+Shift+2** (ou PrtSc) | Seleciona uma área da tela e tira o print |
+| **Ctrl+Shift+1** | Tela inteira (do monitor onde está o mouse) |
+| **Ctrl+Shift+4** | Copia o texto de um pedaço da tela (OCR) ou lê um QR code |
+| **Ctrl+Shift+7** | Print com rolagem (a página inteira) |
+| **Shift+PrtSc** / **Ctrl+Shift+PrtSc** | Grava a tela em vídeo MP4 / em GIF (o atalho de novo para) |
+| **Ctrl+Shift+0** | Liga e desliga o desenho na tela |
+
+- O print vai direto para a área de transferência (é só colar com Ctrl+V) e é salvo em **Imagens\Capturas**. Uma miniatura aparece no canto: clique para abrir o editor ou arraste para outro programa.
+- Para usar o PrtSc no Visor, desligue o da Ferramenta de Captura: Configurações do Windows → Acessibilidade → Teclado → "Usar a tecla Print Screen para abrir a captura de tela". Se outro programa estiver com um atalho, o Visor avisa perto do relógio, e dá para trocar qualquer atalho nas Configurações do Visor.
+- Clique esquerdo no ícone da bandeja abre as capturas recentes; o direito abre o menu, com as **Configurações** (atalhos, pasta, formato, o que acontece depois do print).
+- No editor, as letras escolhem a ferramenta (A seta, R retângulo, T texto, H marca-texto, P esconder dados, C recortar, N contador) e os números de 2 a 6, a cor. Fechar o editor copia a imagem anotada.
 
 ## Capturar
 
@@ -90,29 +117,9 @@ Um quadro sem bordas para organizar ideias em volta das capturas, no espírito d
 
 Tudo muda na hora, sem botão de salvar: o que acontece depois de cada captura, a pasta, o nome do arquivo (com a data, a hora e o programa que estava na frente) e o formato (PNG, o padrão, ou JPEG, bem menor, com a qualidade escolhida), os atalhos (gravados apertando a combinação), o que fechar o editor faz, o idioma do OCR e iniciar com o Windows.
 
-## Instalar
-
-**Para quem só quer usar:** o `Visor-<versão>-instalador.exe` leva tudo junto (não precisa instalar o .NET) e instala só para o seu usuário, sem pedir administrador. Ele cria o atalho no Menu Iniciar e, se você deixar marcado, o início com o Windows e o "Enviar para"; o Visor aparece em Configurações → Aplicativos, de onde dá para desinstalar. Como o arquivo não é assinado, o Windows avisa na primeira vez: "O Windows protegeu o computador" → Mais informações → Executar assim mesmo.
-
-**Antivírus:** um programa novo e sem assinatura digital, que captura a tela, registra atalhos globais e mexe na área de transferência, pode ser tomado por espião pela heurística de alguns antivírus (em 30/11/2026 o Kaspersky apagou o Visor como `VHO:Trojan.Win32.Sdum.gen`). O código está todo aqui para conferir. Se acontecer, restaure da quarentena, crie uma exclusão para `%LOCALAPPDATA%\Programs\Visor` e mande o arquivo como falso positivo ao fabricante (no Kaspersky: [opentip.kaspersky.com](https://opentip.kaspersky.com/) → "Submit to reanalyze").
-
-**Para gerar o instalador** (SDK do .NET 10 e Inno Setup 6, `winget install --id JRSoftware.InnoSetup -e --scope user`):
-
-```powershell
-powershell -ExecutionPolicy Bypass -File tools\gerar-instalador.ps1
-```
-
-Ele sai em `dist\`, fora do git.
-
-**Para atualizar o próprio PC enquanto desenvolve** (SDK do .NET 10):
-
-```powershell
-powershell -ExecutionPolicy Bypass -File tools\publicar.ps1
-```
-
-O script compila, pede para o Visor aberto fechar (nunca mata o processo), instala em `%LOCALAPPDATA%\Programs\Visor`, cria os atalhos "Visor" no Menu Iniciar e no "Enviar para" e abre o app. O início com o Windows se liga nas Configurações do Visor. Os dois jeitos deixam a mesma pasta, com o .NET junto. As configurações ficam na janela de Configurações (bandeja → Configurações…) e em `%LOCALAPPDATA%\Programs\Visor\dados\settings.json`.
-
 ## Desenvolver
+
+Precisa do SDK do .NET 10.
 
 - Compilar: `dotnet build Visor.slnx`
 - Testes: `dotnet test Visor.slnx` (xUnit; as janelas abrem fora da tela e nada mexe no mouse nem no teclado de quem usa o PC)
@@ -122,6 +129,10 @@ O script compila, pede para o Visor aberto fechar (nunca mata o processo), insta
   $env:VISOR_README_IMAGES = "1"; dotnet test Visor.slnx --filter ReadmeImages
   ```
 
+- Instalar a versão compilada no próprio PC: `powershell -ExecutionPolicy Bypass -File tools\publicar.ps1`. Compila, pede para o Visor aberto fechar (nunca mata o processo), instala em `%LOCALAPPDATA%\Programs\Visor` (a mesma pasta do instalador, com o .NET junto), cria os atalhos no Menu Iniciar e no "Enviar para" e abre o app.
+- Gerar o instalador (também precisa do Inno Setup 6: `winget install --id JRSoftware.InnoSetup -e --scope user`): `powershell -ExecutionPolicy Bypass -File tools\gerar-instalador.ps1`. Ele sai em `dist\`, fora do git.
+- Publicar uma versão: em Actions → "Gerar o instalador" → Run workflow. O GitHub compila o instalador da versão do `Visor.csproj` e cria a versão (tag `v<versão>`) com ele em Releases.
+- As configurações ficam em `%LOCALAPPDATA%\Programs\Visor\dados\settings.json` (a janela de Configurações grava ali).
 - Decisões, comandos e o histórico de cada fase: [CLAUDE.md](CLAUDE.md)
 - Roteiro de testes à mão: [TESTES-MANUAIS.md](TESTES-MANUAIS.md)
 
