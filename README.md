@@ -49,7 +49,7 @@ Feito para o Windows 11 de 64 bits (o instalador aceita o Windows 10, mas o Viso
 ![Capturas recentes, separadas por dia, com as funções do menu ao lado](docs/imagens/recentes.png)
 
 - Miniatura no canto: arraste para o WhatsApp ou o Chrome, clique para abrir no editor, fixe na tela ou salve onde quiser.
-- **Capturas recentes:** clique esquerdo no ícone da bandeja (o direito abre o menu). Clique abre no editor, arrastar solta em outro app, e o botão Limpar esvazia a lista sem apagar nada. Ao lado ficam as funções do menu, como no ShareX: escolher uma captura tira a janela da frente, e ela volta quando a captura termina.
+- **Capturas recentes:** clique esquerdo no ícone da bandeja (o direito abre o menu). Os GIFs e vídeos gravados aparecem junto, com um selo e a duração. Clique abre no editor, arrastar solta em outro app, e o botão Limpar esvazia a lista sem apagar nada. Ao lado ficam as funções do menu, como no ShareX: escolher uma captura tira a janela da frente, e ela volta quando a captura termina.
 - Ctrl+Shift+8 abre a imagem copiada no editor; Ctrl+Shift+9, a última captura.
 
 ## Editor
@@ -84,6 +84,8 @@ Feito para o Windows 11 de 64 bits (o instalador aceita o Windows 10, mas o Viso
 
 Um quadro sem bordas para organizar ideias em volta das capturas, no espírito do tldraw (bandeja → "Quadro branco" ou `Visor.exe board`).
 
+![O quadro branco com capturas, notas adesivas, seta, texto e caneta](docs/imagens/quadro.png)
+
 - Caneta, marca-texto, borracha, seta (com uma, duas ou nenhuma ponta), retângulo, elipse (contorno, translúcido ou cheio), texto com os mesmos estilos do editor e nota adesiva, nas cores e espessuras da barra. As teclas são as mesmas do editor.
 - Cole uma captura com Ctrl+V ou arraste imagens (e a miniatura da captura) para dentro; clique direito numa imagem abre ela no editor.
 - Roda rola, Shift+roda vai para o lado, Ctrl+roda dá zoom; Espaço + arrastar, o botão do meio ou a mão (H) movem o quadro. Ctrl+0 mostra tudo.
@@ -115,7 +117,7 @@ Um quadro sem bordas para organizar ideias em volta das capturas, no espírito d
   </tr>
 </table>
 
-Tudo muda na hora, sem botão de salvar: o que acontece depois de cada captura, a pasta, o nome do arquivo (com a data, a hora e o programa que estava na frente) e o formato (PNG, o padrão, ou JPEG, bem menor, com a qualidade escolhida), os atalhos (gravados apertando a combinação), o que fechar o editor faz, o idioma do OCR e iniciar com o Windows.
+Tudo muda na hora, sem botão de salvar: o que acontece depois de cada captura, a pasta, o nome do arquivo (com a data, a hora e o programa que estava na frente) e o formato (PNG, o padrão, ou JPEG, bem menor, com a qualidade escolhida), pôr o ponteiro do mouse nas capturas, os atalhos (gravados apertando a combinação) e as teclas das ferramentas do editor, o que fechar o editor faz, a suavização da caneta, o idioma do OCR, os quadros por segundo das gravações, a cor, a espessura e a caneta laser do desenho na tela, o Espaço no Explorer e iniciar com o Windows.
 
 ## Desenvolver
 
@@ -128,6 +130,8 @@ Precisa do SDK do .NET 10.
   ```powershell
   $env:VISOR_README_IMAGES = "1"; dotnet test Visor.slnx --filter ReadmeImages
   ```
+
+  Ou no GitHub: Actions → "Imagens do README" (roda sozinho quando o gerador muda e grava as imagens na branch).
 
 - Instalar a versão compilada no próprio PC: `powershell -ExecutionPolicy Bypass -File tools\publicar.ps1`. Compila, pede para o Visor aberto fechar (nunca mata o processo), instala em `%LOCALAPPDATA%\Programs\Visor` (a mesma pasta do instalador, com o .NET junto), cria os atalhos no Menu Iniciar e no "Enviar para" e abre o app.
 - Gerar o instalador (também precisa do Inno Setup 6: `winget install --id JRSoftware.InnoSetup -e --scope user`): `powershell -ExecutionPolicy Bypass -File tools\gerar-instalador.ps1`. Ele sai em `dist\`, fora do git.

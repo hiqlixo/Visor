@@ -7,9 +7,11 @@ using System.Windows.Media;
 using System.Windows.Media.Effects;
 using System.Windows.Media.Imaging;
 using Visor.Batch;
+using Visor.Board;
 using Visor.Capture;
 using Visor.Editor;
 using Visor.Output;
+using Visor.Recording;
 using Visor.Selection;
 using Visor.Settings;
 using Visor.Tray;
@@ -56,6 +58,7 @@ public class ReadmeImages
             FramedOutput();
             SelectionOverlay();
             Recent();
+            Whiteboard();
             SettingsPage();
             TrayMenu();
             Viewer();
@@ -280,12 +283,16 @@ public class ReadmeImages
             File.WriteAllBytes(path, CaptureOutput.EncodePng(image));
             File.SetLastWriteTime(path, when);
         }
+        // Uma gravação em GIF, para a lista mostrar o selo com a duração.
+        var gif = Path.Combine(folder, "Captura 7.gif");
+        WriteGif(gif, [Photo(960, 640, evening: true), Photo(960, 640)], TimeSpan.FromSeconds(1.6));
+        File.SetLastWriteTime(gif, today.AddHours(10.4));
         // A lateral mostra os atalhos padrão, como numa instalação nova.
         var defaults = new AppSettings();
         var originalShortcut = RecentWindow.Shortcut;
         RecentWindow.Shortcut = action => MenuCommands.Shortcut(defaults, action);
         var window = RecentWindow.CreateForTest(folder);
-        Offscreen(window, 1104, 680);
+        Offscreen(window, 1104, 760);
         try
         {
             var clock = System.Diagnostics.Stopwatch.StartNew();
@@ -302,6 +309,76 @@ public class ReadmeImages
             window.Close();
             RecentWindow.Shortcut = originalShortcut;
         }
+    }
+
+    /// <summary>Um GIF de verdade, pelo mesmo codificador das gravações: os quadros em tempos iguais.</summary>
+    private static void WriteGif(string path, BitmapSource[] frames, TimeSpan length)
+    {
+        var width = frames[0].PixelWidth;
+        var height = frames[0].PixelHeight;
+        using var writer = new GifWriter(File.Create(path), width, height);
+        var pixels = new byte[width * height * 4];
+        for (var i = 0; i < frames.Length; i++)
+        {
+            new FormatConvertedBitmap(frames[i], PixelFormats.Bgra32, null, 0).CopyPixels(pixels, width * 4, 0);
+            writer.Add(pixels, length * i / frames.Length);
+        }
+        writer.Finish(length);
+    }
+
+    // Quadro branco: capturas, nota, seta, texto e caneta em volta do plano da viagem
+
+    private static void Whiteboard()
+    {
+        var folder = Path.Combine(DemoFolder, "Quadros");
+        if (Directory.Exists(folder))
+            Directory.Delete(folder, recursive: true);
+        Directory.CreateDirectory(folder);
+        var previousFolder = BoardWindow.Folder;
+        BoardWindow.Folder = folder;
+        var window = new BoardWindow(Path.Combine(folder, "Viagem a Lisboa.quadro"));
+        Offscreen(window, 1280, 760);
+        try
+        {
+            var red = EditorPalette.Swatches[0];
+            var green = EditorPalette.Swatches[2];
+            var blue = EditorPalette.Swatches[3];
+            var ink = EditorPalette.Swatches[4];
+            var slide = Frozen(new TransformedBitmap(Slide(), new ScaleTransform(0.4, 0.4)));
+            var chart = Frozen(new TransformedBitmap(Chart(), new ScaleTransform(0.38, 0.38)));
+            var schedule = Frozen(new TransformedBitmap(Schedule(), new ScaleTransform(0.36, 0.36)));
+            window.Document.Add(
+                new TextAnnotation(new Point(40, 0), "Viagem a Lisboa", ink, 44, TextLook.Plain),
+                new ImageAnnotation(new Rect(40, 90, slide.PixelWidth, slide.PixelHeight), slide),
+                new ImageAnnotation(new Rect(620, 90, chart.PixelWidth, chart.PixelHeight), chart),
+                new ImageAnnotation(new Rect(40, 440, schedule.PixelWidth, schedule.PixelHeight), schedule),
+                new RectangleAnnotation(new Rect(880, 150, 180, 200), red, 5),
+                new ArrowAnnotation(new Point(1150, 420), new Point(1010, 360), red, 5, new Point(1120, 360)),
+                new TextAnnotation(new Point(1060, 430), "Mais barato\nem março", red, 28, TextLook.Plain),
+                new NoteAnnotation(new Rect(600, 450, 220, 200), "Reservar o hotel até sexta", BoardCanvas.DefaultNote),
+                new NoteAnnotation(new Rect(850, 520, 220, 200), "Ver o seguro viagem", Color.FromRgb(0x9C, 0xD6, 0xA0)),
+                new FreehandAnnotation(Wave(new Point(40, 395), 480), blue, 4),
+                new EllipseAnnotation(new Rect(1100, 560, 120, 120), green, 4, ShapeFill.Translucent));
+            window.Board.ClearSelection();
+            window.FitToContent();
+            EditorWindowTests.Pump();
+            SavePng(Framed(Render(window), "Viagem a Lisboa – Quadro – Visor", DialogCaption), "quadro.png");
+        }
+        finally
+        {
+            window.Close();
+            BoardWindow.Folder = previousFolder;
+        }
+    }
+
+    /// <summary>Um traço de caneta que sobe e desce, como um sublinhado feito à mão.</summary>
+    private static Point[] Wave(Point start, double length) =>
+        [.. Enumerable.Range(0, 49).Select(i => new Point(start.X + length * i / 48, start.Y + Math.Sin(i / 48.0 * Math.PI * 5) * 6))];
+
+    private static BitmapSource Frozen(BitmapSource image)
+    {
+        image.Freeze();
+        return image;
     }
 
     private static void SettingsPage()

@@ -1,0 +1,62 @@
+# Refaz as imagens do README (docs/imagens) numa máquina Windows do GitHub, com o mesmo gerador do
+# dotnet test (ReadmeImages). Numa branch que não é a main, grava as imagens novas num commit na própria
+# branch (para revisar no PR); na main, só deixa nos artefatos da execução.
+# Roda à mão (Actions → "Imagens do README" → Run workflow) ou quando o gerador muda.
+name: Imagens do README
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - tests/Visor.Tests/ReadmeImages.cs
+      - .github/workflows/imagens-readme.yml
+
+permissions:
+  contents: write
+
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: 1
+  DOTNET_NOLOGO: 1
+
+jobs:
+  imagens:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Formatos do Brasil
+        shell: pwsh
+        run: Set-Culture pt-BR
+
+      - name: Tela de 1920 × 1080
+        shell: pwsh
+        run: Set-DisplayResolution -Width 1920 -Height 1080 -Force
+
+      - name: Gerar
+        shell: pwsh
+        env:
+          VISOR_README_IMAGES: "1"
+        run: dotnet test Visor.slnx --filter "FullyQualifiedName~ReadmeImages" --logger "console;verbosity=normal"
+
+      - uses: actions/upload-artifact@v6
+        with:
+          name: imagens-readme
+          path: docs/imagens
+          retention-days: 14
+
+      - name: Gravar na branch
+        if: github.ref_name != 'main'
+        shell: pwsh
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/imagens
+          git diff --cached --quiet
+          if ($LASTEXITCODE -eq 0) { Write-Host "Nada mudou"; exit 0 }
+          git commit -m "Imagens do README refeitas pelo gerador"
+          git push origin "HEAD:$env:GITHUB_REF_NAME"
