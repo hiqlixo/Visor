@@ -285,14 +285,14 @@ public class ReadmeImages
         }
         // Uma gravação em GIF, para a lista mostrar o selo com a duração.
         var gif = Path.Combine(folder, "Captura 7.gif");
-        WriteGif(gif, [Chart(), Highlighted(Chart(), new Rect(700, 180, 380, 470))], TimeSpan.FromSeconds(1.6));
+        WriteGif(gif, [Photo(960, 640, evening: true), Photo(960, 640)], TimeSpan.FromSeconds(1.6));
         File.SetLastWriteTime(gif, today.AddHours(10.4));
         // A lateral mostra os atalhos padrão, como numa instalação nova.
         var defaults = new AppSettings();
         var originalShortcut = RecentWindow.Shortcut;
         RecentWindow.Shortcut = action => MenuCommands.Shortcut(defaults, action);
         var window = RecentWindow.CreateForTest(folder);
-        Offscreen(window, 1104, 680);
+        Offscreen(window, 1104, 760);
         try
         {
             var clock = System.Diagnostics.Stopwatch.StartNew();
@@ -325,13 +325,6 @@ public class ReadmeImages
         }
         writer.Finish(length);
     }
-
-    /// <summary>A imagem com um retângulo vermelho por cima, como uma anotação.</summary>
-    private static BitmapSource Highlighted(BitmapSource image, Rect area) => Draw(image.PixelWidth, image.PixelHeight, dc =>
-    {
-        dc.DrawImage(image, new Rect(0, 0, image.PixelWidth, image.PixelHeight));
-        dc.DrawRoundedRectangle(null, new Pen(new SolidColorBrush(EditorPalette.Swatches[0]), 8), area, 6, 6);
-    });
 
     // Quadro branco: capturas, nota, seta, texto e caneta em volta do plano da viagem
 
