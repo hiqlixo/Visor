@@ -253,6 +253,9 @@ internal partial class EditorWindow : Window
 
     internal TextBox? ActiveTextBox => _typing?.Box;
 
+    /// <summary>A barra do texto (estilo, fonte, negrito e tamanho).</summary>
+    internal TextStyleBar TextStyle => _textBar;
+
     /// <summary>Onde fica e o tamanho da letra do texto em digitação (para os testes).</summary>
     internal (Point Position, double Size) TypedText => _typing is { } typing ? (typing.Position, typing.Size) : default;
 
@@ -488,6 +491,7 @@ internal partial class EditorWindow : Window
     private System.Windows.Controls.Primitives.ToggleButton? _textOnlyOption;
     private TextBlock? _counterNumber;
     private readonly List<(RadioButton Button, PointerLook Look)> _pointerOptions = [];
+    private OpacityOptions? _imageOptions;
 
     private void BuildToolOptions()
     {
@@ -616,6 +620,9 @@ internal partial class EditorWindow : Window
             _pointerOptions.Add((Option(PointerOptions, "PointerLook", tip, icon, () => SetPointerLook(look)), look));
         }
         _pointerOptions[0].Button.IsChecked = true;
+
+        _imageOptions = new OpacityOptions(this, ImageOptions);
+        _imageOptions.Picked += SetImageOpacity;
     }
 
     /// <summary>Que opções aparecem: as da anotação selecionada, se ela tem; senão, as da ferramenta.</summary>
@@ -630,12 +637,16 @@ internal partial class EditorWindow : Window
         var hide = Each(a => a is PixelateAnnotation or BlurAnnotation) || (selected is null && tool == EditorTool.Pixelate);
         var counter = (all.Count == 1 && selected is CounterAnnotation) || (selected is null && tool == EditorTool.Counter);
         var pointer = Each(a => a is PointerAnnotation { Captured: false }) || (selected is null && tool == EditorTool.Pointer);
+        var images = Each(a => a is ImageAnnotation);
         ArrowOptions.Visibility = arrow ? Visibility.Visible : Visibility.Collapsed;
         FillOptions.Visibility = fill ? Visibility.Visible : Visibility.Collapsed;
         HideOptions.Visibility = hide ? Visibility.Visible : Visibility.Collapsed;
         CounterOptions.Visibility = counter ? Visibility.Visible : Visibility.Collapsed;
         PointerOptions.Visibility = pointer ? Visibility.Visible : Visibility.Collapsed;
-        ToolOptions.Visibility = (arrow || fill || hide || counter || pointer) && tool != EditorTool.Crop ? Visibility.Visible : Visibility.Collapsed;
+        ImageOptions.Visibility = images ? Visibility.Visible : Visibility.Collapsed;
+        if (images)
+            _imageOptions?.Show(OpacityOptions.CommonOf(all));
+        ToolOptions.Visibility = (arrow || fill || hide || counter || pointer || images) && tool != EditorTool.Crop ? Visibility.Visible : Visibility.Collapsed;
         if (counter && _counterNumber is not null)
             _counterNumber.Text = (selected is CounterAnnotation c ? c.Number : _canvas.NextCounterNumber).ToString(CultureInfo.InvariantCulture);
         Dispatcher.InvokeAsync(UpdateCompactBar, DispatcherPriority.Loaded); // as opções mudam a largura da barra
@@ -724,6 +735,14 @@ internal partial class EditorWindow : Window
         });
     }
 
+    /// <summary>A opacidade das imagens coladas selecionadas (1 = opaca).</summary>
+    internal void SetImageOpacity(double opacity)
+    {
+        opacity = ImageAnnotation.ClampOpacity(opacity);
+        _imageOptions?.Show(opacity);
+        ChangeSelected(a => a is ImageAnnotation image ? image with { Opacity = opacity } : a);
+    }
+
     internal void SetPointerLook(PointerLook look)
     {
         _canvas.PointerLook = look;
@@ -772,12 +791,72 @@ internal partial class EditorWindow : Window
         }
     }
 
-    // Barra do texto: estilo, fonte e negrito
+    // Barra do texto: estilo, fonte, negrito e tamanho
 
     private void BuildTextBar()
     {
-        _textBar = new TextStyleBar(this, TextLooks, FontButton, FontLabel, BoldButton, _textLook, _textFont, _textBold);
+        _textBar = new TextStyleBar(this, TextLooks, FontButton, FontLabel, BoldButton, TextSizePanel, _textLook, _textFont, _textBold,
+            EditorPalette.TextSize[_canvas.SizeLevel]);
         _textBar.Changed += ApplyTextStyle;
+        _textBar.SizePicked += ApplyTextSize;
+        _textBar.SizeFieldLeft += OnTextSizeFieldLeft;
+    }
+
+    /// <summary>O tamanho da letra dos próximos textos (o da barra do texto).</summary>
+    internal double TextSize => _textBar.Size;
+
+    /// <summary>Muda o tamanho da letra como o campo da barra: vale para o texto sendo digitado, ou para os selecionados, e para os próximos.</summary>
+    internal void SetTextSize(double size) => _textBar.PickSize(size);
+
+    private void ApplyTextSize(double size)
+    {
+        if (_syncingBar)
+            return;
+        if (_typing is { } typing)
+        {
+            typing.Size = size;
+            typing.Restyle();
+        }
+        else
+        {
+            ChangeSelected(a => a is TextAnnotation text ? text with { FontSize = size } : a);
+        }
+        // Os botões de espessura mostram o nível mais perto, sem mudar nada.
+        _syncingBar = true;
+        try
+        {
+            SetSize(AnnotationStyle.LevelOf(new TextAnnotation(default, "", default, size)) ?? _canvas.SizeLevel);
+        }
+        finally
+        {
+            _syncingBar = false;
+        }
+    }
+
+    /// <summary>Saiu do campo do tamanho: o foco volta à caixa de digitação (Enter, Esc) ou o texto é confirmado (clicou em outro lugar).</summary>
+    private void OnTextSizeFieldLeft(IInputElement? focus)
+    {
+        if (_typing is { } typing)
+        {
+            if (focus is null)
+                typing.Box.Focus();
+            else if (!ReferenceEquals(focus, typing.Box))
+                CommitText();
+        }
+        else if (focus is null)
+        {
+            _canvas.Focus();
+        }
+    }
+
+    /// <summary>Com textos selecionados (só textos), ou com a ferramenta de texto e nada selecionado, − e + mudam a letra.</summary>
+    private bool TextSizeKeys
+    {
+        get
+        {
+            var selected = _canvas.SelectedAnnotations;
+            return selected.Count > 0 ? selected.All(a => a is TextAnnotation) : _canvas.Tool == EditorTool.Text;
+        }
     }
 
     /// <summary>Muda estilo, fonte ou negrito: vale para o texto sendo digitado, ou para o texto selecionado, e para os próximos.</summary>
@@ -807,6 +886,7 @@ internal partial class EditorWindow : Window
     private void ShowTextStyle(TextAnnotation text)
     {
         _textBar.Show(text.Look, text.Font, text.Bold);
+        _textBar.ShowSize(text.FontSize);
         (_textLook, _textFont, _textBold) = (text.Look, text.Font, text.Bold);
     }
 
@@ -972,6 +1052,35 @@ internal partial class EditorWindow : Window
     }
 
     private static string Hex(Color color) => $"#{color.R:X2}{color.G:X2}{color.B:X2}";
+
+    /// <summary>
+    /// Shift+Tab: copia o código da cor da imagem sob o mouse (#RRGGBB), como o Tab do Shottr e o conta-gotas da seleção
+    /// (Ctrl+Shift+5), sem mudar a cor da barra (para isso, o Tab).
+    /// </summary>
+    internal void CopyColorUnderMouse() => CopyColorAt(_canvas.ToImage(Mouse.GetPosition(_canvas)));
+
+    internal void CopyColorAt(Point imagePoint)
+    {
+        var crop = _document.Crop;
+        if (!new Rect(crop.X, crop.Y, crop.Width, crop.Height).Contains(imagePoint) || _document.Pixels.ColorAt(imagePoint) is not { } color)
+        {
+            ShowStatus("Ponha o mouse sobre a imagem para copiar a cor dela (Shift+Tab)");
+            return;
+        }
+        var hex = Hex(color);
+        try
+        {
+            SetClipboardText(hex);
+        }
+        catch (System.Runtime.InteropServices.ExternalException ex)
+        {
+            Log.Error("Falha ao copiar a cor no editor", ex);
+            ShowHint("Não deu para copiar a cor: a área de transferência está ocupada por outro programa. Tente de novo.");
+            return;
+        }
+        ShowStatus($"Cor {hex} copiada");
+        ShowHint($"Cor {hex} copiada (Tab escolhe a cor para desenhar)", seconds: 1.8);
+    }
 
     // Painel "mais cores" da 7ª amostra
 
@@ -1152,7 +1261,11 @@ internal partial class EditorWindow : Window
             if (AnnotationStyle.Common(selected, AnnotationStyle.LevelOf) is int size)
                 SetSize(size);
             if (selected[0] is TextAnnotation text && selected.All(a => a is TextAnnotation))
+            {
                 ShowTextStyle(text);
+                if (selected.Any(a => Math.Abs(((TextAnnotation)a).FontSize - text.FontSize) > 0.05))
+                    _textBar.ShowSize(null); // tamanhos diferentes: o campo fica vazio
+            }
             var annotation = selected[0];
             if (selected.Any(a => a.GetType() != annotation.GetType()))
                 return;
@@ -1208,6 +1321,7 @@ internal partial class EditorWindow : Window
                 _canvas.SizeLevel = level;
                 if (_syncingBar)
                     return;
+                _textBar.ShowSize(EditorPalette.TextSize[level]);
                 if (_typing is { } typing)
                 {
                     typing.Size = EditorPalette.TextSize[level];
@@ -1231,6 +1345,8 @@ internal partial class EditorWindow : Window
 
     private void OnKeyDown(object sender, KeyEventArgs e)
     {
+        if (_textBar.Owns(e.OriginalSource))
+            return; // o campo do tamanho da letra cuida das teclas (números, Enter, Esc, setas)
         var key = e.Key == Key.System ? e.SystemKey : e.Key;
         // A faixa de quadros e o tempo do quadro têm teclas próprias (setas, Delete, digitar o tempo).
         if (FramesKey(e.OriginalSource, key, Keyboard.Modifiers) is { } handled)
@@ -1268,6 +1384,11 @@ internal partial class EditorWindow : Window
         // O "+" do teclado americano e do ABNT2 é Shift + a tecla do "=": vale como o + do teclado numérico.
         if (modifiers == ModifierKeys.Shift && key == Key.OemPlus)
             return HandleKey(key);
+        if (modifiers == ModifierKeys.Shift && key == Key.Tab)
+        {
+            CopyColorUnderMouse();
+            return true;
+        }
         if (modifiers == ModifierKeys.Shift && Nudge(key, 10))
             return true;
         return modifiers == ModifierKeys.None && HandleKey(key);
@@ -1275,6 +1396,8 @@ internal partial class EditorWindow : Window
 
     private bool HandleControlKey(Key key, bool shift)
     {
+        if (shift && key is Key.OemPeriod or Key.OemComma && TextSizeKeys)
+            return _textBar.HandleKey(key, ModifierKeys.Control | ModifierKeys.Shift);
         switch (key)
         {
             case Key.Z when shift:
@@ -1335,6 +1458,9 @@ internal partial class EditorWindow : Window
             case Key.D1 or Key.NumPad1:
                 SetZoom(1);
                 return true;
+            case Key.D2 or Key.NumPad2 when !shift:
+                ZoomToSelection();
+                return true;
             case Key.OemPlus or Key.Add:
                 ZoomCentered(1.25);
                 return true;
@@ -1373,6 +1499,12 @@ internal partial class EditorWindow : Window
                 return true;
             case Key.Enter when _canvas.Area is { } area:
                 CropToArea(area);
+                return true;
+            case Key.OemMinus or Key.Subtract when TextSizeKeys:
+                _textBar.StepSize(-1);
+                return true;
+            case Key.OemPlus or Key.Add when TextSizeKeys:
+                _textBar.StepSize(1);
                 return true;
             case Key.OemMinus or Key.Subtract:
                 SetSize(_canvas.SizeLevel - 1);
@@ -1525,6 +1657,36 @@ internal partial class EditorWindow : Window
         var after = _canvas.TranslatePoint(_canvas.FromImage(image), Scroller);
         Scroller.ScrollToHorizontalOffset(Scroller.HorizontalOffset + after.X - before.X);
         Scroller.ScrollToVerticalOffset(Scroller.VerticalOffset + after.Y - before.Y);
+    }
+
+    /// <summary>
+    /// Ctrl+2 (do Shottr): amplia até o trecho marcado, ou as anotações selecionadas, encherem a janela (com folga, até
+    /// 800%) e os põe no meio. Sem nenhum dos dois, avisa.
+    /// </summary>
+    internal void ZoomToSelection()
+    {
+        Rect target;
+        if (_canvas.Area is { } area)
+            target = area;
+        else if (_canvas.SelectedAnnotations is { Count: > 0 } chosen)
+            target = AnnotationList.BoundsOf(chosen);
+        else
+        {
+            ShowHint("Marque um trecho ou selecione anotações para ampliar nelas (Ctrl+2). Ctrl+0 ajusta a imagem à janela.");
+            return;
+        }
+        if (target.IsEmpty)
+            return;
+        CommitText();
+        _fitMaxZoom = null;
+        var scale = VisualTreeHelper.GetDpi(this).DpiScaleX;
+        var width = Math.Max(1, Scroller.ViewportWidth * 0.85);
+        var height = Math.Max(1, Scroller.ViewportHeight * 0.85);
+        _canvas.Zoom = Math.Min(8, Math.Min(width / (Math.Max(1, target.Width) / scale), height / (Math.Max(1, target.Height) / scale)));
+        Scroller.UpdateLayout();
+        var center = _canvas.TranslatePoint(_canvas.FromImage(new Point(target.X + target.Width / 2, target.Y + target.Height / 2)), Scroller);
+        Scroller.ScrollToHorizontalOffset(Scroller.HorizontalOffset + center.X - Scroller.ViewportWidth / 2);
+        Scroller.ScrollToVerticalOffset(Scroller.VerticalOffset + center.Y - Scroller.ViewportHeight / 2);
     }
 
     private void SetZoom(double zoom)
@@ -2443,15 +2605,27 @@ internal partial class EditorWindow : Window
         if (existing is not null)
             ShowTextStyle(existing);
         _canvas.HiddenIndex = editing;
-        var start = existing ?? new TextAnnotation(imagePoint, "", _canvas.Color, EditorPalette.TextSize[_canvas.SizeLevel], _textLook, _textFont, _textBold);
+        var start = existing ?? new TextAnnotation(imagePoint, "", _canvas.Color, _textBar.Size, _textLook, _textFont, _textBold);
         var typing = new TypingBox(TextLayer, _canvas.FromImage, () => _canvas.DipsPerPixel, (Brush)FindResource("Accent"),
             new SolidColorBrush(Color.FromArgb(0x30, 0, 0, 0)), enterCommits: true, start);
         typing.Finished += CommitText;
+        WireTextSize(typing);
         _typing = typing;
         UpdateTextBar();
     }
 
     internal void CommitText() => EndText(commit: true);
+
+    /// <summary>Ctrl+Shift+&gt; e &lt; mudam a letra digitando, e o campo do tamanho pega o foco sem confirmar o texto.</summary>
+    private void WireTextSize(TypingBox typing)
+    {
+        typing.StaysOpenFor = focus => _textBar.Owns(focus);
+        typing.Box.PreviewKeyDown += (_, e) =>
+        {
+            if (_textBar.HandleKey(e.Key, TextStyleBar.Modifiers))
+                e.Handled = true;
+        };
+    }
 
     // As alças da caixa de digitação ficam no TypingBox; estes repassam para os testes.
 

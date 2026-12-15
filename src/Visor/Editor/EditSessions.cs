@@ -345,7 +345,11 @@ internal static class EditSessions
         PixelateAnnotation a => new() { ["type"] = "pixelate", ["rect"] = Box(a.Rect), ["block"] = a.BlockSize, ["textOnly"] = a.TextOnly },
         BlurAnnotation a => new() { ["type"] = "blur", ["rect"] = Box(a.Rect), ["radius"] = a.Radius, ["textOnly"] = a.TextOnly },
         EraseAnnotation a => new() { ["type"] = "erase", ["rect"] = Box(a.Rect) },
-        ImageAnnotation a => new() { ["type"] = "image", ["rect"] = Box(a.Rect), ["image"] = savePasted(a.Image) },
+        ImageAnnotation a => new()
+        {
+            ["type"] = "image", ["rect"] = Box(a.Rect), ["image"] = savePasted(a.Image),
+            ["opacity"] = a.Opacity < 0.999 ? a.Opacity : null, // só translúcida: as edições de antes continuam iguais
+        },
         CounterAnnotation a => new()
         {
             ["type"] = "counter", ["center"] = Pt(a.Center), ["number"] = a.Number, ["color"] = Hex(a.Color), ["radius"] = a.Radius,
@@ -386,7 +390,8 @@ internal static class EditSessions
         "pixelate" => new PixelateAnnotation(Box(o["rect"]), Int(o["block"]), o["textOnly"]?.GetValue<bool>() == true),
         "blur" => new BlurAnnotation(Box(o["rect"]), Int(o["radius"]), o["textOnly"]?.GetValue<bool>() == true),
         "erase" => new EraseAnnotation(Box(o["rect"])),
-        "image" => new ImageAnnotation(Box(o["rect"]), loadPasted(FileName(o["image"]))),
+        "image" => new ImageAnnotation(Box(o["rect"]), loadPasted(FileName(o["image"])),
+            o["opacity"] is { } opacity ? ImageAnnotation.ClampOpacity(Num(opacity)) : 1),
         "counter" => new CounterAnnotation(Pt(o["center"]), Int(o["number"]), Hex(o["color"]), Num(o["radius"])),
         "spotlight" => new SpotlightAnnotation(Box(o["rect"]), Int(o["level"])),
         "magnifier" => new MagnifierAnnotation(Box(o["rect"]), Hex(o["color"]), Int(o["level"])),

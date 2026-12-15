@@ -8,6 +8,16 @@ Lembrete: se outro programa já usa o PrtSc, os atalhos do Visor são Ctrl+Shift
 
 ---
 
+## ⭐ Novidades de 15/12: tamanho da letra e ideias do Shottr (versão 2.6.0; teste estas primeiro)
+
+- [ ] No editor, com o texto (**T**), a barrinha do texto tem **Tamanho**: digite **48** e Enter antes de escrever. O texto sai grande. Clique no campo enquanto digita um texto: a caixa continua aberta, e o tamanho muda nela na hora.
+- [ ] A setinha ao lado do número abre a lista de tamanhos; **−** e **+** andam por ela. Com o texto selecionado (ou digitando), **Ctrl+Shift+>** aumenta e **Ctrl+Shift+<** diminui, como no Word; com o texto selecionado, as teclas **-** e **+** também.
+- [ ] Selecione dois textos de tamanhos diferentes (Shift + clique): o campo fica vazio; escolher um tamanho iguala os dois, e Ctrl+Z desfaz.
+- [ ] O mesmo no **quadro branco**: o campo, a lista e as teclas; mudar o estilo (Etiqueta, fonte, negrito) com a caixa aberta não fecha mais o texto.
+- [ ] **Imagem por cima de imagem:** cole uma captura sobre outra no editor (Ctrl+V) e, com ela selecionada, escolha **Opacidade** 50% na barra de cima: dá para ver a de baixo. No quadro, a mesma opção aparece com uma imagem selecionada. Feche e reabra a captura pelas recentes: a opacidade continua.
+- [ ] No editor, com o mouse sobre uma cor da imagem, **Shift+Tab** copia o código (#RRGGBB); cole no Bloco de Notas. O Tab continua escolhendo a cor para desenhar.
+- [ ] Marque um trecho com a seleção (V) e aperte **Ctrl+2**: a vista amplia até o trecho encher a janela (também com anotações selecionadas). Ctrl+0 volta.
+
 ## ⭐ Novidades de 07/12: o ponteiro do mouse na captura (versão 2.5.0; teste estas primeiro)
 
 - [ ] Com o ponteiro em cima de um botão, aperte **Ctrl+Shift+2** e selecione uma área em volta dele. Abra a miniatura: no editor aparece o **botão da seta** na barra de baixo. Clique nele (ou **Ctrl+M**): o ponteiro volta no lugar exato em que estava. De novo: some.

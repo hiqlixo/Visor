@@ -39,8 +39,12 @@ public partial class BoardWindow : Window
     private Annotating.TypingBox? _text;   // a caixa do texto, a mesma do editor (alças, estilo)
     private int? _typingIndex;
     private TextStyleBar _textBar = null!;
+    private OpacityOptions _opacity = null!;
     /// <summary>A caixa de digitação do texto aberta (testes).</summary>
     internal Annotating.TypingBox? TypingText => _text;
+
+    /// <summary>A barra do texto (estilo, fonte, negrito e tamanho).</summary>
+    internal TextStyleBar TextStyle => _textBar;
 
     private bool _syncingBar; // a barra está mostrando o estilo do selecionado: mexer nela agora não muda nada
 
@@ -87,6 +91,7 @@ public partial class BoardWindow : Window
         {
             Status.Text = Path.GetFileNameWithoutExtension(_path);
             UpdateState();
+            UpdateFillGroup(); // desfazer muda a opacidade mostrada
             _autosave.Stop();
             _autosave.Start();
         };
@@ -106,14 +111,20 @@ public partial class BoardWindow : Window
         Board.MouseRightButtonUp += OnBoardRightClick;
         Stage.PreviewMouseDown += (_, e) =>
         {
-            if (_typing is not null && !(_text?.IsMouseOver ?? _typing.IsMouseOver))
-                EndText(); // clicar fora confirma o texto (o clique continua para o quadro)
+            // Clicar fora confirma o texto (o clique continua para o quadro); a barra do texto muda o texto aberto.
+            if (_typing is not null && !(_text?.IsMouseOver ?? _typing.IsMouseOver) && !(_text is not null && TextBar.IsMouseOver))
+                EndText();
         };
 
         BuildSwatches();
         // O quadro começa no texto simples, sem negrito (o editor, no contorno): em fundo claro, só a letra basta.
-        _textBar = new TextStyleBar(this, TextLooks, FontButton, FontLabel, BoldButton, TextLook.Plain, TextAnnotation.DefaultFont, isBold: false);
+        _textBar = new TextStyleBar(this, TextLooks, FontButton, FontLabel, BoldButton, TextSizePanel, TextLook.Plain, TextAnnotation.DefaultFont,
+            isBold: false, EditorPalette.TextSize[Board.SizeLevel]);
         _textBar.Changed += ApplyTextStyle;
+        _textBar.SizePicked += ApplyTextSize;
+        _textBar.SizeFieldLeft += OnTextSizeFieldLeft;
+        _opacity = new OpacityOptions(this, Opacities);
+        _opacity.Picked += SetImageOpacity;
         foreach (var tool in Tools.Children.OfType<RadioButton>())
             tool.Checked += (_, _) => SetTool(Enum.Parse<BoardTool>((string)tool.Tag), fromButton: true);
         foreach (var size in Sizes.Children.OfType<RadioButton>())
@@ -462,6 +473,7 @@ public partial class BoardWindow : Window
     internal void SetSize(int level)
     {
         Board.SizeLevel = level;
+        _textBar.ShowSize(EditorPalette.TextSize[level]);
         if (_text is { } typing)
         {
             typing.Size = EditorPalette.TextSize[level];
@@ -525,6 +537,8 @@ public partial class BoardWindow : Window
             var texts = chosen.OfType<TextAnnotation>().ToList();
             if (texts.Count > 0 && texts.All(t => t.Look == texts[0].Look && t.Font == texts[0].Font && t.Bold == texts[0].Bold))
                 _textBar.Show(texts[0].Look, texts[0].Font, texts[0].Bold);
+            if (texts.Count > 0)
+                _textBar.ShowSize(texts.All(t => Math.Abs(t.FontSize - texts[0].FontSize) < 0.05) ? texts[0].FontSize : null);
             if (AnnotationStyle.Common(chosen, AnnotationStyle.EndsOf) is { } ends)
                 SetArrowEnds(ends);
             if (AnnotationStyle.Common(chosen, AnnotationStyle.FillOf) is { } fill)
@@ -556,6 +570,52 @@ public partial class BoardWindow : Window
         Board.ApplyToSelection(a => a is TextAnnotation text ? text with { Look = _textBar.Look, Font = _textBar.Font, Bold = _textBar.Bold } : a);
     }
 
+    /// <summary>O tamanho da letra dos próximos textos (o da barra do texto).</summary>
+    internal double TextSize => _textBar.Size;
+
+    /// <summary>Muda o tamanho da letra como o campo da barra.</summary>
+    internal void SetTextSize(double size) => _textBar.PickSize(size);
+
+    /// <summary>Tamanho da letra escolhido: vale para o texto sendo digitado, ou para os textos selecionados, e para os próximos.</summary>
+    private void ApplyTextSize(double size)
+    {
+        if (_syncingBar)
+            return;
+        if (_text is { } typing)
+        {
+            typing.Size = size;
+            typing.Restyle();
+            typing.Place();
+            return;
+        }
+        if (Board.Selection.Any(i => i < Document.Items.Count && Document.Items[i] is TextAnnotation text && Math.Abs(text.FontSize - size) > 0.01))
+            Board.ApplyToSelection(a => a is TextAnnotation text ? text with { FontSize = size } : a);
+    }
+
+    /// <summary>Com textos selecionados (só textos), ou com a ferramenta de texto e nada selecionado, Ctrl+Shift+&gt; e &lt; mudam a letra.</summary>
+    private bool TextSizeKeys => Board.Selection.Count > 0
+        ? Board.Selection.All(i => i < Document.Items.Count && Document.Items[i] is TextAnnotation)
+        : Board.Tool == BoardTool.Text;
+
+    /// <summary>Saiu do campo do tamanho: o foco volta à caixa de digitação (Enter, Esc) ou o texto é confirmado (clicou em outro lugar).</summary>
+    private void OnTextSizeFieldLeft(IInputElement? focus)
+    {
+        if (_text is { } typing)
+        {
+            if (focus is null)
+                typing.Box.Focus();
+            else if (!ReferenceEquals(focus, typing.Box))
+            {
+                EndText();
+                Board.Focus();
+            }
+        }
+        else if (focus is null)
+        {
+            Board.Focus();
+        }
+    }
+
     /// <summary>A barra do texto aparece com a ferramenta de texto, digitando um texto ou com um texto selecionado.</summary>
     private void UpdateTextBar()
     {
@@ -573,6 +633,20 @@ public partial class BoardWindow : Window
         var arrows = Board.Tool == BoardTool.Arrow
             || Board.Selection.Any(i => i < Document.Items.Count && Document.Items[i] is ArrowAnnotation or LineAnnotation);
         EndsGroup.Visibility = arrows ? Visibility.Visible : Visibility.Collapsed;
+        var chosen = Board.Selection.Where(i => i < Document.Items.Count).Select(i => Document.Items[i]).ToList();
+        var images = chosen.Count > 0 && chosen.All(a => a is ImageAnnotation);
+        OpacityGroup.Visibility = images ? Visibility.Visible : Visibility.Collapsed;
+        if (images)
+            _opacity?.Show(OpacityOptions.CommonOf(chosen));
+    }
+
+    /// <summary>A opacidade das imagens selecionadas (1 = opaca): sobrepor uma captura a outra.</summary>
+    internal void SetImageOpacity(double opacity)
+    {
+        opacity = ImageAnnotation.ClampOpacity(opacity);
+        _opacity.Show(opacity);
+        if (Board.Selection.Any(i => i < Document.Items.Count && Document.Items[i] is ImageAnnotation image && Math.Abs(image.Opacity - opacity) > 0.001))
+            Board.ApplyToSelection(a => a is ImageAnnotation image ? image with { Opacity = opacity } : a);
     }
 
     private void UpdateState()
@@ -704,6 +778,9 @@ public partial class BoardWindow : Window
                 return;
             case Key.Enter when Board.Selection.Count == 1 && Document.Items[Board.Selection[0]] is TextAnnotation or NoteAnnotation:
                 BeginText(Board.Selection[0], default);
+                return;
+            case Key.OemPeriod or Key.OemComma when ctrl && shift && TextSizeKeys:
+                _textBar.HandleKey(key, ModifierKeys.Control | ModifierKeys.Shift);
                 return;
             case Key.OemCloseBrackets:
                 Reorder(front: true);
@@ -879,7 +956,7 @@ public partial class BoardWindow : Window
     }
 
     internal void AddText(string text, Point at) =>
-        Board.AddAndSelect(new TextAnnotation(at, text, Board.Color, EditorPalette.TextSize[Board.SizeLevel], _textBar.Look, _textBar.Font, _textBar.Bold));
+        Board.AddAndSelect(new TextAnnotation(at, text, Board.Color, _textBar.Size, _textBar.Look, _textBar.Font, _textBar.Bold));
 
     /// <summary>Copia o quadro inteiro (ou a seleção) como imagem para colar em outro programa.</summary>
     internal void CopyAsImage()
@@ -1137,15 +1214,23 @@ public partial class BoardWindow : Window
             try
             {
                 _textBar.Show(existing.Look, existing.Font, existing.Bold);
+                _textBar.ShowSize(existing.FontSize);
             }
             finally
             {
                 _syncingBar = false;
             }
         }
-        var start = existing ?? new TextAnnotation(world, "", Board.Color, EditorPalette.TextSize[Board.SizeLevel], _textBar.Look, _textBar.Font, _textBar.Bold);
+        var start = existing ?? new TextAnnotation(world, "", Board.Color, _textBar.Size, _textBar.Look, _textBar.Font, _textBar.Bold);
         var typing = new Annotating.TypingBox(Overlay, Board.View.ToScreen, () => Board.View.Zoom, (Brush)FindResource("Accent"),
             Brushes.Transparent, enterCommits: false, start);
+        // Ctrl+Shift+> e < mudam a letra digitando, e o campo do tamanho pega o foco sem confirmar o texto.
+        typing.StaysOpenFor = focus => _textBar.Owns(focus);
+        typing.Box.PreviewKeyDown += (_, e) =>
+        {
+            if (_textBar.HandleKey(e.Key, TextStyleBar.Modifiers))
+                e.Handled = true;
+        };
         typing.Finished += () =>
         {
             EndText();

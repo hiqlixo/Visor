@@ -520,8 +520,15 @@ internal sealed record PixelsCache(ImagePixels Source, BitmapSource Bitmap)
 }
 
 /// <summary>Imagem colada com Ctrl+V por cima da base; move e apaga como as outras anotações.</summary>
-internal sealed record ImageAnnotation(Rect Rect, BitmapSource Image) : BoxAnnotation(Rect)
+/// <param name="Opacity">1 = opaca; menos deixa ver o que está embaixo (sobrepor duas capturas, como no Shottr; 2.6.0).</param>
+internal sealed record ImageAnnotation(Rect Rect, BitmapSource Image, double Opacity = 1) : BoxAnnotation(Rect)
 {
+    /// <summary>As opacidades da barra (a imagem selecionada): opaca, 75%, 50% e 25%.</summary>
+    public static readonly double[] Opacities = [1, 0.75, 0.5, 0.25];
+
+    /// <summary>Entre 5% e 100% (uma imagem invisível não teria como ser achada para voltar).</summary>
+    public static double ClampOpacity(double opacity) => double.IsFinite(opacity) ? Math.Clamp(opacity, 0.05, 1) : 1;
+
     public override Annotation Map(Matrix m)
     {
         // O retângulo cuida da posição e da escala; giro e espelho também viram o conteúdo.
@@ -537,6 +544,16 @@ internal sealed record ImageAnnotation(Rect Rect, BitmapSource Image) : BoxAnnot
     }
 
     public override void Render(DrawingContext dc, ImagePixels image)
+    {
+        var translucent = Opacity < 0.999;
+        if (translucent)
+            dc.PushOpacity(ClampOpacity(Opacity));
+        Draw(dc);
+        if (translucent)
+            dc.Pop();
+    }
+
+    private void Draw(DrawingContext dc)
     {
         if (Math.Abs(Rect.Width - Image.PixelWidth) < 0.5 && Math.Abs(Rect.Height - Image.PixelHeight) < 0.5)
         {
