@@ -78,7 +78,7 @@ internal sealed class SettingsWindow : DarkDialog
         ("Ctrl+Shift+Z", "refazer no editor", false), ("Ctrl+E", "ajustes no editor", false), ("Ctrl+Shift+E", "achatar as anotações no editor", false), ("Ctrl+R", "girar no editor", false),
         ("Ctrl+Shift+R", "girar para a esquerda no editor", false), ("Ctrl+O", "abrir imagem no editor", false),
         ("Ctrl+W", "fechar o editor", false), ("Ctrl+0", "ajustar à janela no editor", false), ("Ctrl+1", "zoom 100% no editor", false),
-        ("F11", "tela cheia no editor", false),
+        ("Ctrl+2", "ampliar no trecho marcado no editor", false), ("F11", "tela cheia no editor", false),
     ];
 
     private const string ToolNote = "Clique numa caixa e aperte uma letra ou um número. Delete apaga; Esc desiste. Vale nos editores a partir da próxima tecla."

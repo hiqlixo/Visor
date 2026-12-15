@@ -38,6 +38,8 @@ Captura de tela, editor e visualizador de imagens para o Windows 11, inspirado n
 - Ctrl+B leva a imagem para o quadro branco, com as anotações soltas por cima, ainda editáveis.
 - Ctrl + clique com o retângulo, o marca-texto, o esconder, o holofote, o recorte ou a seleção pega sozinho a área de uma cor em volta do clique (um botão, um campo, um cartão).
 - Desenhe para fora da imagem (seta, texto, contador): a tela cresce até o desenho, com a cor da borda da imagem. Ctrl+Shift+E achata as anotações na imagem.
+- Tamanho da letra na barra do texto: digite o número, escolha na lista ou use − e + (Ctrl+Shift+< e Ctrl+Shift+>, como no Word), também no quadro branco.
+- Imagens coladas por cima de outras com opacidade de 75%, 50% ou 25%, para comparar duas capturas. Shift+Tab copia o código da cor sob o mouse e Ctrl+2 amplia no trecho marcado.
 - Com a ferramenta de texto, arrastar um texto move e clicar edita; puxar os lados da caixa muda a largura e as linhas quebram sozinhas, como no PowerPoint, e puxar os cantos muda o tamanho da letra; a caixa de digitação tem as mesmas alças e uma para mover, sem confirmar.
 - Teclas das ferramentas nas configurações (de fábrica, as letras do Shottr e o 1 na seleção). "Salvar e fechar" grava, copia a imagem editada e fecha; Ctrl+S só grava.
 - Fechar o editor de uma captura copia a imagem editada (dá para trocar nas configurações).

@@ -76,10 +76,11 @@ internal sealed class TypingBox
                 Finished?.Invoke();
             }
         };
-        Box.LostKeyboardFocus += (_, _) =>
+        Box.LostKeyboardFocus += (_, e) =>
         {
-            // Arrastar uma das alças não confirma o texto (o mouse fica preso nela, e o foco volta ao soltar).
-            if (_drag is null && IsOpen)
+            // Arrastar uma das alças não confirma o texto (o mouse fica preso nela, e o foco volta ao soltar), nem ir ao
+            // campo do tamanho da letra (a janela devolve o foco depois).
+            if (_drag is null && IsOpen && StaysOpenFor?.Invoke(e.NewFocus) != true)
                 Finished?.Invoke();
         };
         _layer.Children.Add(Box);
@@ -96,6 +97,9 @@ internal sealed class TypingBox
     public event Action? Finished;
 
     public TextBox Box { get; }
+
+    /// <summary>O foco pode ir para este elemento sem confirmar o texto (o campo do tamanho da letra na barra).</summary>
+    public Func<IInputElement?, bool>? StaysOpenFor { get; set; }
 
     /// <summary>A de mover, os quatro cantos e os dois lados.</summary>
     public IReadOnlyList<Border> Grips => _grips;
