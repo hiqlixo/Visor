@@ -131,6 +131,8 @@ Precisa do SDK do .NET 10.
   $env:VISOR_README_IMAGES = "1"; dotnet test Visor.slnx --filter ReadmeImages
   ```
 
+  Ou no GitHub: Actions → "Imagens do README" (roda sozinho quando o gerador muda e grava as imagens na branch).
+
 - Instalar a versão compilada no próprio PC: `powershell -ExecutionPolicy Bypass -File tools\publicar.ps1`. Compila, pede para o Visor aberto fechar (nunca mata o processo), instala em `%LOCALAPPDATA%\Programs\Visor` (a mesma pasta do instalador, com o .NET junto), cria os atalhos no Menu Iniciar e no "Enviar para" e abre o app.
 - Gerar o instalador (também precisa do Inno Setup 6: `winget install --id JRSoftware.InnoSetup -e --scope user`): `powershell -ExecutionPolicy Bypass -File tools\gerar-instalador.ps1`. Ele sai em `dist\`, fora do git.
 - Publicar uma versão: em Actions → "Gerar o instalador" → Run workflow. O GitHub compila o instalador da versão do `Visor.csproj` e cria a versão (tag `v<versão>`) com ele em Releases.
