@@ -130,6 +130,10 @@ internal sealed class SettingsWindow : DarkDialog
         _folder = new TextBlock { Text = settings.SaveFolder, Foreground = Theme.Dim, FontSize = 12, TextTrimming = TextTrimming.CharacterEllipsis, ToolTip = settings.SaveFolder };
         page.Children.Add(Row("Pasta das capturas", _folder,
             Buttons(("Mudar…", ChangeFolder), ("Abrir", () => host.OpenFolder(_settings.SaveFolder)))));
+        page.Children.Add(Row("Separar em pastas por mês e ano",
+            $"Dentro da pasta das capturas, uma pasta para cada mês, como {CaptureFolders.For("", DateTime.Now, monthly: true)}. "
+            + "As capturas que já estão soltas na pasta continuam onde estão, e as capturas recentes mostram todas.",
+            Switch(settings.MonthFolders, on => Change(s => s.MonthFolders = on))));
         // O modelo do nome vale depois de meio segundo sem digitar (cada mudança regrava o settings.json e os atalhos).
         _fileName = new TextBox { Style = Theme.Field, Text = settings.FileName, Width = 240, ToolTip = "Vazio volta ao padrão: " + FileNameTemplate.Default };
         _fileNamePreview = new TextBlock { Foreground = Theme.Dim, FontSize = 12, TextWrapping = TextWrapping.Wrap };

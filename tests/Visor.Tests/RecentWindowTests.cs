@@ -241,7 +241,7 @@ public class RecentWindowTests
     private static void Click(System.Windows.Controls.Button button) =>
         button.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
 
-    private static void WaitFor(Func<bool> condition)
+    internal static void WaitFor(Func<bool> condition)
     {
         var clock = System.Diagnostics.Stopwatch.StartNew();
         while (!condition())

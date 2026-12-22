@@ -176,12 +176,23 @@ internal sealed class RecentWindow : DarkDialog
         {
             // Captura nova, salva pelo editor ou apagada: a lista acompanha (com uma folga, porque o arquivo
             // ainda está sendo gravado quando o primeiro aviso chega).
-            _watcher = new FileSystemWatcher(folder) { NotifyFilter = NotifyFilters.FileName | NotifyFilters.LastWrite };
-            void Changed(object? sender, EventArgs e) => Dispatcher.BeginInvoke(() =>
+            // As pastas dos meses entram junto, inclusive a que ainda vai ser criada na virada do mês.
+            _watcher = new FileSystemWatcher(folder)
             {
-                _refresh.Stop();
-                _refresh.Start();
-            });
+                NotifyFilter = NotifyFilters.FileName | NotifyFilters.DirectoryName | NotifyFilters.LastWrite,
+                IncludeSubdirectories = true,
+            };
+            void Changed(object? sender, EventArgs e)
+            {
+                if (e is FileSystemEventArgs change && !CaptureFolders.Affects(folder, change.FullPath)
+                    && !(e is RenamedEventArgs renamed && CaptureFolders.Affects(folder, renamed.OldFullPath)))
+                    return;
+                Dispatcher.BeginInvoke(() =>
+                {
+                    _refresh.Stop();
+                    _refresh.Start();
+                });
+            }
             _watcher.Created += Changed;
             _watcher.Changed += Changed;
             _watcher.Deleted += Changed;
@@ -463,11 +474,9 @@ internal sealed class RecentWindow : DarkDialog
         var since = ClearedAt;
         try
         {
-            files = Directory.Exists(_folder)
-                ? [.. new DirectoryInfo(_folder).EnumerateFiles()
-                    .Where(f => (ImageFiles.IsImage(f.FullName) || VideoFiles.IsVideo(f.FullName)) && (since is null || f.LastWriteTime > since))
-                    .OrderByDescending(f => f.LastWriteTime).Take(Limit)]
-                : [];
+            files = [.. CaptureFolders.Files(_folder)
+                .Where(f => (ImageFiles.IsImage(f.FullName) || VideoFiles.IsVideo(f.FullName)) && (since is null || f.LastWriteTime > since))
+                .OrderByDescending(f => f.LastWriteTime).Take(Limit)];
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

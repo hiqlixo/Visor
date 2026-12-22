@@ -23,6 +23,12 @@ internal sealed class AppSettings
 
     public string SaveFolder { get; set; } = AppPaths.DefaultSaveFolder;
 
+    /// <summary>
+    /// As capturas e gravações vão para uma pasta por mês dentro da <see cref="SaveFolder"/> ("2026-12"; ver
+    /// <see cref="Output.CaptureFolders"/>). As que já estavam na raiz ficam lá.
+    /// </summary>
+    public bool MonthFolders { get; set; } = true;
+
     public bool SaveToFile { get; set; } = true;
 
     /// <summary>

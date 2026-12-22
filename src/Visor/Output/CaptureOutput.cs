@@ -69,13 +69,10 @@ internal static class CaptureOutput
         return path;
     }
 
-    /// <summary>A imagem mais nova da pasta, em qualquer formato ("Editar a última captura").</summary>
+    /// <summary>A imagem mais nova da pasta das capturas (e das pastas dos meses), em qualquer formato ("Editar a última captura").</summary>
     public static string? Latest(string folder)
     {
-        var directory = new DirectoryInfo(folder);
-        return directory.Exists
-            ? directory.EnumerateFiles().Where(f => ImageFiles.IsImage(f.FullName)).OrderByDescending(f => f.LastWriteTimeUtc).FirstOrDefault()?.FullName
-            : null;
+        return CaptureFolders.Files(folder).Where(f => ImageFiles.IsImage(f.FullName)).MaxBy(f => f.LastWriteTimeUtc)?.FullName;
     }
 
     /// <summary>Abre a pasta no Explorer com o arquivo selecionado.</summary>

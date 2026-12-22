@@ -438,6 +438,7 @@ public partial class App : Application
         Output.CaptureOutput.Extension = _settings.CaptureExtension();
         Output.CaptureOutput.JpegQuality = _settings.JpegQuality;
         Output.CaptureOutput.NameTemplate = _settings.FileName;
+        Output.CaptureFolders.Monthly = _settings.MonthFolders;
         Output.RecentWindow.DelaySeconds = _settings.DelaySeconds;
         EditorWindow.SaveFolder = _settings.SaveFolder;
         Board.BoardWindow.Folder = Path.Combine(_settings.SaveFolder, "Quadros");

@@ -133,7 +133,7 @@ internal partial class ThumbnailWindow : Window
             Filter = "PNG (*.png)|*.png|JPEG (*.jpg)|*.jpg",
             FilterIndex = (_path is not null ? ImageFiles.IsJpeg(_path) : CaptureOutput.Extension == ".jpg") ? 2 : 1,
             FileName = _path is not null ? Path.GetFileNameWithoutExtension(_path) : CaptureOutput.NewName(),
-            InitialDirectory = _path is not null ? Path.GetDirectoryName(_path) : EditorWindow.SaveFolder,
+            InitialDirectory = _path is not null ? Path.GetDirectoryName(_path) : CaptureFolders.ForDialog(EditorWindow.SaveFolder),
             AddExtension = true,
         };
         bool saved;
