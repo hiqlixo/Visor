@@ -2984,7 +2984,7 @@ internal partial class EditorWindow : Window
             }
             else
             {
-                _document.Path = CaptureOutput.SaveFile(image, SaveFolder);
+                _document.Path = CaptureOutput.SaveFile(image, CaptureFolders.Current(SaveFolder));
                 _folder = null;
             }
             _fileOrientation = null; // o arquivo agora tem os pixels do editor, já de pé
@@ -3030,7 +3030,7 @@ internal partial class EditorWindow : Window
             Filter = "PNG (*.png)|*.png|JPEG (*.jpg)|*.jpg|GIF (*.gif)|*.gif",
             FilterIndex = _document.IsAnimated || (current is not null && IsGif(current)) ? 3 : jpeg ? 2 : 1,
             FileName = current is null ? CaptureOutput.NewName() : Path.GetFileNameWithoutExtension(current),
-            InitialDirectory = current is null ? SaveFolder : Path.GetDirectoryName(current),
+            InitialDirectory = current is null ? CaptureFolders.ForDialog(SaveFolder) : Path.GetDirectoryName(current),
             AddExtension = true,
         };
         if (dialog.ShowDialog(this) != true)

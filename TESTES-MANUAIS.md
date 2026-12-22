@@ -8,6 +8,14 @@ Lembrete: se outro programa já usa o PrtSc, os atalhos do Visor são Ctrl+Shift
 
 ---
 
+## ⭐ Novidades de 21/12: capturas em pastas por mês e ano (versão 2.7.0; teste estas primeiro)
+
+- [ ] Tire uma captura (Ctrl+Shift+2) e abra a pasta das capturas: ela está dentro de **2026-12**. As antigas continuam soltas na pasta.
+- [ ] Clique no ícone da bandeja: as **capturas recentes** mostram as soltas e as da pasta do mês juntas. Tire outra captura com a janela aberta: ela aparece sozinha.
+- [ ] **Ctrl+Shift+9** abre a captura mais nova, da pasta do mês. Anote, feche e reabra pelas recentes: as anotações continuam editáveis.
+- [ ] Grave um GIF (Ctrl+Shift+PrtSc): o arquivo também vai para a pasta do mês.
+- [ ] Configurações → **"Separar em pastas por mês e ano"** desligado: a próxima captura fica solta na pasta, e as recentes continuam mostrando as do mês. Ligue de novo.
+
 ## ⭐ Novidades de 15/12: tamanho da letra e ideias do Shottr (versão 2.6.0; teste estas primeiro)
 
 - [ ] No editor, com o texto (**T**), a barrinha do texto tem **Tamanho**: digite **48** e Enter antes de escrever. O texto sai grande. Clique no campo enquanto digita um texto: a caixa continua aberta, e o tamanho muda nela na hora.

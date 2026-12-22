@@ -258,7 +258,9 @@ internal sealed class CaptureController(AppSettings settings, AppState state, Tr
 
         var settings = Settings;
         // Com "salvar em arquivo" desligado, a gravação vai para a pasta temporária (arrastar e colar precisam de um arquivo).
-        var folder = settings.SaveToFile ? settings.SaveFolder : Path.Combine(Path.GetTempPath(), AppInfo.Name);
+        var folder = settings.SaveToFile
+            ? CaptureFolders.For(settings.SaveFolder, DateTime.Now, settings.MonthFolders)
+            : Path.Combine(Path.GetTempPath(), AppInfo.Name);
         var fps = format == RecordingFormat.Gif ? settings.RecordGifFps : settings.RecordVideoFps;
         var options = new RecordingOptions(format, fps, settings.RecordCursor, folder, CaptureOutput.NewName(_program));
         if (await ScreenRecording.RunAsync(region, options) is not { } recording)
@@ -407,14 +409,15 @@ internal sealed class CaptureController(AppSettings settings, AppState state, Tr
         string? path = null;
         if (settings.SaveToFile)
         {
+            var folder = CaptureFolders.For(settings.SaveFolder, DateTime.Now, settings.MonthFolders);
             try
             {
-                path = await Task.Run(() => CaptureOutput.SaveFile(bitmap, settings.SaveFolder, png, settings.CaptureExtension(), settings.JpegQuality, program));
+                path = await Task.Run(() => CaptureOutput.SaveFile(bitmap, folder, png, settings.CaptureExtension(), settings.JpegQuality, program));
             }
             catch (Exception ex)
             {
-                Log.Error($"Falha ao salvar a captura em {settings.SaveFolder}", ex);
-                saveProblem = $"Não deu para gravar em {settings.SaveFolder}: {ex.Message}";
+                Log.Error($"Falha ao salvar a captura em {folder}", ex);
+                saveProblem = $"Não deu para gravar em {folder}: {ex.Message}";
             }
         }
         Log.Info($"{label} {bounds}: {clock.ElapsedMilliseconds} ms, PNG {png.Length / 1024} KB -> {path ?? "(sem arquivo)"}");
