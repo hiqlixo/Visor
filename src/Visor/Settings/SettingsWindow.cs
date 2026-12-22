@@ -52,8 +52,8 @@ internal sealed class SettingsWindow : DarkDialog
 
     private static readonly (string Value, string Label)[] CloseChoices =
     [
-        (AppSettings.CloseCopy, "Copiar"),
         (AppSettings.CloseCopyAndSave, "Copiar e salvar"),
+        (AppSettings.CloseCopy, "Copiar"),
         (AppSettings.CloseAsk, "Perguntar"),
     ];
 
@@ -194,7 +194,8 @@ internal sealed class SettingsWindow : DarkDialog
         page.Children.Add(Section("Editor e texto"));
         var close = Array.FindIndex(CloseChoices, c => c.Value == settings.EditorClose);
         page.Children.Add(Row("Ao fechar o editor de uma captura",
-            "Com anotações que você ainda não copiou nem salvou (Esc, Ctrl+W ou o X). Imagens abertas do PC sempre perguntam.",
+            "Com \"Copiar e salvar\", o arquivo da captura fica como você editou, com o que você escondeu. Com \"Copiar\", o arquivo continua com a captura original, "
+            + "e é ela que sai ao arrastar ou copiar pelas capturas recentes. Imagens abertas do PC sempre perguntam.",
             MakeChoice([.. CloseChoices.Select(c => c.Label)], Math.Max(0, close), i => Change(s => s.EditorClose = CloseChoices[i].Value))));
         page.Children.Add(Row("Reabrir capturas com as anotações editáveis",
             $"Ao fechar o editor, o {AppInfo.Name} guarda a imagem e as anotações das últimas {EditSessions.Keep} capturas editadas. "

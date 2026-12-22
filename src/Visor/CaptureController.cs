@@ -260,7 +260,7 @@ internal sealed class CaptureController(AppSettings settings, AppState state, Tr
         // Com "salvar em arquivo" desligado, a gravação vai para a pasta temporária (arrastar e colar precisam de um arquivo).
         var folder = settings.SaveToFile
             ? CaptureFolders.For(settings.SaveFolder, DateTime.Now, settings.MonthFolders)
-            : Path.Combine(Path.GetTempPath(), AppInfo.Name);
+            : TempCaptures.Folder;
         var fps = format == RecordingFormat.Gif ? settings.RecordGifFps : settings.RecordVideoFps;
         var options = new RecordingOptions(format, fps, settings.RecordCursor, folder, CaptureOutput.NewName(_program));
         if (await ScreenRecording.RunAsync(region, options) is not { } recording)
@@ -309,7 +309,8 @@ internal sealed class CaptureController(AppSettings settings, AppState state, Tr
         if (result.Color is uint color)
         {
             var hex = $"#{color:X6}";
-            Clipboard.SetText(hex);
+            if (!ClipboardText.Copy(hex))
+                return true;
             Log.Info($"Cor {hex} copiada");
             tray.ShowInfo("Cor copiada", $"{hex}  ·  rgb({color >> 16 & 0xFF}, {color >> 8 & 0xFF}, {color & 0xFF})");
             return true;
@@ -317,7 +318,8 @@ internal sealed class CaptureController(AppSettings settings, AppState state, Tr
         if (result.Measurement is { } measurement)
         {
             var text = $"{measurement.Width} × {measurement.Height}";
-            Clipboard.SetText(text);
+            if (!ClipboardText.Copy(text))
+                return true;
             Log.Info($"Medida {text} copiada");
             tray.ShowInfo("Medida copiada", $"{text} px");
             return true;
@@ -351,7 +353,8 @@ internal sealed class CaptureController(AppSettings settings, AppState state, Tr
             tray.ShowInfo("Nenhum texto encontrado", "Tente uma área maior ou com mais contraste.");
             return;
         }
-        Clipboard.SetText(text);
+        if (!ClipboardText.Copy(text))
+            return;
         var preview = text.Length > 180 ? text[..179] + "…" : text;
         tray.ShowInfo(code is not null ? "Código QR copiado" : "Texto copiado", preview);
     }

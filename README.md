@@ -29,7 +29,7 @@ Feito para o Windows 11 de 64 bits (o instalador aceita o Windows 10, mas o Viso
 - O print vai direto para a área de transferência (é só colar com Ctrl+V) e é salvo em **Imagens\Capturas**. Uma miniatura aparece no canto: clique para abrir o editor ou arraste para outro programa.
 - Para usar o PrtSc no Visor, desligue o da Ferramenta de Captura: Configurações do Windows → Acessibilidade → Teclado → "Usar a tecla Print Screen para abrir a captura de tela". Se outro programa estiver com um atalho, o Visor avisa perto do relógio, e dá para trocar qualquer atalho nas Configurações do Visor.
 - Clique esquerdo no ícone da bandeja abre as capturas recentes; o direito abre o menu, com as **Configurações** (atalhos, pasta, formato, o que acontece depois do print).
-- No editor, as letras escolhem a ferramenta (A seta, R retângulo, T texto, H marca-texto, P esconder dados, C recortar, N contador) e os números de 2 a 6, a cor. Fechar o editor copia a imagem anotada.
+- No editor, as letras escolhem a ferramenta (A seta, R retângulo, T texto, H marca-texto, P esconder dados, C recortar, N contador) e os números de 2 a 6, a cor. Fechar o editor copia a imagem anotada e grava ela no arquivo da captura.
 
 ## Capturar
 
@@ -58,7 +58,7 @@ Feito para o Windows 11 de 64 bits (o instalador aceita o Windows 10, mas o Viso
 
 - Seta (reta, curva ou de duas pontas), linha, retângulo e elipse (contorno, cheio ou translúcido), caneta, texto com estilos e fontes, marca-texto, contador, holofote e lupa (um círculo que amplia o que está embaixo, 1,5× a 3×).
 - Ponteiro do mouse: a posição e a imagem do ponteiro ficam gravadas em cada captura, e Ctrl+M (ou o botão da seta na barra de baixo) mostra ou esconde ele no lugar em que estava; depois ele move e muda de tamanho como as anotações. Nas configurações, "Pôr o ponteiro do mouse nas capturas" já entrega a captura com ele. A ferramenta do ponteiro (U) põe uma seta desenhada onde você clicar: branca, preta, colorida ou com o anel do clique.
-- Esconder dados: pixelizar ou desfocar, também só as letras (o fundo continua nítido); borracha inteligente.
+- Esconder dados: tarja de uma cor só (o padrão, e a forma segura), pixelizar ou desfocar, também só as letras (o fundo continua nítido); borracha inteligente. Pixelizar e desfocar são efeitos visuais: um texto curto pode ser recuperado.
 - Imprimir a imagem editada (Ctrl+P ou o botão da impressora), centralizada numa página.
 - Várias anotações de uma vez: Shift + clique soma, Ctrl+A pega todas, e mover, recolorir, mudar o tamanho, apagar e duplicar valem para todas; as setas do teclado as movem 1 px.
 - Copiar, colar e duplicar anotações (Ctrl+C/Ctrl+V, Ctrl+D, Alt + arrastar), também entre o editor e o quadro branco; cores próprias e conta-gotas (Tab); desfazer sem limite.
@@ -69,7 +69,7 @@ Feito para o Windows 11 de 64 bits (o instalador aceita o Windows 10, mas o Viso
 - Imagens coladas por cima de outras com opacidade de 75%, 50% ou 25%, para comparar duas capturas. Shift+Tab copia o código da cor sob o mouse e Ctrl+2 amplia no trecho marcado.
 - Com a ferramenta de texto, arrastar um texto move e clicar edita; puxar os lados da caixa muda a largura e as linhas quebram sozinhas, como no PowerPoint, e puxar os cantos muda o tamanho da letra; a caixa de digitação tem as mesmas alças e uma para mover, sem confirmar.
 - Teclas das ferramentas nas configurações (de fábrica, as letras do Shottr e o 1 na seleção). "Salvar e fechar" grava, copia a imagem editada e fecha; Ctrl+S só grava.
-- Fechar o editor de uma captura copia a imagem editada (dá para trocar nas configurações).
+- Fechar o editor de uma captura copia a imagem editada e salva no arquivo dela (dá para trocar nas configurações).
 - Reabrir uma captura (pelas recentes ou Ctrl+Shift+9) traz as anotações de volta, ainda editáveis: dá para corrigir um erro de digitação numa etiqueta sem refazer o print. Ficam guardadas as 30 capturas editadas mais recentes.
 
 **Trecho e texto:** com a seleção (V), arraste sobre uma parte da imagem. Ctrl+C copia só ela, Enter recorta e Ctrl+Shift+C lê o texto dela, com as linhas quebradas no meio da frase já juntas.

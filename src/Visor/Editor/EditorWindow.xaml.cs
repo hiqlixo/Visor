@@ -54,6 +54,7 @@ internal partial class EditorWindow : Window
     private bool _textBold = true;
     private bool _syncingBar; // a barra está só mostrando a anotação selecionada, não mudando nada
     private int _savedVersion; // o arquivo em Path corresponde a esta versão
+    private int _openedVersion; // como a imagem abriu (ou foi descartada): fechar sem mexer nela não grava nada
     private int _cleanVersion; // versão já salva (numa captura, também copiada ou arrastada): fechar não pergunta nada
     private bool _overwriteConfirmed; // já disseram "substituir" para este arquivo
     private int? _fileOrientation; // orientação EXIF do JPEG como foi aberto; null se o arquivo foi regravado (ou não é JPEG)
@@ -90,6 +91,7 @@ internal partial class EditorWindow : Window
         _document = new EditorDocument(pixels, path, metadata, animation);
         _restoredHint = RestoreEdits(allowed: animation is null && pages == 1);
         OfferPointer(pointer, pointerInFile);
+        _openedVersion = _document.Version;
         _fileOrientation = JpegOrientation(path, metadata);
         _canvas = new EditorCanvas(_document);
         _shownSize = _document.OutputSize;
@@ -291,16 +293,27 @@ internal partial class EditorWindow : Window
     public static void OpenFile(string path)
     {
         var full = Path.GetFullPath(path);
-        var open = Application.Current?.Windows.OfType<EditorWindow>()
-            .FirstOrDefault(w => string.Equals(w._document.Path, full, StringComparison.OrdinalIgnoreCase));
-        if (open is not null)
-        {
-            if (open.WindowState == WindowState.Minimized)
-                open.WindowState = WindowState.Normal;
-            BringToFront(open);
-            return;
-        }
-        Present(Create(ImageFiles.Load(full)));
+        if (!ShowIfOpen(full))
+            Present(Create(ImageFiles.Load(full)));
+    }
+
+    /// <summary>Os editores abertos; os testes trocam (sem o App, não há a lista de janelas).</summary>
+    internal static Func<IEnumerable<EditorWindow>> OpenEditors { get; set; } = () => Application.Current?.Windows.OfType<EditorWindow>() ?? [];
+
+    /// <summary>
+    /// Se o arquivo já está em outro editor, traz essa janela para a frente: em duas ao mesmo tempo, a última a salvar
+    /// apagaria as anotações da outra.
+    /// </summary>
+    private static bool ShowIfOpen(string path, EditorWindow? except = null)
+    {
+        var full = Path.GetFullPath(path);
+        if (OpenEditors().FirstOrDefault(w => w != except && string.Equals(w._document.Path, full, StringComparison.OrdinalIgnoreCase)) is not { } open)
+            return false;
+        if (open.WindowState == WindowState.Minimized)
+            open.WindowState = WindowState.Normal;
+        BringToFront(open);
+        open.ShowHint($"{Path.GetFileName(full)} já estava aberta nesta janela");
+        return true;
     }
 
     /// <summary>
@@ -339,6 +352,7 @@ internal partial class EditorWindow : Window
     internal void CloseWithoutSaving()
     {
         _cleanVersion = _document.Version; // só a versão: a edição guardada continua a última aceita, não a descartada
+        _openedVersion = _document.Version; // nem o "Copiar e salvar" grava o que foi descartado
         Close();
     }
 
@@ -487,7 +501,7 @@ internal partial class EditorWindow : Window
 
     private readonly List<(RadioButton Button, ArrowEnds Ends)> _arrowOptions = [];
     private readonly List<(RadioButton Button, ShapeFill Fill)> _fillOptions = [];
-    private RadioButton? _pixelateOption, _blurOption;
+    private RadioButton? _solidOption, _pixelateOption, _blurOption;
     private System.Windows.Controls.Primitives.ToggleButton? _textOnlyOption;
     private TextBlock? _counterNumber;
     private readonly List<(RadioButton Button, PointerLook Look)> _pointerOptions = [];
@@ -549,16 +563,18 @@ internal partial class EditorWindow : Window
         }
         _fillOptions[0].Button.IsChecked = true;
 
-        _pixelateOption = Option(HideOptions, "HideMode", "Pixelizar: blocos com a média das cores (o mais seguro para esconder dados)",
-            Icon("M3,3 H8 V8 H3 Z M12,3 H17 V8 H12 Z M8,8 H12 V12 H8 Z M3,12 H8 V17 H3 Z M12,12 H17 V17 H12 Z", filled: true), () => SetHideMode(blur: false));
+        _solidOption = Option(HideOptions, "HideMode", "Tarja: cobre tudo com uma cor só, a forma segura de esconder dados",
+            Icon("M2,6 H18 V14 H2 Z", filled: true), () => SetHideMode(HideMode.Solid));
+        _pixelateOption = Option(HideOptions, "HideMode", "Pixelizar: efeito visual; um texto curto pode ser recuperado (para dados, use a tarja)",
+            Icon("M3,3 H8 V8 H3 Z M12,3 H17 V8 H12 Z M8,8 H12 V12 H8 Z M3,12 H8 V17 H3 Z M12,12 H17 V17 H12 Z", filled: true), () => SetHideMode(HideMode.Pixelate));
         var blurIcon = new System.Windows.Shapes.Ellipse
         {
             Width = 16,
             Height = 16,
             Fill = new RadialGradientBrush(Colors.White, Color.FromArgb(0, 255, 255, 255)),
         };
-        _blurOption = Option(HideOptions, "HideMode", "Desfocar", blurIcon, () => SetHideMode(blur: true));
-        _pixelateOption.IsChecked = true;
+        _blurOption = Option(HideOptions, "HideMode", "Desfocar: efeito visual; um texto pode ser recuperado (para dados, use a tarja)", blurIcon, () => SetHideMode(HideMode.Blur));
+        _solidOption.IsChecked = true;
         _textOnlyOption = new System.Windows.Controls.Primitives.ToggleButton
         {
             Style = (Style)FindResource("ToggleTool"),
@@ -567,6 +583,7 @@ internal partial class EditorWindow : Window
         };
         _textOnlyOption.Checked += (_, _) => SetTextOnly(true);
         _textOnlyOption.Unchecked += (_, _) => SetTextOnly(false);
+        _textOnlyOption.Visibility = Visibility.Collapsed; // a tarja cobre tudo
         HideOptions.Children.Add(_textOnlyOption);
 
         Button Step(string glyph, string tip, int delta)
@@ -634,7 +651,7 @@ internal partial class EditorWindow : Window
         bool Each(Func<Annotation, bool> kind) => all.Count > 0 && all.All(kind);
         var arrow = Each(a => a is ArrowAnnotation or LineAnnotation) || (selected is null && tool == EditorTool.Arrow);
         var fill = Each(a => a is RectangleAnnotation or EllipseAnnotation) || (selected is null && tool is EditorTool.Rectangle or EditorTool.Ellipse);
-        var hide = Each(a => a is PixelateAnnotation or BlurAnnotation) || (selected is null && tool == EditorTool.Pixelate);
+        var hide = Each(a => a is RedactAnnotation or PixelateAnnotation or BlurAnnotation) || (selected is null && tool == EditorTool.Pixelate);
         var counter = (all.Count == 1 && selected is CounterAnnotation) || (selected is null && tool == EditorTool.Counter);
         var pointer = Each(a => a is PointerAnnotation { Captured: false }) || (selected is null && tool == EditorTool.Pointer);
         var images = Each(a => a is ImageAnnotation);
@@ -708,18 +725,35 @@ internal partial class EditorWindow : Window
         });
     }
 
-    internal void SetHideMode(bool blur)
+    internal void SetHideMode(HideMode mode)
     {
-        _canvas.BlurMode = blur;
+        _canvas.HideMode = mode;
         SyncHideOptions();
-        // A intensidade acompanha: o mesmo nível da barra no outro modo.
-        ChangeSelected(a => (a, blur) switch
-        {
-            (PixelateAnnotation p, true) => new BlurAnnotation(p.Rect, EditorPalette.BlurRadius[AnnotationStyle.Nearest([.. EditorPalette.Block.Select(b => (double)b)], p.BlockSize)], p.TextOnly),
-            (BlurAnnotation b, false) => new PixelateAnnotation(b.Rect, EditorPalette.Block[AnnotationStyle.Nearest([.. EditorPalette.BlurRadius.Select(r => (double)r)], b.Radius)], b.TextOnly),
-            _ => a,
-        });
+        ChangeSelected(a => WithHideMode(a, mode));
     }
+
+    /// <summary>A anotação de esconder em outro modo, no mesmo lugar. A intensidade acompanha: o mesmo nível da barra.</summary>
+    private Annotation WithHideMode(Annotation item, HideMode mode)
+    {
+        if (item is not (RedactAnnotation or PixelateAnnotation or BlurAnnotation) || ModeOf(item) == mode)
+            return item;
+        var rect = ((BoxAnnotation)item).Rect;
+        var level = AnnotationStyle.LevelOf(item) ?? _canvas.SizeLevel;
+        var textOnly = item switch { PixelateAnnotation p => p.TextOnly, BlurAnnotation b => b.TextOnly, _ => _canvas.TextOnly };
+        return mode switch
+        {
+            HideMode.Pixelate => new PixelateAnnotation(rect, EditorPalette.Block[level], textOnly),
+            HideMode.Blur => new BlurAnnotation(rect, EditorPalette.BlurRadius[level], textOnly),
+            _ => new RedactAnnotation(rect, RedactAnnotation.DefaultColor),
+        };
+    }
+
+    private static HideMode ModeOf(Annotation item) => item switch
+    {
+        PixelateAnnotation => HideMode.Pixelate,
+        BlurAnnotation => HideMode.Blur,
+        _ => HideMode.Solid,
+    };
 
     internal void SetTextOnly(bool textOnly)
     {
@@ -781,9 +815,11 @@ internal partial class EditorWindow : Window
         _syncingBar = true;
         try
         {
-            _pixelateOption!.IsChecked = !_canvas.BlurMode;
-            _blurOption!.IsChecked = _canvas.BlurMode;
+            _solidOption!.IsChecked = _canvas.HideMode == HideMode.Solid;
+            _pixelateOption!.IsChecked = _canvas.HideMode == HideMode.Pixelate;
+            _blurOption!.IsChecked = _canvas.HideMode == HideMode.Blur;
             _textOnlyOption!.IsChecked = _canvas.TextOnly;
+            _textOnlyOption.Visibility = _canvas.HideMode == HideMode.Solid ? Visibility.Collapsed : Visibility.Visible;
         }
         finally
         {
@@ -1287,9 +1323,10 @@ internal partial class EditorWindow : Window
                     _canvas.PointerLook = pointer.Look;
                     SyncOption(_pointerOptions, pointer.Look);
                     break;
-                case PixelateAnnotation or BlurAnnotation:
-                    _canvas.BlurMode = annotation is BlurAnnotation;
-                    _canvas.TextOnly = annotation is PixelateAnnotation p ? p.TextOnly : ((BlurAnnotation)annotation).TextOnly;
+                case RedactAnnotation or PixelateAnnotation or BlurAnnotation:
+                    _canvas.HideMode = ModeOf(annotation);
+                    if (annotation is not RedactAnnotation)
+                        _canvas.TextOnly = annotation is PixelateAnnotation p ? p.TextOnly : ((BlurAnnotation)annotation).TextOnly;
                     SyncHideOptions();
                     break;
             }
@@ -1923,7 +1960,7 @@ internal partial class EditorWindow : Window
             ShowStatus(target < 0 ? "Esta é a primeira imagem da pasta" : "Esta é a última imagem da pasta");
             return;
         }
-        if (target != index && ConfirmLeave())
+        if (target != index && !ShowIfOpen(files[target], except: this) && ConfirmLeave())
             LoadFile(files[target], Math.Sign(target - index));
     }
 
@@ -2013,6 +2050,7 @@ internal partial class EditorWindow : Window
         _savedVersion = _cleanVersion = _document.Version;
         var restored = RestoreEdits(allowed: image.Animation is null && image.Pages == 1);
         OfferPointer(null, inFile: false);
+        _openedVersion = _document.Version;
         UpdatePointerButton();
         _overwriteConfirmed = false;
         _fileOrientation = JpegOrientation(image.Path, image.Metadata);
@@ -2035,33 +2073,55 @@ internal partial class EditorWindow : Window
             Filter = ImageFiles.OpenFilter,
             InitialDirectory = _document.Path is { } path ? Path.GetDirectoryName(path) : SaveFolder,
         };
-        if (dialog.ShowDialog(this) == true && ConfirmLeave())
+        if (dialog.ShowDialog(this) == true && !ShowIfOpen(dialog.FileName, except: this) && ConfirmLeave())
             LoadFile(dialog.FileName);
     }
 
-    private static string? DroppedImage(IDataObject data) =>
+    private static string[] DroppedImages(IDataObject data) =>
         data.GetDataPresent(DataFormats.FileDrop) && data.GetData(DataFormats.FileDrop) is string[] files
-            ? files.FirstOrDefault(f => ImageFiles.IsImage(f) && File.Exists(f))
-            : null;
+            ? [.. files.Where(f => ImageFiles.IsImage(f) && File.Exists(f))]
+            : [];
 
     private void OnDragOver(object sender, DragEventArgs e)
     {
-        e.Effects = DroppedImage(e.Data) is not null ? DragDropEffects.Copy : DragDropEffects.None;
+        e.Effects = DroppedImages(e.Data).Length > 0 ? DragDropEffects.Copy : DragDropEffects.None;
         e.Handled = true;
     }
 
     private void OnDrop(object sender, DragEventArgs e)
     {
-        if (DroppedImage(e.Data) is not { } file)
+        var files = DroppedImages(e.Data);
+        if (files.Length == 0)
             return;
         e.Handled = true;
         // Depois do soltar: uma pergunta durante o arraste deixaria o Explorer travado esperando.
-        Dispatcher.BeginInvoke(() =>
-        {
-            if (ConfirmLeave())
-                LoadFile(file);
-        });
+        Dispatcher.BeginInvoke(() => OpenDropped(files));
     }
+
+    /// <summary>Imagens soltas na janela: uma abre aqui; de várias, pergunta se vão todas para o lote ou só a primeira.</summary>
+    internal void OpenDropped(string[] files)
+    {
+        if (files.Length > 1)
+        {
+            var answer = AskManyDropped(this, files.Length);
+            if (answer == MessageBoxResult.Yes)
+                SendToBatch(files);
+            if (answer != MessageBoxResult.No)
+                return;
+        }
+        if (string.Equals(Path.GetFullPath(files[0]), _document.Path, StringComparison.OrdinalIgnoreCase))
+            return; // já é a imagem desta janela
+        if (!ShowIfOpen(files[0], except: this) && ConfirmLeave())
+            LoadFile(files[0]);
+    }
+
+    /// <summary>A pergunta de várias imagens soltas (Sim = todas no lote, Não = só a primeira); os testes trocam.</summary>
+    internal static Func<Window, int, MessageBoxResult> AskManyDropped { get; set; } = (owner, count) => DarkMessage.Ask(owner,
+        $"Você soltou {count} imagens", "O editor abre uma de cada vez.", null, MessageBoxResult.Cancel,
+        ("Converter ou juntar em PDF", MessageBoxResult.Yes), ("Abrir só a primeira", MessageBoxResult.No), ("Cancelar", MessageBoxResult.Cancel));
+
+    /// <summary>A janela de lote com as imagens soltas; os testes trocam.</summary>
+    internal static Action<string[]> SendToBatch { get; set; } = files => Batch.BatchWindow.Open(files);
 
     // Imagem: girar, espelhar, redimensionar, colar, Lixeira
 
@@ -2188,7 +2248,16 @@ internal partial class EditorWindow : Window
         if (files.Length == 0)
             Close();
         else
-            LoadFile(files[Math.Clamp(index, 0, files.Length - 1)]);
+            ShowNextAfterDelete(files[Math.Clamp(index, 0, files.Length - 1)]);
+    }
+
+    /// <summary>A seguinte à que foi para a Lixeira; se ela já está em outro editor, fica com ele, e este fecha.</summary>
+    private void ShowNextAfterDelete(string next)
+    {
+        if (ShowIfOpen(next, except: this))
+            Close();
+        else
+            LoadFile(next);
     }
 
     /// <summary>O arquivo aberto, se ele existe no disco; senão avisa na barra e retorna null.</summary>
@@ -2732,7 +2801,7 @@ internal partial class EditorWindow : Window
         else
             AnnotationClipboard.HoldFromEditor(selected, _document.Pixels, ClipboardVersion());
         ShowStatus("Copiada para a área de transferência");
-        ShowHint(selected is null ? "Copiada · é só colar com Ctrl+V" : "Copiada · aqui e no quadro, Ctrl+V cola uma cópia da anotação selecionada", seconds: 1.8);
+        ShowHint(selected.Count == 0 ? "Copiada · é só colar com Ctrl+V" : "Copiada · aqui e no quadro, Ctrl+V cola uma cópia da anotação selecionada", seconds: 1.8);
     }
 
     /// <summary>Copia a imagem editada inteira; false se a área de transferência estava ocupada.</summary>
@@ -2973,7 +3042,8 @@ internal partial class EditorWindow : Window
             }
             if (exists && IsGif(path!))
             {
-                WriteGif(path!);
+                if (!WriteGif(path!))
+                    return false;
                 MarkSaved();
                 return true;
             }
@@ -3045,10 +3115,10 @@ internal partial class EditorWindow : Window
             return false;
         try
         {
-            if (IsGif(target))
-                WriteGif(target);
-            else
+            if (!IsGif(target))
                 SafeFile.WriteAllBytes(target, ImageFiles.Encode(EditorRenderer.Render(_document, _frame), target, _document.Metadata, JpegQuality()));
+            else if (!WriteGif(target))
+                return false;
             _document.Path = target;
             _folder = null;
             _overwriteConfirmed = true; // o próprio diálogo já perguntou se podia substituir
@@ -3099,7 +3169,7 @@ internal partial class EditorWindow : Window
     {
         CommitText();
         if (!HasUnsavedChanges)
-            return true;
+            return !OwesFile || Save();
         var answer = DarkMessage.Ask(this, "Salvar as alterações?", "A imagem tem anotações ou mudanças que ainda não foram salvas.", null,
             MessageBoxResult.Cancel, ("Salvar", MessageBoxResult.Yes), ("Não salvar", MessageBoxResult.No), ("Cancelar", MessageBoxResult.Cancel));
         return answer == MessageBoxResult.No || (answer == MessageBoxResult.Yes && Save());
@@ -3112,34 +3182,45 @@ internal partial class EditorWindow : Window
     }
 
     /// <summary>
-    /// Fechar uma captura com alterações copia a imagem editada (e salva, se configurado) em vez de
-    /// perguntar, como o Esc do Shottr. Imagens abertas do PC continuam perguntando; se a cópia ou a
+    /// Fechar uma captura com alterações copia a imagem editada e, no "Copiar e salvar" (o padrão desde a 2.9.0),
+    /// grava no arquivo dela, em vez de perguntar, como o Esc do Shottr. Só copiar deixava no arquivo a captura sem a
+    /// ocultação, e era ele que saía pelas capturas recentes. Sem arquivo ainda, só copia. Imagens abertas do PC continuam perguntando; se a cópia ou a
     /// gravação falhar, também pergunta (nada se perde calado).
     /// </summary>
     private bool ReadyToClose()
     {
         CommitText();
         if (!HasUnsavedChanges)
-            return true;
+            return !OwesFile || Save();
+        var save = CloseAction == AppSettings.CloseCopyAndSave && HasFile;
         // Saindo do Windows, a área de transferência some junto: só copiar perderia a edição, então pergunta.
-        var copyOnly = CloseAction == AppSettings.CloseCopy && EndingSession;
+        var copyOnly = !save && EndingSession;
         var (clean, cleanState, cleanMatches) = (_cleanVersion, _cleanState, _cleanMatchesFile);
         // Num GIF animado, copiar levaria um quadro só: fechar pergunta se salva.
         if (IsCapture && !_document.IsAnimated && CloseAction != AppSettings.CloseAsk && !copyOnly && CopyImage())
         {
             // Se a gravação falhar, o Save já avisou: a janela fica aberta para salvar de outro jeito, ainda
             // com "alterações não salvas" (a cópia marcava tudo como limpo, e o próximo Esc fechava calado).
-            if (CloseAction == AppSettings.CloseCopyAndSave && !Save())
+            if (save && !Save())
             {
                 (_cleanVersion, _cleanState, _cleanMatchesFile) = (clean, cleanState, cleanMatches);
                 UpdateStatus();
                 return false;
             }
-            Log.Info($"Editor fechado: imagem editada copiada{(CloseAction == AppSettings.CloseCopyAndSave ? $" e salva em {_document.Path}" : "")}");
+            Log.Info($"Editor fechado: imagem editada copiada{(save ? $" e salva em {_document.Path}" : "")}");
             return true;
         }
         return ConfirmLeave();
     }
+
+    private bool HasFile => _document.Path is { } path && File.Exists(path);
+
+    /// <summary>
+    /// Com "Copiar e salvar", a edição já foi usada (Ctrl+C, arrastar) mas ainda não está no arquivo da captura: antes
+    /// de fechar ou trocar de imagem, grava. Uma captura só aberta e fechada, sem mudança, não é regravada.
+    /// </summary>
+    private bool OwesFile => CloseAction == AppSettings.CloseCopyAndSave && IsCapture && !_document.IsAnimated && HasFile
+        && _document.Version != _savedVersion && _document.Version != _openedVersion;
 
     /// <summary>O Windows está saindo ou desligando (o App liga antes de fechar as janelas).</summary>
     internal static bool EndingSession { get; set; }

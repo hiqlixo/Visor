@@ -15,7 +15,7 @@ internal enum EditorTool
     Pen,
     Text,
     Highlight,
-    Pixelate, // também o desfoque: escolhido na barra
+    Pixelate, // esconder: tarja, pixelização ou desfoque, escolhido na barra (HideMode)
     Erase,
     Counter,
     Spotlight,
@@ -30,6 +30,15 @@ internal enum ArrowEnds
     One,
     Both,
     Line,
+}
+
+/// <summary>Como a ferramenta Esconder cobre os dados.</summary>
+internal enum HideMode
+{
+    /// <summary>Tarja de uma cor só: nada do original fica na imagem (o padrão).</summary>
+    Solid,
+    Pixelate,
+    Blur,
 }
 
 /// <summary>Cores e tamanhos do editor. As cores seguem as teclas 1 a 6 (a 7ª é a própria); os tamanhos, P/M/G.</summary>

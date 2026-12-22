@@ -235,7 +235,7 @@
                                 <Path Style="{StaticResource Icon}" Data="M6.5,10.5 L12.5,4.5 L16,8 L10,14 Z M6.5,10.5 L5,13.5 L7,15.5 L10,14 M10.5,6.5 L14,10" />
                             </Grid>
                         </RadioButton>
-                        <RadioButton GroupName="Tool" Tag="Pixelate" ToolTip="Esconder dados ([pixelate]) · Ctrl+clique: a área de uma cor (um campo inteiro) · na barra: pixelizar ou desfocar, e só o texto" Style="{StaticResource ToolButton}">
+                        <RadioButton GroupName="Tool" Tag="Pixelate" ToolTip="Esconder dados ([pixelate]) · Ctrl+clique: a área de uma cor (um campo inteiro) · na barra: tarja (a segura), pixelizar ou desfocar" Style="{StaticResource ToolButton}">
                             <Grid Width="20" Height="20">
                                 <Grid.Clip><RectangleGeometry Rect="2.5,2.5,14.5,14.5" RadiusX="3" RadiusY="3" /></Grid.Clip>
                                 <Path Fill="White" Opacity="0.9" Data="M2.5,2.5 h3.25 v3.25 h-3.25 Z M10,2.5 h3.25 v3.25 h-3.25 Z M6.25,6.25 h3.25 v3.25 h-3.25 Z M13.75,6.25 h3.25 v3.25 h-3.25 Z M2.5,10 h3.25 v3.25 h-3.25 Z M10,10 h3.25 v3.25 h-3.25 Z M6.25,13.75 h3.25 v3.25 h-3.25 Z M13.75,13.75 h3.25 v3.25 h-3.25 Z" />

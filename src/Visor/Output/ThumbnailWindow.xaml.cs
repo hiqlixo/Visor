@@ -335,7 +335,7 @@ internal partial class ThumbnailWindow : Window
     {
         if (_path is not null && File.Exists(_path))
             return _path;
-        _path = CaptureOutput.SaveFile(_bitmap, Path.Combine(Path.GetTempPath(), "Visor"), _png);
+        _path = CaptureOutput.SaveFile(_bitmap, TempCaptures.Folder, _png);
         return _path;
     }
 

@@ -20,7 +20,7 @@
     <!-- Até a 1.9.4 o .exe, as pastas e o namespace se chamavam Captura; desde a 2.0.0 é tudo Visor. -->
     <Product>Visor</Product>
     <AssemblyTitle>Visor</AssemblyTitle>
-    <Version>2.7.0</Version>
+    <Version>2.9.0</Version>
     <!-- Os campos da aba Detalhes das propriedades do .exe. Um .exe sem empresa, descrição nem direitos autorais é um
          dos sinais que a heurística dos antivírus pesa (detecção do Kaspersky em 30/11/2026). -->
     <Company>hiqlixo</Company>

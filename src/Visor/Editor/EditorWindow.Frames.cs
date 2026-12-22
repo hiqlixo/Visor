@@ -665,12 +665,28 @@ internal partial class EditorWindow
     /// <summary>Formatos em que o editor grava: os do WIC (PNG, JPEG, BMP, TIFF) e o GIF (escrito à mão, com todos os quadros).</summary>
     internal static bool CanSaveTo(string path) => ImageFiles.CanSave(path) || IsGif(path);
 
-    private void WriteGif(string path)
+    /// <summary>A partir de quantos pixels (todos os quadros somados) gravar o GIF mostra o andamento; abaixo, leva menos de um segundo.</summary>
+    internal static long GifProgressFrom { get; set; } = 20_000_000;
+
+    /// <summary>Grava o GIF com todos os quadros. False = a pessoa cancelou no meio, e o arquivo continua como estava.</summary>
+    private bool WriteGif(string path)
     {
+        var (width, height) = _document.OutputSize;
+        if ((long)width * height * _document.FrameCount >= GifProgressFrom)
+        {
+            if (GifProgressDialog.Encode(this, _document) is not { } gif)
+            {
+                ShowStatus("Gravação do GIF cancelada: o arquivo continua como estava");
+                return false;
+            }
+            SafeFile.WriteAllBytes(path, gif);
+            return true;
+        }
         Mouse.OverrideCursor = Cursors.Wait;
         try
         {
             SafeFile.WriteAllBytes(path, EncodeGif(_document));
+            return true;
         }
         finally
         {
@@ -692,18 +708,23 @@ internal partial class EditorWindow
         var time = TimeSpan.Zero;
         for (var i = 0; i < document.FrameCount; i++)
         {
-            EditorRenderer.Render(document, i).CopyPixels(bgra, width * 4, 0);
-            if (!alpha)
-            {
-                // Sem alfa (Bgr32), o 4º byte não conta: sempre opaco, para o GIF comparar os quadros pelo que se vê.
-                for (var p = 3; p < bgra.Length; p += 4)
-                    bgra[p] = 255;
-            }
+            CopyFrame(document, i, bgra, width, alpha);
             writer.Add(bgra, time);
             time += document.Animation?.Delays[i] ?? TimeSpan.Zero;
         }
         writer.Finish(time);
         return output.ToArray();
+    }
+
+    /// <summary>O quadro <paramref name="frame"/> como fica no GIF, em BGRA (na thread da janela, que é a do desenho).</summary>
+    internal static void CopyFrame(EditorDocument document, int frame, byte[] bgra, int width, bool alpha)
+    {
+        EditorRenderer.Render(document, frame).CopyPixels(bgra, width * 4, 0);
+        if (alpha)
+            return;
+        // Sem alfa (Bgr32), o 4º byte não conta: sempre opaco, para o GIF comparar os quadros pelo que se vê.
+        for (var p = 3; p < bgra.Length; p += 4)
+            bgra[p] = 255;
     }
 
     /// <summary>Um quadro na faixa: a miniatura, o número e o tempo, e se é o mostrado.</summary>

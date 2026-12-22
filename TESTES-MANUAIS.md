@@ -8,7 +8,18 @@ Lembrete: se outro programa já usa o PrtSc, os atalhos do Visor são Ctrl+Shift
 
 ---
 
-## ⭐ Novidades de 21/12: capturas em pastas por mês e ano (versão 2.7.0; teste estas primeiro)
+## ⭐ Novidades de 22/12: o que foi escondido fica escondido (versão 2.9.0; teste estas primeiro)
+
+- [ ] Ao abrir a versão nova pela primeira vez, a bandeja avisa que fechar o editor agora também salva a captura.
+- [ ] Numa captura, aperte **P** e arraste sobre um nome: sai uma **tarja preta**. Feche com Esc e arraste a captura pelas **recentes** para o WhatsApp: ela vai com a tarja. Reabra no editor: a tarja ainda se move.
+- [ ] Com a tarja selecionada, a barra troca para pixelizar ou desfocar; numa cor da barra, a tarja muda de cor e a próxima seta continua na cor de antes.
+- [ ] Esconda algo e aperte **Ctrl+B**: no quadro, arraste a imagem. A tarja vai junto, e não há nada solto por cima dela.
+- [ ] Solte **três imagens** do Explorer no editor: ele pergunta se vão para o lote ou se abre só a primeira.
+- [ ] Abra duas capturas em duas janelas e passe com **← →** de uma até a outra: a janela que já tem o arquivo vem para a frente.
+- [ ] No quadro, escreva com a caneta (D): o traço sai suave como no editor.
+- [ ] Abra um GIF grande, desenhe algo e aperte **Ctrl+S**: aparece o andamento, e **Cancelar** deixa o arquivo como estava.
+
+## ⭐ Novidades de 21/12: capturas em pastas por mês e ano (versão 2.7.0)
 
 - [ ] Tire uma captura (Ctrl+Shift+2) e abra a pasta das capturas: ela está dentro de **2026-12**. As antigas continuam soltas na pasta.
 - [ ] Clique no ícone da bandeja: as **capturas recentes** mostram as soltas e as da pasta do mês juntas. Tire outra captura com a janela aberta: ela aparece sozinha.
@@ -155,7 +166,7 @@ Lembrete: se outro programa já usa o PrtSc, os atalhos do Visor são Ctrl+Shift
 - [ ] **Caneta (D):** desenhe à mão livre; um clique faz um ponto.
 - [ ] **Formas cheias:** com o retângulo ou a elipse, a barra mostra três opções: só contorno, cheio e translúcido. Vale também para a forma selecionada.
 - [ ] **Seta:** a barra mostra uma ponta, duas pontas ou linha. A linha saiu da lista de ferramentas, mas o L continua funcionando.
-- [ ] **Esconder (P):** a barra escolhe entre pixelizar e desfocar; o "Aa" esconde só as letras e deixa o fundo nítido.
+- [ ] **Esconder (P):** a barra escolhe entre tarja, pixelizar e desfocar; nos dois últimos, o "Aa" esconde só as letras e deixa o fundo nítido.
 - [ ] **Copiar e duplicar anotações:** com uma anotação selecionada, Ctrl+C e depois Ctrl+V cola uma cópia ao lado. Ctrl+D duplica; Alt + arrastar leva uma cópia e deixa a original.
 - [ ] **Cor própria:** Tab pega a cor da imagem que está sob o mouse, e ela vai para a 7ª bolinha. Clique na 7ª bolinha para ver mais cores, digitar um código #RRGGBB ou pegar a cor da imagem.
 - [ ] **Contador (N):** a barra tem − e + para escolher o número (do próximo contador, ou do selecionado).
@@ -224,7 +235,7 @@ Lembrete: se outro programa já usa o PrtSc, os atalhos do Visor são Ctrl+Shift
 
 ## 6. Editor (anotar prints)
 
-- [ ] Ferramentas pelas letras: **A** seta, **L** linha, **R** retângulo, **E** elipse, **T** texto, **H** marca-texto, **P** pixelizar, **C** recortar, **N** contador (1, 2, 3…), **S** holofote, **B** borracha, **V** selecionar.
+- [ ] Ferramentas pelas letras: **A** seta, **L** linha, **R** retângulo, **E** elipse, **T** texto, **H** marca-texto, **P** esconder, **C** recortar, **N** contador (1, 2, 3…), **S** holofote, **B** borracha, **V** selecionar.
 - [ ] Cores pelas teclas **2 a 6** (o 1 é a seleção); espessura com **-** e **+**.
 - [ ] Com **V**, selecionar uma anotação: mover, trocar a cor, **Delete** apaga.
 - [ ] **Ctrl+Z / Ctrl+Y** desfazem e refazem tudo, inclusive recorte e moldura.

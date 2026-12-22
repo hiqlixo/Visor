@@ -148,13 +148,13 @@ internal sealed class EditorCanvas : FrameworkElement
     /// <summary>Preenchimento dos próximos retângulos e elipses.</summary>
     public ShapeFill Fill { get; set; }
 
-    /// <summary>A ferramenta de esconder desfoca em vez de pixelizar.</summary>
-    public bool BlurMode { get; set; }
+    /// <summary>Como a ferramenta de esconder cobre os dados; começa sempre na tarja, que não deixa nada do original.</summary>
+    public HideMode HideMode { get; set; }
 
     /// <summary>Como a ferramenta do ponteiro desenha a seta.</summary>
     public PointerLook PointerLook { get; set; }
 
-    /// <summary>Esconder só o texto: o fundo da região continua como era.</summary>
+    /// <summary>Pixelizar ou desfocar só o texto: o fundo da região continua como era.</summary>
     public bool TextOnly { get; set; }
 
     /// <summary>Número do próximo contador escolhido na barra; null = continua a sequência.</summary>
@@ -838,9 +838,12 @@ internal sealed class EditorCanvas : FrameworkElement
             EditorTool.Rectangle => new RectangleAnnotation(box, Color, stroke, Fill),
             EditorTool.Ellipse => new EllipseAnnotation(box, Color, stroke, Fill),
             EditorTool.Highlight => new HighlightAnnotation(box, Color),
-            EditorTool.Pixelate => BlurMode
-                ? new BlurAnnotation(box, EditorPalette.BlurRadius[SizeLevel], TextOnly)
-                : new PixelateAnnotation(box, EditorPalette.Block[SizeLevel], TextOnly),
+            EditorTool.Pixelate => HideMode switch
+            {
+                HideMode.Pixelate => new PixelateAnnotation(box, EditorPalette.Block[SizeLevel], TextOnly),
+                HideMode.Blur => new BlurAnnotation(box, EditorPalette.BlurRadius[SizeLevel], TextOnly),
+                _ => new RedactAnnotation(box, RedactAnnotation.DefaultColor),
+            },
             EditorTool.Erase => new EraseAnnotation(box),
             EditorTool.Spotlight => new SpotlightAnnotation(box, SizeLevel),
             _ => null,

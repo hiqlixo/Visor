@@ -282,13 +282,13 @@ public class ShottrFeaturesTests
                 var document = window.Document;
                 window.HandleKeyPress(Key.P, ModifierKeys.None);
                 Assert.Equal(Visibility.Visible, window.HideOptions.Visibility);
-                window.SetHideMode(blur: true);
+                window.SetHideMode(HideMode.Blur);
                 Drag(window.Surface, 40, 135, 640, 165);
                 Assert.IsType<BlurAnnotation>(document.Annotations[0]);
                 window.SetTextOnly(true);
                 Assert.True(((BlurAnnotation)document.Annotations[0]).TextOnly);
                 EditorWindowTests.SaveWindow(window, "editor-opcoes-esconder.png");
-                window.SetHideMode(blur: false);
+                window.SetHideMode(HideMode.Pixelate);
                 var pixelated = Assert.IsType<PixelateAnnotation>(document.Annotations[0]);
                 Assert.True(pixelated.TextOnly);
             }
@@ -531,7 +531,7 @@ public class ShottrFeaturesTests
     {
         var settings = AppSettings.Parse("""{ "saveFolder": "C:\\Capturas", "editorClose": "banana" }""", out var rewrite);
         Assert.True(rewrite);
-        Assert.Equal(AppSettings.CloseCopy, settings.EditorClose);
+        Assert.Equal(AppSettings.CloseCopyAndSave, settings.EditorClose);
         Assert.True(settings.OcrJoinLines);
         Assert.False(settings.KeepThumbnail);
         Assert.Equal(["Ctrl+Shift+8"], settings.Hotkeys["paste"]);

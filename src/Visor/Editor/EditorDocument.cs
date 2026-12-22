@@ -636,7 +636,7 @@ internal static class EditorRenderer
         var inCrop = false;
         foreach (var annotation in list)
         {
-            var clip = annotation.Clipped || !annotation.GrowsCanvas;
+            var clip = annotation.Clipped || annotation.StaysInCrop;
             if (clip != inCrop)
             {
                 if (inCrop)

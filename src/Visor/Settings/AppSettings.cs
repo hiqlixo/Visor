@@ -81,10 +81,20 @@ internal sealed class AppSettings
     public bool OpenEditorAfterCapture { get; set; }
 
     /// <summary>
-    /// Fechar o editor de uma captura com alterações: "copy" copia a imagem editada, "copySave" copia e
-    /// salva por cima do arquivo da captura, "ask" pergunta. Imagens abertas do PC sempre perguntam.
+    /// Fechar o editor de uma captura com alterações: "copySave" (o padrão desde a 2.9.0) copia a imagem editada e
+    /// salva por cima do arquivo da captura, "copy" só copia (o arquivo fica com a captura original, sem o que foi
+    /// escondido), "ask" pergunta. Imagens abertas do PC sempre perguntam.
     /// </summary>
-    public string EditorClose { get; set; } = CloseCopy;
+    public string EditorClose { get; set; } = CloseCopyAndSave;
+
+    /// <summary>
+    /// A versão das opções de fábrica deste arquivo. 1 (2.9.0): o "copy" de fábrica do <see cref="EditorClose"/> virou
+    /// "copySave"; um arquivo sem este campo é de antes e muda uma vez só, e quem voltar para "copy" fica com ele.
+    /// </summary>
+    public int Revision { get; set; } = 1;
+
+    /// <summary>Este arquivo tinha o "copy" de antes da 2.9.0 e mudou agora: o App avisa uma vez (não vai para o JSON).</summary>
+    internal bool CloseActionChanged { get; private set; }
 
     /// <summary>O OCR junta as linhas quebradas no meio da frase (parágrafos de PDF e slides saem corridos).</summary>
     public bool OcrJoinLines { get; set; } = true;
@@ -168,9 +178,12 @@ internal sealed class AppSettings
     /// <summary>Suavização do traço da caneta do editor: 0 desligada, 1 leve, 2 média (o padrão), 3 forte.</summary>
     public int PenSmoothing { get; set; } = 2;
 
-    public static AppSettings Load(out bool created)
+    /// <param name="created">Não havia arquivo: primeira vez que o app abre.</param>
+    /// <param name="problem">O arquivo não deu para ler e valem as opções de fábrica: o que dizer à pessoa; null se deu.</param>
+    public static AppSettings Load(out bool created, out string? problem)
     {
         created = false;
+        problem = null;
         var path = AppPaths.SettingsFile;
         if (!File.Exists(path))
         {
@@ -190,9 +203,28 @@ internal sealed class AppSettings
         }
         catch (Exception ex)
         {
-            // Não sobrescreve o arquivo com defeito: dá para corrigir à mão.
+            // Não sobrescreve o arquivo com defeito agora, mas a próxima mudança nas configurações sim: guarda uma cópia.
             Log.Error("settings.json inválido, usando os padrões", ex);
+            problem = KeepCopy(path) is { } copy
+                ? $"O settings.json está com defeito, e valem as opções de fábrica. O arquivo ficou guardado em {copy}."
+                : "Não deu para ler o settings.json, e valem as opções de fábrica até reabrir o app.";
             return new AppSettings();
+        }
+    }
+
+    /// <summary>Uma cópia do arquivo com defeito ao lado dele (settings.json.bak); null se nem copiar deu.</summary>
+    internal static string? KeepCopy(string path)
+    {
+        var copy = path + ".bak";
+        try
+        {
+            File.Copy(path, copy, overwrite: true);
+            return copy;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Log.Error($"Não deu para copiar {path}", ex);
+            return null;
         }
     }
 
@@ -232,11 +264,14 @@ internal sealed class AppSettings
         settings.LiveDrawColor = Math.Clamp(settings.LiveDrawColor, 0, Editor.EditorPalette.Swatches.Length - 1);
         settings.LiveDrawSize = Math.Clamp(settings.LiveDrawSize, 0, Ink.ScreenInk.Widths.Length - 1);
         settings.LiveDrawFade = Math.Clamp(settings.LiveDrawFade, 0, 60);
-        if (settings.EditorClose is not (CloseCopy or CloseCopyAndSave or CloseAsk))
+        if (settings.EditorClose is not (CloseCopy or CloseCopyAndSave or CloseAsk)
+            || (settings.EditorClose == CloseCopy && !HasOption(json, "revision")))
         {
-            settings.EditorClose = CloseCopy;
+            settings.CloseActionChanged = settings.EditorClose == CloseCopy;
+            settings.EditorClose = CloseCopyAndSave;
             rewrite = true;
         }
+        settings.Revision = 1;
         if (settings.OcrLanguage is not ("auto" or "pt" or "en"))
         {
             settings.OcrLanguage = "auto";
@@ -257,7 +292,6 @@ internal sealed class AppSettings
         return settings;
     }
 
-    /// <summary>O arquivo não tem alguma das opções atuais (foi criado por uma versão anterior).</summary>
     /// <summary>
     /// O arquivo da 2.2.0 (desenho segurando Alt, com a chave "liveDraw"): o Ctrl+Shift+0 de fábrica do apagar passa
     /// a ligar o modo, e as três espessuras de antes (3, 5 e 8) viram as mesmas da lista nova.
@@ -278,10 +312,18 @@ internal sealed class AppSettings
         return true;
     }
 
-    private static bool HasMissingOptions(string json)
+    private static HashSet<string> Options(string json)
     {
         using var document = JsonDocument.Parse(json, new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true });
-        var present = document.RootElement.EnumerateObject().Select(p => p.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return document.RootElement.EnumerateObject().Select(p => p.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+    }
+
+    private static bool HasOption(string json, string name) => Options(json).Contains(name);
+
+    /// <summary>O arquivo não tem alguma das opções atuais (foi criado por uma versão anterior).</summary>
+    private static bool HasMissingOptions(string json)
+    {
+        var present = Options(json);
         return typeof(AppSettings).GetProperties().Any(p => !present.Contains(JsonNamingPolicy.CamelCase.ConvertName(p.Name)));
     }
 
