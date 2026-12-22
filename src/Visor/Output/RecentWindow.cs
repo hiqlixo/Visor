@@ -295,6 +295,9 @@ internal sealed class RecentWindow : DarkDialog
     /// <summary>A espera das capturas com atraso, para o nome delas ("Área em 3 s").</summary>
     internal static int DelaySeconds { get; set; } = 3;
 
+    /// <summary>Há uma versão nova do app: a lateral ganha o "Baixar a versão…" (na próxima vez que a janela abrir). O App põe.</summary>
+    internal static string? UpdateVersion { get; set; }
+
     /// <summary>As imagens mostradas, da mais nova para a mais velha.</summary>
     internal IReadOnlyList<string> Files => _files;
 
@@ -361,6 +364,14 @@ internal sealed class RecentWindow : DarkDialog
         var panel = new DockPanel();
         DockPanel.SetDock(settings, Dock.Bottom);
         panel.Children.Add(settings);
+        if (UpdateVersion is { } version)
+        {
+            var update = SideButton(MenuCommands.Update, MenuCommands.UpdateLabel(version), MenuCommands.Update.Glyph);
+            update.Foreground = Theme.Accent; // o nome e o ícone em azul, para se destacar
+            update.Margin = new Thickness(10, 8, 10, 0);
+            DockPanel.SetDock(update, Dock.Bottom);
+            panel.Children.Add(update);
+        }
         panel.Children.Add(new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = false, Content = list });
         return new Border
         {

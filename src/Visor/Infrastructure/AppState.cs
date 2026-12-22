@@ -30,6 +30,15 @@ internal sealed class AppState
     /// <summary>O aviso de como usar o modo de desenho na tela já apareceu (só na primeira vez).</summary>
     public bool InkHelpShown { get; set; }
 
+    /// <summary>A versão mais nova vista em Releases ("2.8.0"); vazio até a primeira resposta (ver <see cref="UpdateCheck"/>).</summary>
+    public string UpdateLatest { get; set; } = "";
+
+    /// <summary>A última versão nova já avisada na bandeja, para avisar uma vez só.</summary>
+    public string UpdateNotified { get; set; } = "";
+
+    /// <summary>Quando o GitHub respondeu pela última vez (UTC); null = nunca.</summary>
+    public DateTime? UpdateCheckedAt { get; set; }
+
     public static AppState Load()
     {
         try
