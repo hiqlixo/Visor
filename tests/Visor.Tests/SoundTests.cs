@@ -203,7 +203,7 @@ public class SoundTests(ITestOutputHelper output)
 
     /// <summary>
     /// Toca um apito baixinho na saída de som e confere que ele saiu no vídeo, na hora certa. Faz barulho, então só roda
-    /// com VISOR_TEST_SOUND=1.
+    /// com VISOR_TEST_SOUND=1, e com o PC em silêncio: música ou voz por perto de 1000 Hz muda a duração medida.
     /// </summary>
     [Fact]
     public void RecordsWhatTheComputerPlays() => Sta.Run(() =>
