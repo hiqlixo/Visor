@@ -23,11 +23,13 @@ namespace Visor.Output;
 /// Clique abre no editor (o vídeo, no programa padrão do Windows); arrastar solta o arquivo
 /// em outro app; o clique direito copia, fixa na tela, mostra no Explorer ou manda para a Lixeira. A
 /// lista se atualiza sozinha quando uma captura nova entra na pasta. À esquerda ficam as funções do
-/// menu da bandeja, também como no ShareX.
+/// menu da bandeja, também como no ShareX. O campo de busca procura na pasta inteira, pelo nome, pela data e, com
+/// a opção ligada, pelo texto das imagens (<see cref="CaptureTextIndex"/>).
 /// </summary>
 internal sealed class RecentWindow : DarkDialog
 {
     private const int Limit = 60;          // as mais novas; o resto fica no Explorer
+    private const int SearchLimit = 200;   // na busca, que olha a pasta inteira
     private const int ThumbPixels = 360;   // lado maior da miniatura decodificada (nítida também a 150%)
     private const double TileWidth = 176;
     private const double SidebarWidth = 300;
@@ -81,6 +83,10 @@ internal sealed class RecentWindow : DarkDialog
     private readonly Dictionary<string, (DateTime Modified, Peeked Info)> _thumbs = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<string> _files = [];
     private readonly Dictionary<string, (Image Picture, TextBlock Size, TextBlock Badge)> _tiles = new(StringComparer.OrdinalIgnoreCase);
+    private readonly TextBox _search;
+    private readonly TextBlock _searchPrompt;
+    private readonly DispatcherTimer _searchTimer = new() { Interval = TimeSpan.FromMilliseconds(250) };
+    private int _unread; // capturas cujo texto ainda não foi lido
     private int _ticket;
     private int _pending; // miniaturas ainda decodificando
     private string? _menuPath;
@@ -100,7 +106,7 @@ internal sealed class RecentWindow : DarkDialog
         WindowStartupLocation = WindowStartupLocation.Manual;
         Width = SidebarWidth + 4 * (TileWidth + 10) + 60;
         Height = 640; // a lateral inteira cabe sem rolar
-        MinWidth = SidebarWidth + 2 * (TileWidth + 10) + 60;
+        MinWidth = SidebarWidth + 3 * (TileWidth + 10) + 60;
         MinHeight = 320;
         Background = Theme.Window;
         Icon = Theme.AppIcon();
@@ -117,6 +123,22 @@ internal sealed class RecentWindow : DarkDialog
         clearButton.ToolTip = "Limpar a lista (os arquivos continuam na pasta) ou mandar as capturas da lista para a Lixeira";
         DockPanel.SetDock(clearButton, Dock.Right);
         header.Children.Add(clearButton);
+        // A lista de uma busca não é "a lista": limpar ou mandar tudo para a Lixeira no meio dela enganaria.
+        _search = new TextBox { Style = Theme.Field, Width = 190, ToolTip = "Procura na pasta inteira, pelo nome, pela data (21/12, dezembro) e pelo texto das imagens, se a opção estiver ligada (Ctrl+F)" };
+        _searchPrompt = new TextBlock { Text = "Procurar", Foreground = Theme.Dim, FontSize = 12.5, IsHitTestVisible = false, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(9, 0, 0, 0) };
+        var searchBox = new Grid { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) };
+        searchBox.Children.Add(_search);
+        searchBox.Children.Add(_searchPrompt);
+        DockPanel.SetDock(searchBox, Dock.Right);
+        header.Children.Add(searchBox);
+        _searchTimer.Tick += (_, _) => Search();
+        _search.TextChanged += (_, _) =>
+        {
+            _searchPrompt.Visibility = _search.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+            clearButton.IsEnabled = CaptureSearch.Terms(_search.Text).Length == 0;
+            _searchTimer.Stop();
+            _searchTimer.Start();
+        };
         var titles = new StackPanel();
         titles.Children.Add(new TextBlock { Text = "Capturas recentes", FontSize = 18, FontWeight = FontWeights.SemiBold });
         _summary = new TextBlock { Foreground = Theme.Dim, FontSize = 12, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, 2, 12, 0) };
@@ -213,12 +235,30 @@ internal sealed class RecentWindow : DarkDialog
             if (e.Key == Key.Escape)
             {
                 e.Handled = true;
-                Close();
+                if (_search.Text.Length > 0)
+                {
+                    _search.Clear(); // o primeiro Esc volta para a lista; o segundo fecha
+                    Search();
+                }
+                else
+                {
+                    Close();
+                }
+            }
+            else if (e.Key == Key.F && Keyboard.Modifiers == ModifierKeys.Control)
+            {
+                e.Handled = true;
+                _search.Focus();
+                _search.SelectAll();
             }
             else if (e.Key == Key.F5)
             {
                 e.Handled = true;
                 Refresh();
+            }
+            else if (_search.IsKeyboardFocused && !Preview.PreviewWindow.IsOpenFor(this))
+            {
+                // Digitando: o espaço e as setas são do campo.
             }
             else if (e.Key == Key.Space && Keyboard.Modifiers == ModifierKeys.None && (_hoverPath is not null || Preview.PreviewWindow.IsOpenFor(this)))
             {
@@ -236,6 +276,8 @@ internal sealed class RecentWindow : DarkDialog
         Closed += (_, _) =>
         {
             _closed = true;
+            CaptureTextIndex.Progress -= OnTextProgress;
+            _searchTimer.Stop();
             _refresh.Stop();
             _noteTimer.Stop();
             _watcher?.Dispose();
@@ -243,6 +285,7 @@ internal sealed class RecentWindow : DarkDialog
             if (_open == this)
                 _open = null;
         };
+        CaptureTextIndex.Progress += OnTextProgress;
         Refresh();
     }
 
@@ -294,6 +337,36 @@ internal sealed class RecentWindow : DarkDialog
 
     /// <summary>A espera das capturas com atraso, para o nome delas ("Área em 3 s").</summary>
     internal static int DelaySeconds { get; set; } = 3;
+
+    /// <summary>O que está no campo de busca.</summary>
+    internal string Query
+    {
+        get => _search.Text;
+        set
+        {
+            _search.Text = value;
+            Search();
+        }
+    }
+
+    internal string Summary => _summary.Text;
+
+    internal string EmptyText => _empty.Text;
+
+    private void Search()
+    {
+        _searchTimer.Stop();
+        Refresh();
+    }
+
+    /// <summary>O texto das capturas está sendo lido (de uma thread de trabalho).</summary>
+    private void OnTextProgress(int left) => Dispatcher.BeginInvoke(() =>
+    {
+        _unread = left;
+        // Com uma busca aberta, as que acabaram de ser lidas entram no resultado aos poucos.
+        if (!_closed && _search.Text.Length > 0 && (left == 0 || left % 20 == 0))
+            Fill(readText: false);
+    });
 
     /// <summary>As imagens mostradas, da mais nova para a mais velha.</summary>
     internal IReadOnlyList<string> Files => _files;
@@ -465,18 +538,32 @@ internal sealed class RecentWindow : DarkDialog
     }
 
     /// <summary>Relê a pasta e refaz a lista; miniaturas já decodificadas (do mesmo arquivo e data) são reaproveitadas.</summary>
-    internal void Refresh()
+    internal void Refresh() => Fill(readText: true);
+
+    /// <param name="readText">Manda ler o texto das capturas novas (com a busca pelo texto ligada).</param>
+    private void Fill(bool readText)
     {
         if (_closed)
             return;
+        var index = CaptureTextIndex.Current;
+        if (readText)
+            index?.Update(_folder);
+        var terms = CaptureSearch.Terms(_search.Text);
+        var searching = terms.Length > 0;
+        var limit = searching ? SearchLimit : Limit;
+        var found = 0;
         var ticket = ++_ticket;
         FileInfo[] files;
-        var since = ClearedAt;
+        // A busca olha a pasta inteira, também o que foi tirado da lista.
+        var since = searching ? null : ClearedAt;
         try
         {
-            files = [.. CaptureFolders.Files(_folder)
-                .Where(f => (ImageFiles.IsImage(f.FullName) || VideoFiles.IsVideo(f.FullName)) && (since is null || f.LastWriteTime > since))
-                .OrderByDescending(f => f.LastWriteTime).Take(Limit)];
+            var all = CaptureFolders.Files(_folder)
+                .Where(f => (ImageFiles.IsImage(f.FullName) || VideoFiles.IsVideo(f.FullName)) && (since is null || f.LastWriteTime > since)
+                    && (!searching || CaptureSearch.Matches(terms, Path.GetFileNameWithoutExtension(f.Name), f.LastWriteTime, index?.TextOf(f))))
+                .OrderByDescending(f => f.LastWriteTime).ToList();
+            found = all.Count;
+            files = [.. all.Take(limit)];
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -492,13 +579,20 @@ internal sealed class RecentWindow : DarkDialog
         _tiles.Clear();
         _days.Children.Clear();
         _empty.Visibility = files.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
-        _empty.Text = since is null
+        _empty.Text = searching
+            ? $"Nada com \u201C{_search.Text.Trim()}\u201D " + (index is null
+                ? "no nome nem na data. Para achar também pelo que está escrito nas imagens, ligue \u201CProcurar pelo texto das capturas\u201D nas configurações."
+                : _unread > 0 ? $"até agora: falta ler o texto de {_unread} capturas." : "no nome, na data nem no texto das capturas.")
+            : since is null
             ? "Nenhuma captura ainda. Ctrl+Shift+2 captura uma área; ela aparece aqui."
             : "Nada novo desde que a lista foi limpa. As próximas capturas aparecem aqui; as antigas continuam na pasta (Limpar → Mostrar todas de novo).";
         var cleared = since is not { } when ? ""
             : when.Date == DateTime.Today ? $" · lista limpa hoje às {when:HH:mm}"
             : $" · lista limpa em {when.ToString("d/M", Portuguese)} às {when:HH:mm}";
-        _summary.Text = (files.Length == 0 ? _folder
+        _summary.Text = searching
+            ? (found == 1 ? "1 encontrada" : $"{found} encontradas") + (found > files.Length ? $", as {files.Length} mais novas aqui" : "")
+                + (index is not null && _unread > 0 ? $" · lendo o texto das capturas, faltam {_unread}" : "")
+            : (files.Length == 0 ? _folder
             : files.Length == Limit ? $"As {Limit} mais novas de {_folder}"
             : $"{(files.Length == 1 ? "1 captura" : $"{files.Length} capturas")} em {_folder}") + cleared;
 
@@ -520,7 +614,7 @@ internal sealed class RecentWindow : DarkDialog
                 row = new WrapPanel();
                 _days.Children.Add(row);
             }
-            row!.Children.Add(Tile(file));
+            row!.Children.Add(Tile(file, searching ? CaptureSearch.Excerpt(terms, index?.TextOf(file)) : null));
             if (!_thumbs.TryGetValue(file.FullName, out var cached) || cached.Modified != file.LastWriteTimeUtc)
                 missing.Add((file.FullName, file.LastWriteTimeUtc));
         }
@@ -537,7 +631,8 @@ internal sealed class RecentWindow : DarkDialog
         return day.ToString(day.Year == today.Year ? "dddd, d 'de' MMMM" : "d 'de' MMMM 'de' yyyy", Portuguese);
     }
 
-    private Border Tile(FileInfo file)
+    /// <param name="excerpt">Na busca, o pedaço do texto da captura onde a palavra foi achada.</param>
+    private Border Tile(FileInfo file, string? excerpt)
     {
         var path = file.FullName;
         var picture = new Image { Stretch = Stretch.Uniform, Margin = new Thickness(6) };
@@ -588,7 +683,8 @@ internal sealed class RecentWindow : DarkDialog
             Cursor = Cursors.Hand,
             Child = grid,
             ToolTip = $"{file.Name}\n{file.LastWriteTime.ToString("d 'de' MMMM, HH:mm:ss", Portuguese)} · {EditorWindow.FormatSize(file.Length)}"
-                + (kind == MediaKind.Video ? "\nClique abre no programa de vídeo do Windows" : ""),
+                + (kind == MediaKind.Video ? "\nClique abre no programa de vídeo do Windows" : "")
+                + (excerpt is null ? "" : $"\n{excerpt}"),
         };
         tile.MouseEnter += (_, _) =>
         {

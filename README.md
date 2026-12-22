@@ -40,7 +40,7 @@ Feito para o Windows 11 de 64 bits (o instalador aceita o Windows 10, mas o Viso
 - Captura com rolagem (Ctrl+Shift+7): você rola ou ela rola sozinha, e costura a página inteira.
 - Gravar a tela em GIF (Ctrl+Shift+PrtSc) ou em vídeo MP4 (Shift+PrtSc): seleciona a área, grava com o ponteiro do mouse, pausa e para pelo painel (ou o atalho de novo). O arquivo vai para a pasta das capturas (na do mês) e para a área de transferência, pronto para colar num chat. Sem som. O GIF é feito pelo próprio Visor e o MP4 pelo codificador do Windows, sem ffmpeg.
 - Desenhar na tela ao vivo (Ctrl+Shift+0 liga e desliga o modo): arraste para riscar por cima de qualquer programa, e o risco fica enquanto você usa o PC. No modo, Esc apaga tudo, Ctrl+Z desfaz, 1 a 6 trocam a cor e a roda do mouse, a espessura; nas configurações, o risco pode sumir sozinho, como uma caneta laser. Aparece nos prints, nas gravações e no compartilhamento de tela.
-- Texto da tela por OCR, em português e inglês, e QR codes (Ctrl+Shift+4).
+- Texto da tela por OCR, em português e inglês, e QR codes (Ctrl+Shift+4). Com **T** na seleção, copia uma **tabela** com as colunas separadas, para colar no Excel ou no Word (no editor, Ctrl+Shift+T).
 - Conta-gotas (Ctrl+Shift+5), régua (Ctrl+Shift+6) e fixar uma área na tela.
 - Com jogo em tela cheia, captura a tela inteira em silêncio.
 
@@ -49,7 +49,7 @@ Feito para o Windows 11 de 64 bits (o instalador aceita o Windows 10, mas o Viso
 ![Capturas recentes, separadas por dia, com as funções do menu ao lado](docs/imagens/recentes.png)
 
 - Miniatura no canto: arraste para o WhatsApp ou o Chrome, clique para abrir no editor, fixe na tela ou salve onde quiser.
-- **Capturas recentes:** clique esquerdo no ícone da bandeja (o direito abre o menu). Os GIFs e vídeos gravados aparecem junto, com um selo e a duração. Clique abre no editor, arrastar solta em outro app, e o botão Limpar esvazia a lista sem apagar nada. Ao lado ficam as funções do menu, como no ShareX: escolher uma captura tira a janela da frente, e ela volta quando a captura termina.
+- **Capturas recentes:** clique esquerdo no ícone da bandeja (o direito abre o menu). Os GIFs e vídeos gravados aparecem junto, com um selo e a duração. Clique abre no editor, arrastar solta em outro app, e o botão Limpar esvazia a lista sem apagar nada. Ao lado ficam as funções do menu, como no ShareX: escolher uma captura tira a janela da frente, e ela volta quando a captura termina. A busca (Ctrl+F) olha a pasta inteira, pelo nome e pela data; com **Procurar pelo texto das capturas** ligado nas configurações, acha também o que está escrito nas imagens. O texto é lido e guardado só no seu PC, e desligar apaga.
 - Ctrl+Shift+8 abre a imagem copiada no editor; Ctrl+Shift+9, a última captura.
 
 ## Editor
@@ -117,7 +117,7 @@ Um quadro sem bordas para organizar ideias em volta das capturas, no espírito d
   </tr>
 </table>
 
-Tudo muda na hora, sem botão de salvar: o que acontece depois de cada captura, a pasta (com uma subpasta por mês, como `2026-12`, que dá para desligar), o nome do arquivo (com a data, a hora e o programa que estava na frente) e o formato (PNG, o padrão, ou JPEG, bem menor, com a qualidade escolhida), pôr o ponteiro do mouse nas capturas, os atalhos (gravados apertando a combinação) e as teclas das ferramentas do editor, o que fechar o editor faz, a suavização da caneta, o idioma do OCR, os quadros por segundo das gravações, a cor, a espessura e a caneta laser do desenho na tela, o Espaço no Explorer e iniciar com o Windows.
+Tudo muda na hora, sem botão de salvar: o que acontece depois de cada captura, a pasta (com uma subpasta por mês, como `2026-12`, que dá para desligar), o nome do arquivo (com a data, a hora e o programa que estava na frente) e o formato (PNG, o padrão, ou JPEG, bem menor, com a qualidade escolhida), pôr o ponteiro do mouse nas capturas, os atalhos (gravados apertando a combinação) e as teclas das ferramentas do editor, o que fechar o editor faz, a suavização da caneta, o idioma do OCR, a busca pelo texto das capturas, os quadros por segundo das gravações, a cor, a espessura e a caneta laser do desenho na tela, o Espaço no Explorer e iniciar com o Windows.
 
 ## Desenvolver
 

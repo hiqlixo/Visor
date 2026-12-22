@@ -24,6 +24,7 @@ internal enum CaptureAction
     AreaDelayed,
     FullScreenDelayed,
     Ocr,
+    OcrTable,
     ColorPicker,
     Measure,
     PinArea,
@@ -103,7 +104,10 @@ internal sealed class CaptureController(AppSettings settings, AppState state, Tr
                     await CaptureAreaAsync();
                     break;
                 case CaptureAction.Ocr:
-                    await CopyTextAsync();
+                    await CopyTextAsync(table: false);
+                    break;
+                case CaptureAction.OcrTable:
+                    await CopyTextAsync(table: true);
                     break;
                 case CaptureAction.ColorPicker:
                     if (await SelectAsync(SelectionMode.Color) is { } picked)
@@ -289,12 +293,12 @@ internal sealed class CaptureController(AppSettings settings, AppState state, Tr
     }
 
     /// <summary>Congela a tela e abre a seleção; null se cancelada.</summary>
-    private static async Task<(ScreenSnapshot Snapshot, SelectionResult Result)?> SelectAsync(SelectionMode mode, string? hint = null, bool scrollAreas = false)
+    private static async Task<(ScreenSnapshot Snapshot, SelectionResult Result)?> SelectAsync(SelectionMode mode, string? hint = null, bool scrollAreas = false, bool? table = null)
     {
         var clock = Stopwatch.StartNew();
         var snapshot = ScreenSnapshot.Take(includeWindows: mode == SelectionMode.Area, scrollAreas);
         Log.Info($"Tela congelada em {clock.ElapsedMilliseconds} ms");
-        var result = await SelectionSession.RunAsync(snapshot, clock, mode, hint, smart: !scrollAreas);
+        var result = await SelectionSession.RunAsync(snapshot, clock, mode, hint, smart: !scrollAreas, table);
         if (result is null)
         {
             Log.Info("Seleção cancelada");
@@ -337,14 +341,21 @@ internal sealed class CaptureController(AppSettings settings, AppState state, Tr
         await DeliverAsync(snapshot.Crop(area), area, "Área", Stopwatch.StartNew(), pointer: snapshot.PointerIn(area));
     }
 
-    /// <summary>OCR de uma área: o texto (ou o conteúdo de um QR code) vai para a área de transferência.</summary>
-    private async Task CopyTextAsync()
+    /// <summary>
+    /// OCR de uma área: o texto (ou o conteúdo de um QR code) vai para a área de transferência. Como tabela, com as
+    /// colunas separadas, para colar em células; T na seleção troca entre os dois.
+    /// </summary>
+    private async Task CopyTextAsync(bool table)
     {
-        const string hint = "Selecione o texto a copiar   ·   Clique: janela inteira   ·   Enter: tela   ·   Esc: cancelar";
-        if (await SelectAsync(SelectionMode.Area, hint) is not (var snapshot, var result) || HandleQuickResult(result))
+        if (await SelectAsync(SelectionMode.Area, table: table) is not (var snapshot, var result) || HandleQuickResult(result))
             return;
         var clock = Stopwatch.StartNew();
         var image = snapshot.Crop(result.Area.Intersect(snapshot.Bounds));
+        if (result.AsTable)
+        {
+            await CopyTableAsync(image, clock);
+            return;
+        }
         var code = await Task.Run(() => TextRecognition.ReadCode(image));
         var text = code ?? await TextRecognition.RecognizeAsync(image, Settings.OcrJoinLines, Settings.OcrDictionary());
         Log.Info($"OCR de {image.PixelWidth}x{image.PixelHeight}: {(code is not null ? "código" : "texto")} com {text.Length} caracteres em {clock.ElapsedMilliseconds} ms");
@@ -357,6 +368,23 @@ internal sealed class CaptureController(AppSettings settings, AppState state, Tr
             return;
         var preview = text.Length > 180 ? text[..179] + "…" : text;
         tray.ShowInfo(code is not null ? "Código QR copiado" : "Texto copiado", preview);
+    }
+
+    private async Task CopyTableAsync(BitmapSource image, Stopwatch clock)
+    {
+        var table = await TextRecognition.RecognizeTableAsync(image, Settings.OcrDictionary());
+        Log.Info($"OCR em tabela de {image.PixelWidth}x{image.PixelHeight}: {table.Rows.Count} linhas × {table.Columns} colunas em {clock.ElapsedMilliseconds} ms");
+        if (table.Rows.Count == 0)
+        {
+            tray.ShowInfo("Nenhum texto encontrado", "Tente uma área maior ou com mais contraste.");
+            return;
+        }
+        if (table.IsTable ? !ClipboardText.Copy(table) : !ClipboardText.Copy(table.ToText()))
+            return;
+        if (table.IsTable)
+            tray.ShowInfo("Tabela copiada", $"{table.Rows.Count} linhas × {table.Columns} colunas. Cole no Excel, no Word ou no e-mail.");
+        else
+            tray.ShowInfo("Copiado como texto", "Não achei colunas nessa área.");
     }
 
     private async Task PinAreaAsync()

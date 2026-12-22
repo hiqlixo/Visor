@@ -8,7 +8,15 @@ Lembrete: se outro programa já usa o PrtSc, os atalhos do Visor são Ctrl+Shift
 
 ---
 
-## ⭐ Novidades de 22/12: o que foi escondido fica escondido (versão 2.9.0; teste estas primeiro)
+## ⭐ Novidades de 22/12: tabelas e busca (versão 2.10.0; teste estas primeiro)
+
+- [ ] **Ctrl+Shift+4**, aperte **T** (a dica no pé da tela muda para tabela) e selecione uma tabela de um site ou PDF. Cole no **Excel**: cada coluna na sua célula. Cole no Word: sai uma tabela.
+- [ ] No editor, **Ctrl+Shift+T** e arraste sobre uma tabela: mesmo resultado. Num texto sem colunas, ele avisa e copia como texto.
+- [ ] Nas **capturas recentes**, aperte **Ctrl+F** e digite parte do nome ou da data (`21/12`, `novembro`): aparecem também as antigas, que não estão na lista. Esc limpa a busca; Esc de novo fecha.
+- [ ] Ligue **Configurações → Procurar pelo texto das capturas** e procure uma palavra que está escrita numa captura. Na primeira vez ele lê a pasta inteira e mostra quantas faltam; veja se o PC continua leve enquanto isso.
+- [ ] Desligue a opção: o arquivo `dados\texto-capturas.json` some.
+
+## ⭐ Novidades de 22/12: o que foi escondido fica escondido (versão 2.9.0)
 
 - [ ] Ao abrir a versão nova pela primeira vez, a bandeja avisa que fechar o editor agora também salva a captura.
 - [ ] Numa captura, aperte **P** e arraste sobre um nome: sai uma **tarja preta**. Feche com Esc e arraste a captura pelas **recentes** para o WhatsApp: ela vai com a tarja. Reabra no editor: a tarja ainda se move.

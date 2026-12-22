@@ -71,6 +71,13 @@ internal sealed class AppSettings
     /// </summary>
     public bool KeepEdits { get; set; } = true;
 
+    /// <summary>
+    /// A busca das capturas recentes procura também no texto das imagens: o OCR do Windows lê cada captura em segundo
+    /// plano e guarda o texto em dados\texto-capturas.json. Desligado de fábrica (o que está na tela de alguém pode ser
+    /// de um paciente, de um cliente); desligar apaga o arquivo.
+    /// </summary>
+    public bool SearchCaptureText { get; set; }
+
     /// <summary>Segundos que a miniatura fica na tela (0 = não mostrar).</summary>
     public int ThumbnailSeconds { get; set; } = 6;
 

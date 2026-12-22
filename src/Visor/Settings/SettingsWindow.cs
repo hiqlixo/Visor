@@ -38,6 +38,7 @@ internal sealed class SettingsWindow : DarkDialog
         ("recordGif", "Gravar GIF (de novo: parar)"),
         ("recordVideo", "Gravar vídeo MP4 (de novo: parar)"),
         ("ocr", "Copiar texto da tela (OCR)"),
+        ("ocrTable", "Copiar tabela da tela (OCR)"),
         ("colorPicker", "Conta-gotas"),
         ("measure", "Régua"),
         ("pinArea", "Fixar área na tela"),
@@ -74,7 +75,7 @@ internal sealed class SettingsWindow : DarkDialog
     [
         ("Ctrl+C", "copiar", true), ("Ctrl+V", "colar", true), ("Ctrl+X", "recortar", true), ("Ctrl+Z", "desfazer", true),
         ("Ctrl+A", "selecionar tudo", true), ("Ctrl+S", "salvar", true), ("Ctrl+Y", "refazer", true),
-        ("Ctrl+Shift+C", "copiar o texto (OCR) no editor", false), ("Ctrl+Shift+S", "salvar como no editor", false),
+        ("Ctrl+Shift+C", "copiar o texto (OCR) no editor", false), ("Ctrl+Shift+T", "copiar como tabela (OCR) no editor", false), ("Ctrl+Shift+S", "salvar como no editor", false),
         ("Ctrl+Shift+Z", "refazer no editor", false), ("Ctrl+E", "ajustes no editor", false), ("Ctrl+Shift+E", "achatar as anotações no editor", false), ("Ctrl+R", "girar no editor", false),
         ("Ctrl+Shift+R", "girar para a esquerda no editor", false), ("Ctrl+O", "abrir imagem no editor", false),
         ("Ctrl+W", "fechar o editor", false), ("Ctrl+0", "ajustar à janela no editor", false), ("Ctrl+1", "zoom 100% no editor", false),
@@ -211,6 +212,11 @@ internal sealed class SettingsWindow : DarkDialog
             "Automático lê em português e, quando o texto é inglês, lê de novo com o dicionário do inglês. Escolha um idioma se um trecho curto sair trocado.",
             MakeChoice([.. OcrLanguages.Select(l => l.Label)], Math.Max(0, Array.FindIndex(OcrLanguages, l => l.Value == settings.OcrLanguage)),
                 i => Change(s => s.OcrLanguage = OcrLanguages[i].Value))));
+
+        page.Children.Add(Row("Procurar pelo texto das capturas",
+            $"A busca das capturas recentes (Ctrl+F) acha também o que está escrito nas imagens. O {AppInfo.Name} lê as capturas da pasta em segundo plano, "
+            + "com o OCR do Windows, e guarda o texto só neste PC, sem criptografia. Desligar apaga o texto guardado. Pelo nome e pela data, a busca funciona sempre.",
+            Switch(settings.SearchCaptureText, on => Change(s => s.SearchCaptureText = on))));
 
         page.Children.Add(Section("Gravar a tela"));
         page.Children.Add(Row("Quadros por segundo do GIF",

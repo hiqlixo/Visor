@@ -462,6 +462,9 @@ public partial class App : Application
         Selection.SelectionSession.SmartAreas = _settings.SmartSelection;
         if (_explorerSpace is not null)
             _explorerSpace.Enabled = _settings.ExplorerPreview;
+        // Busca pelo texto das capturas; desligada, o que foi lido é apagado.
+        Output.CaptureTextIndex.Language = _settings.OcrDictionary();
+        Output.CaptureTextIndex.Use(_settings.SearchCaptureText, Path.Combine(AppPaths.DataDir, "texto-capturas.json"), _settings.SaveFolder);
         // Reabrir capturas com as anotações editáveis; desligado, as edições guardadas são apagadas.
         var edits = Path.Combine(AppPaths.DataDir, "edicoes");
         EditSessions.Folder = _settings.KeepEdits ? edits : null;

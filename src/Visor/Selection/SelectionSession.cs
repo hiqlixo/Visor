@@ -18,7 +18,8 @@ internal enum SelectionMode
 /// Resultado da seleção, em coordenadas virtuais: uma área, uma cor (conta-gotas ou tecla C)
 /// ou uma medida (régua: largura e altura importam, a posição não).
 /// </summary>
-internal sealed record SelectionResult(PixelRect Area, uint? Color = null, PixelRect? Measurement = null);
+/// <param name="AsTable">No OCR: copiar como tabela (T na seleção).</param>
+internal sealed record SelectionResult(PixelRect Area, uint? Color = null, PixelRect? Measurement = null, bool AsTable = false);
 
 /// <summary>
 /// Uma seleção sobre a tela congelada, com uma janela por monitor. Termina com um resultado
@@ -33,14 +34,16 @@ internal sealed class SelectionSession
     private OverlaySurface? _active; // a do monitor com o mouse
     private bool _ctrlReleased;      // o Ctrl do atalho (Ctrl+Shift+2) já foi solto: só depois ele deixa o ponteiro lento
     private bool _done;
+    private bool? _table; // só no OCR: null = a tecla T não faz nada
 
-    private SelectionSession(ScreenSnapshot snapshot, Stopwatch clock, SelectionMode mode, string? hint, bool smart = true)
+    private SelectionSession(ScreenSnapshot snapshot, Stopwatch clock, SelectionMode mode, string? hint, bool smart = true, bool? table = null)
     {
         Snapshot = snapshot;
+        _table = table;
         _clock = clock;
         Mode = mode;
         Smart = smart && SmartAreas && mode == SelectionMode.Area;
-        Hint = hint ?? DefaultHint(mode, Smart);
+        Hint = table is { } asTable ? TextHint(asTable) : hint ?? DefaultHint(mode, Smart);
         LoupeVisible = !LoupeHidden;
     }
 
@@ -70,21 +73,22 @@ internal sealed class SelectionSession
     public SelectionMode Mode { get; }
 
     /// <summary>A dica no pé da tela.</summary>
-    public string Hint { get; }
+    public string Hint { get; private set; }
 
     /// <param name="clock">Iniciado no atalho, para medir quanto a seleção demora a aparecer.</param>
     /// <param name="hint">Dica própria (ex.: no OCR); sem ela, a padrão do modo.</param>
     /// <param name="smart">Reconhecer áreas além das janelas (desligado na captura com rolagem).</param>
-    public static Task<SelectionResult?> RunAsync(ScreenSnapshot snapshot, Stopwatch clock, SelectionMode mode = SelectionMode.Area, string? hint = null, bool smart = true)
+    /// <param name="table">No OCR: começa copiando como tabela (true) ou como texto (false), e T troca. Null fora do OCR.</param>
+    public static Task<SelectionResult?> RunAsync(ScreenSnapshot snapshot, Stopwatch clock, SelectionMode mode = SelectionMode.Area, string? hint = null, bool smart = true, bool? table = null)
     {
-        var session = new SelectionSession(snapshot, clock, mode, hint, smart);
+        var session = new SelectionSession(snapshot, clock, mode, hint, smart, table);
         session.Open();
         return session._result.Task;
     }
 
     /// <summary>Sessão sem janelas, para os testes desenharem uma <see cref="OverlaySurface"/> direto num bitmap.</summary>
-    internal static SelectionSession CreateDetached(ScreenSnapshot snapshot, SelectionMode mode) =>
-        new(snapshot, Stopwatch.StartNew(), mode, null) { Detached = true, LoupeVisible = true };
+    internal static SelectionSession CreateDetached(ScreenSnapshot snapshot, SelectionMode mode, bool? table = null) =>
+        new(snapshot, Stopwatch.StartNew(), mode, null, table: table) { Detached = true, LoupeVisible = true };
 
     /// <summary>
     /// Sem janelas (testes e imagens do README): não lê o teclado de verdade. Um Shift apertado por quem
@@ -99,6 +103,11 @@ internal sealed class SelectionSession
         _ when smart => "Arraste para selecionar   ·   Clique: a área marcada   ·   Roda: área maior ou menor   ·   Enter: tela   ·   C: copiar cor   ·   Espaço: mover   ·   Shift: quadrado   ·   Z: ampliar   ·   Ctrl: devagar   ·   L: lupa   ·   Esc: cancelar",
         _ => "Arraste para selecionar   ·   Clique: janela   ·   Enter: tela   ·   C: copiar cor   ·   Espaço: mover   ·   Shift: quadrado   ·   Z: ampliar   ·   Ctrl: devagar   ·   L: lupa   ·   Esc: cancelar",
     };
+
+    /// <summary>A dica do OCR, com o que vai ser copiado e a tecla que troca.</summary>
+    private static string TextHint(bool table) =>
+        (table ? "Selecione a tabela a copiar   ·   T: copiar como texto corrido" : "Selecione o texto a copiar   ·   T: copiar como tabela (Excel)")
+        + "   ·   Clique: janela inteira   ·   Enter: tela   ·   Esc: cancelar";
 
     private void Open()
     {
@@ -204,6 +213,12 @@ internal sealed class SelectionSession
             case Key.L:
                 ToggleLoupe();
                 return true;
+            case Key.T when _table is { } table:
+                _table = !table;
+                Hint = TextHint(!table);
+                foreach (var window in _windows)
+                    window.Surface.InvalidateVisual();
+                return true;
             case Key.Z:
                 // Segurado: a tela do monitor do mouse fica 10× maior em volta dele; soltar volta (HandleKeyUp).
                 _active?.ZoomIn();
@@ -237,6 +252,6 @@ internal sealed class SelectionSession
         _done = true;
         foreach (var window in _windows)
             window.Close();
-        _result.TrySetResult(result);
+        _result.TrySetResult(result is null ? null : result with { AsTable = _table == true });
     }
 }

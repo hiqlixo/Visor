@@ -1447,6 +1447,9 @@ internal partial class EditorWindow : Window
             case Key.C when shift:
                 CopyText();
                 return true;
+            case Key.T when shift:
+                CopyText(table: true);
+                return true;
             case Key.C:
                 Copy();
                 return true;
@@ -2473,6 +2476,8 @@ internal partial class EditorWindow : Window
             return item;
         }
         var copy = Add("Copiar imagem", Copy, "Ctrl+C");
+        var copyText = Add("Copiar texto (OCR)", () => CopyText(), "Ctrl+Shift+C");
+        var copyTable = Add("Copiar como tabela (OCR)", () => CopyText(table: true), "Ctrl+Shift+T");
         Add("Imprimir…", PrintImage, "Ctrl+P");
         var copyPath = Add("Copiar caminho", CopyPath);
         var reveal = Add("Mostrar no Explorer", RevealFile);
@@ -2494,6 +2499,8 @@ internal partial class EditorWindow : Window
             copyPath.IsEnabled = reveal.IsEnabled = delete.IsEnabled = onDisk;
             flatten.IsEnabled = _document.CanFlatten;
             copy.Header = _canvas.Area is null ? "Copiar imagem" : "Copiar o trecho marcado";
+            copyText.Header = _canvas.Area is null ? "Copiar texto (OCR)" : "Copiar o texto do trecho (OCR)";
+            copyTable.Header = _canvas.Area is null ? "Copiar como tabela (OCR)" : "Copiar o trecho como tabela (OCR)";
             pointer.Visibility = _capturedPointer is null && !ShowsCapturedPointer ? Visibility.Collapsed : Visibility.Visible;
             pointer.Header = ShowsCapturedPointer ? "Esconder o ponteiro da captura" : "Mostrar o ponteiro da captura";
         };
@@ -2890,8 +2897,9 @@ internal partial class EditorWindow : Window
     /// <summary>
     /// OCR de um trecho: arrastar sobre o texto copia só ele (um clique lê a imagem inteira; Esc ou o
     /// botão de novo desistem). Com um trecho já marcado pela seleção, lê ele direto. QR codes viram o conteúdo deles.
+    /// Como tabela (Ctrl+Shift+T), as colunas saem separadas, para colar em células.
     /// </summary>
-    private void CopyText()
+    private void CopyText(bool table = false)
     {
         CommitText();
         if (_canvas.IsPicking)
@@ -2901,24 +2909,29 @@ internal partial class EditorWindow : Window
         }
         if (_canvas.Area is { } marked)
         {
-            CopyTextFrom(marked);
+            CopyTextFrom(marked, table);
             return;
         }
-        ShowHint("Arraste sobre o texto que quer copiar  ·  um clique lê a imagem toda  ·  Esc desiste", seconds: 0);
+        ShowHint($"Arraste sobre {(table ? "a tabela" : "o texto")} que quer copiar  ·  um clique lê a imagem toda  ·  Esc desiste", seconds: 0);
         _canvas.PickArea(area =>
         {
             HideHint();
             if (area is { } picked)
-                CopyTextFrom(picked);
+                CopyTextFrom(picked, table);
         });
     }
 
     /// <summary>Lê o texto de <paramref name="area"/> (em pixels da imagem) na imagem editada, em segundo plano.</summary>
-    internal void CopyTextFrom(Rect area)
+    internal void CopyTextFrom(Rect area, bool table = false)
     {
         var (image, _) = Export();
         var part = OutputPart(image, area);
         ShowStatus("Lendo o texto…");
+        if (table)
+        {
+            Task.Run(() => ReadTable(part)).ContinueWith(task => Dispatcher.BeginInvoke(() => ShowRecognizedTable(task)), TaskScheduler.Default);
+            return;
+        }
         Task.Run(async () =>
         {
             var code = TextRecognition.ReadCode(part);
@@ -2926,7 +2939,33 @@ internal partial class EditorWindow : Window
         }).ContinueWith(task => Dispatcher.BeginInvoke(() => ShowRecognized(task)), TaskScheduler.Default);
     }
 
-    private void ShowRecognized(Task<(string? Code, string Text)> task)
+    /// <summary>O OCR da tabela; os testes trocam (o idioma pode não estar instalado).</summary>
+    internal static Func<BitmapSource, Task<OcrTable>> ReadTable { get; set; } = part => TextRecognition.RecognizeTableAsync(part, OcrLanguage);
+
+    private void ShowRecognizedTable(Task<OcrTable> task)
+    {
+        // Sem colunas (ou com erro), o mesmo caminho do texto comum.
+        if (task.Exception is not null || !task.Result.IsTable)
+        {
+            ShowRecognized(task.ContinueWith(t => ((string?)null, t.GetAwaiter().GetResult().ToText()), TaskContinuationOptions.ExecuteSynchronously),
+                "Não achei colunas aí: copiado como texto comum.");
+            return;
+        }
+        if (_closed)
+            return;
+        var table = task.Result;
+        RecognizedText = table.ToText();
+        if (!ClipboardText.Copy(table))
+        {
+            ShowStatus("A tabela não foi copiada");
+            return;
+        }
+        ShowStatus("Tabela copiada para a área de transferência");
+        ShowHint($"Tabela copiada: {table.Rows.Count} linhas × {table.Columns} colunas  ·  cole no Excel, no Word ou no e-mail");
+    }
+
+    /// <param name="hint">O aviso depois de copiar; sem ele, o começo do texto.</param>
+    private void ShowRecognized(Task<(string? Code, string Text)> task, string? hint = null)
     {
         if (_closed)
             return;
@@ -2961,7 +3000,7 @@ internal partial class EditorWindow : Window
         // A barra de baixo ainda dizia "Lendo o texto…" depois de terminar.
         ShowStatus(code is not null ? "Código copiado para a área de transferência" : "Texto copiado para a área de transferência");
         var preview = text.ReplaceLineEndings(" ");
-        ShowHint(code is not null ? $"Código copiado: {preview}" : $"Copiado ({text.Length} caracteres): {preview}");
+        ShowHint(hint ?? (code is not null ? $"Código copiado: {preview}" : $"Copiado ({text.Length} caracteres): {preview}"));
     }
 
     /// <summary>O último texto lido pelo OCR (para os testes conferirem sem mexer na área de transferência).</summary>
