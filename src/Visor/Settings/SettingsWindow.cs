@@ -17,7 +17,7 @@ namespace Visor.Settings;
 /// <param name="OpenFile">Abre o settings.json ou o log no Bloco de Notas.</param>
 /// <param name="OpenFolder">Abre uma pasta no Explorer.</param>
 /// <param name="Updates">Procura versão nova; null = sem a linha da versão (testes).</param>
-/// <param name="OpenDownload">Abre a página da versão nova no navegador.</param>
+/// <param name="InstallUpdate">Baixa e instala a versão nova.</param>
 internal sealed record SettingsHost(
     Func<AppSettings, IReadOnlyCollection<string>> Apply,
     Action SuspendHotkeys,
@@ -25,7 +25,7 @@ internal sealed record SettingsHost(
     Action<string> OpenFile,
     Action<string> OpenFolder,
     UpdateCheck? Updates = null,
-    Action? OpenDownload = null);
+    Action? InstallUpdate = null);
 
 /// <summary>
 /// Configurações (bandeja → Configurações…), no estilo do Windows 11: cada mudança vale na hora,
@@ -284,9 +284,14 @@ internal sealed class SettingsWindow : DarkDialog
         page.Children.Add(Row("Iniciar com o Windows",
             host.CanStartWithWindows ? $"O {AppInfo.Name} já fica na bandeja quando você entra no Windows." : "Só na versão instalada (tools\\publicar.ps1).",
             autostart));
-        page.Children.Add(Row("Avisar quando houver versão nova",
-            $"Uma vez por dia, o {AppInfo.Name} pergunta ao GitHub qual é a versão mais recente e avisa perto do relógio. Nada seu é enviado, e nada é baixado nem instalado sozinho.",
-            Switch(settings.NotifyUpdates, on => Change(s => s.NotifyUpdates = on))));
+        page.Children.Add(Row("Quando houver versão nova",
+            $"Uma vez por dia, o {AppInfo.Name} pergunta ao GitHub qual é a versão mais recente, sem enviar nada seu. \"Atualizar sozinho\" baixa e instala "
+            + $"quando o PC está parado e nenhuma janela do {AppInfo.Name} está aberta; ele fecha e abre de novo em alguns segundos.",
+            MakeChoice(["Atualizar sozinho", "Só avisar", "Nada"], !settings.NotifyUpdates ? 2 : settings.AutoUpdate ? 0 : 1, i => Change(s =>
+            {
+                s.NotifyUpdates = i != 2;
+                s.AutoUpdate = i == 0;
+            }))));
         if (host.Updates is { } updates)
             page.Children.Add(VersionRow(updates));
         page.Children.Add(Row("Arquivos do app", "As configurações em texto, para editar à mão, e o registro do que o app fez.",
@@ -345,15 +350,17 @@ internal sealed class SettingsWindow : DarkDialog
         Close();
     }
 
-    /// <summary>A versão instalada, se há uma nova e o botão: "Procurar agora" vira "Baixar" quando há.</summary>
+    /// <summary>A versão instalada, se há uma nova e o botão: "Procurar agora" vira "Atualizar" quando há.</summary>
     private Border VersionRow(UpdateCheck updates)
     {
         var status = new TextBlock { Foreground = Theme.Dim, FontSize = 12, TextWrapping = TextWrapping.Wrap };
         var button = MakeButton("", () => { }, accent: false);
         void Show()
         {
-            button.Content = updates.Available is null ? "Procurar agora" : "Baixar";
-            status.Text = updates.Available is { } version ? $"A versão {version} está disponível."
+            button.Content = updates.Available is null ? "Procurar agora" : "Atualizar";
+            button.IsEnabled = updates.Activity is null;
+            status.Text = updates.Activity is { } activity ? activity
+                : updates.Available is { } version ? $"A versão {version} está disponível."
                 : updates.CheckedAt is { } when ? $"É a mais recente (conferido em {when:dd/MM/yyyy} às {when:HH:mm})."
                 : "Ainda não procurei uma versão nova.";
         }
@@ -361,20 +368,19 @@ internal sealed class SettingsWindow : DarkDialog
         {
             if (updates.Available is not null)
             {
-                _host.OpenDownload?.Invoke();
+                _host.InstallUpdate?.Invoke();
                 return;
             }
             button.IsEnabled = false;
             status.Text = "Procurando…";
             var answered = await updates.CheckAsync();
-            button.IsEnabled = true;
             Show();
             if (!answered)
                 status.Text = "Não deu para falar com o GitHub. Confira a internet e tente de novo.";
         };
         // A pergunta diária também pode terminar com a janela aberta.
-        updates.Checked += Show;
-        Closed += (_, _) => updates.Checked -= Show;
+        updates.Changed += Show;
+        Closed += (_, _) => updates.Changed -= Show;
         Show();
         return Row($"Versão {updates.Current}", status, button);
     }

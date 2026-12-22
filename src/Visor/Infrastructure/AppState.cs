@@ -39,6 +39,15 @@ internal sealed class AppState
     /// <summary>Quando o GitHub respondeu pela última vez (UTC); null = nunca.</summary>
     public DateTime? UpdateCheckedAt { get; set; }
 
+    /// <summary>O instalador da <see cref="UpdateLatest"/>; null se o GitHub não deu com o que conferir o arquivo.</summary>
+    public UpdatePackage? UpdatePackage { get; set; }
+
+    /// <summary>A versão que o instalador está pondo no lugar desta; o Visor novo lê ao abrir, diz se deu certo e limpa.</summary>
+    public string UpdateAttempt { get; set; } = "";
+
+    /// <summary>A versão que não deu para instalar sozinho: só avisa, sem tentar de novo.</summary>
+    public string UpdateFailed { get; set; } = "";
+
     public static AppState Load()
     {
         try

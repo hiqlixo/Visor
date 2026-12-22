@@ -44,6 +44,9 @@ internal enum CaptureAction
 internal sealed class CaptureController(AppSettings settings, AppState state, TrayIcon tray)
 {
     private bool _busy;
+
+    /// <summary>Há uma captura, uma leitura de texto ou uma gravação em andamento.</summary>
+    public bool Busy => _busy;
     private bool _hdrWarned;
     private string? _program; // o programa da frente quando a captura começou (o {programa} do nome do arquivo)
 
