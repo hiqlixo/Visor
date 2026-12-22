@@ -141,6 +141,46 @@ public class SoundTests(ITestOutputHelper output)
         Assert.InRange(left.Length / (double)rate, 62.8, 63.2);
     });
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void TheSoundDoesNotSlowTheVideoDown(bool hardware) => Sta.Run(() =>
+    {
+        // O freio com som é nosso (WaitForEncoder): se ele esperasse à toa por um codificador que segura vários quadros, o
+        // vídeo perderia quadros. Na velocidade máxima, com e sem som têm de levar quase o mesmo tempo.
+        const int w = 1920, h = 1080, count = 60;
+        var frames = Enumerable.Range(0, 4).Select(i =>
+        {
+            var frame = new byte[w * h * 4];
+            new Random(i).NextBytes(frame.AsSpan(0, w * 4 * 200));
+            return frame;
+        }).ToArray();
+        long most = 0;
+        long Write(bool sound)
+        {
+            using var video = new Mp4Writer(Fresh($"velocidade-{hardware}-{sound}.mp4"), w, h, 60, hardware, sound: sound);
+            var piece = new short[SoundMixer.Rate / 60 * 2];
+            var clock = Stopwatch.StartNew();
+            for (var i = 0; i < count; i++)
+            {
+                video.Add(frames[i % 4], TimeSpan.FromSeconds(i / 60.0));
+                if (sound && i >= 18)
+                    video.AddSound(piece); // 300 ms atrás, como na gravação
+                most = Math.Max(most, video.QueuedVideoBytes());
+            }
+            for (var i = 0; sound && i < 18; i++)
+                video.AddSound(piece);
+            video.Finish(TimeSpan.FromSeconds(1));
+            return clock.ElapsedMilliseconds;
+        }
+        var silent = Write(sound: false);
+        output.WriteLine($"sem som: {silent} ms, fila de até {most / 1024 / 1024} MB");
+        most = 0;
+        var loud = Write(sound: true);
+        output.WriteLine($"com som: {loud} ms, fila de até {most / 1024 / 1024} MB");
+        Assert.True(loud < silent * 1.5 + 1000, $"com som {loud} ms, sem som {silent} ms");
+    });
+
     [Fact]
     public void ARecordingWithSoundHasTheTrackOrSaysWhyNot() => Sta.Run(() =>
     {
@@ -196,7 +236,11 @@ public class SoundTests(ITestOutputHelper output)
     [Fact]
     public void TheSoundButtonOnlyAppearsWithSound() => Sta.Run(() =>
     {
-        Assert.True(new RecordingPanel("MP4", sound: true).ShowsSound);
+        var panel = new RecordingPanel("MP4", sound: true);
+        Assert.True(panel.ShowsSound);
+        Print(panel, "painel-com-som.png");
+        panel.SetMuted(true);
+        Print(panel, "painel-mudo.png");
         Assert.False(new RecordingPanel("GIF").ShowsSound);
         var settings = new AppSettings();
         Assert.Equal((true, false), (settings.RecordSound, settings.RecordMicrophone));
@@ -285,6 +329,21 @@ public class SoundTests(ITestOutputHelper output)
         for (var i = 0; i < frames; i++)
             writer.Write((short)(amplitude * Math.Sin(2 * Math.PI * frequency * i / SoundMixer.Rate)));
         return stream.ToArray();
+    }
+
+    /// <summary>O conteúdo do painel num PNG, para revisão visual (a janela não aparece).</summary>
+    private static void Print(RecordingPanel panel, string name)
+    {
+        var content = (System.Windows.FrameworkElement)panel.Content;
+        content.Measure(new System.Windows.Size(600, 200));
+        content.Arrange(new System.Windows.Rect(content.DesiredSize));
+        content.UpdateLayout();
+        var image = new System.Windows.Media.Imaging.RenderTargetBitmap((int)content.DesiredSize.Width * 2, (int)content.DesiredSize.Height * 2, 192, 192, System.Windows.Media.PixelFormats.Pbgra32);
+        image.Render(content);
+        var encoder = new System.Windows.Media.Imaging.PngBitmapEncoder();
+        encoder.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(image));
+        using var stream = File.Create(Fresh(name));
+        encoder.Save(stream);
     }
 
     private static float[] Constant(int frames, float value)
