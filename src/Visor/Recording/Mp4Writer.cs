@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 
 namespace Visor.Recording;
@@ -14,6 +15,9 @@ internal sealed class Mp4Writer : IFrameWriter
     public const int MaxLong = 4096;
     public const int MaxShort = 2304;
 
+    /// <summary>Quantos quadros podem esperar o codificador, no vídeo com som (ver <see cref="WaitForEncoder"/>).</summary>
+    private const int MaxQueue = 32;
+
     private readonly IMFSinkWriter _writer;
     private readonly int _stream;
     private readonly bool _nv12;
@@ -21,6 +25,7 @@ internal sealed class Mp4Writer : IFrameWriter
     private readonly int _frameBytes;
     private readonly string _path;
     private readonly int _soundStream = -1;
+    private int _queueLimit = 16; // quadros
     private long _soundFrames;
     private long _last = -1;
     private IMFSample? _pending; // o quadro anterior, que só é gravado quando se sabe quanto tempo ele fica
@@ -229,13 +234,27 @@ internal sealed class Mp4Writer : IFrameWriter
     }
 
     /// <summary>
-    /// Espera o codificador vencer os quadros que já tem (no máximo 4 na fila e no máximo 200 ms), para a memória não
-    /// crescer. Enquanto isso, a captura pula quadros.
+    /// Espera o codificador vencer os quadros que já tem, para a memória não crescer; enquanto isso, a captura pula
+    /// quadros. Quantos ele segura antes de soltar o primeiro varia (o da placa, 2 ou 3; o do Windows, uns 15 num
+    /// processador de muitos núcleos), e esperar por esses seria à toa: se a fila não anda, o limite sobe um quadro.
     /// </summary>
     private void WaitForEncoder()
     {
-        for (var i = 0; i < 200 && QueuedVideoBytes() > 4L * _frameBytes; i++)
+        var queued = QueuedVideoBytes();
+        var still = Stopwatch.StartNew(); // há quanto tempo a fila não anda (o Sleep(1) pode levar 15 ms)
+        while (queued > (long)_queueLimit * _frameBytes)
+        {
+            if (still.ElapsedMilliseconds >= (_queueLimit < MaxQueue ? 30 : 200))
+            {
+                _queueLimit = Math.Min(MaxQueue, _queueLimit + 1);
+                return;
+            }
             Thread.Sleep(1);
+            var now = QueuedVideoBytes();
+            if (now < queued)
+                still.Restart();
+            queued = now;
+        }
     }
 
     /// <summary>Bytes de vídeo que o Sink Writer recebeu e ainda não passou adiante.</summary>
