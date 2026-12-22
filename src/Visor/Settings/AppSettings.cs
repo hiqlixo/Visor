@@ -168,6 +168,12 @@ internal sealed class AppSettings
     /// <summary>Suavização do traço da caneta do editor: 0 desligada, 1 leve, 2 média (o padrão), 3 forte.</summary>
     public int PenSmoothing { get; set; } = 2;
 
+    /// <summary>
+    /// Avisar quando houver versão nova: a cópia instalada pergunta ao GitHub uma vez por dia. Desligado, o app não usa
+    /// a internet, a não ser no "Procurar agora" das configurações.
+    /// </summary>
+    public bool NotifyUpdates { get; set; } = true;
+
     public static AppSettings Load(out bool created)
     {
         created = false;

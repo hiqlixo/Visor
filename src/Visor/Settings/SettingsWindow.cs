@@ -16,12 +16,16 @@ namespace Visor.Settings;
 /// <param name="CanStartWithWindows">Só a cópia instalada inicia com o Windows.</param>
 /// <param name="OpenFile">Abre o settings.json ou o log no Bloco de Notas.</param>
 /// <param name="OpenFolder">Abre uma pasta no Explorer.</param>
+/// <param name="Updates">Procura versão nova; null = sem a linha da versão (testes).</param>
+/// <param name="OpenDownload">Abre a página da versão nova no navegador.</param>
 internal sealed record SettingsHost(
     Func<AppSettings, IReadOnlyCollection<string>> Apply,
     Action SuspendHotkeys,
     bool CanStartWithWindows,
     Action<string> OpenFile,
-    Action<string> OpenFolder);
+    Action<string> OpenFolder,
+    UpdateCheck? Updates = null,
+    Action? OpenDownload = null);
 
 /// <summary>
 /// Configurações (bandeja → Configurações…), no estilo do Windows 11: cada mudança vale na hora,
@@ -269,6 +273,11 @@ internal sealed class SettingsWindow : DarkDialog
         page.Children.Add(Row("Iniciar com o Windows",
             host.CanStartWithWindows ? $"O {AppInfo.Name} já fica na bandeja quando você entra no Windows." : "Só na versão instalada (tools\\publicar.ps1).",
             autostart));
+        page.Children.Add(Row("Avisar quando houver versão nova",
+            $"Uma vez por dia, o {AppInfo.Name} pergunta ao GitHub qual é a versão mais recente e avisa perto do relógio. Nada seu é enviado, e nada é baixado nem instalado sozinho.",
+            Switch(settings.NotifyUpdates, on => Change(s => s.NotifyUpdates = on))));
+        if (host.Updates is { } updates)
+            page.Children.Add(VersionRow(updates));
         page.Children.Add(Row("Arquivos do app", "As configurações em texto, para editar à mão, e o registro do que o app fez.",
             Buttons(("Configurações (JSON)", EditJson), ("Log", () => host.OpenFile(AppPaths.LogFile)))));
         var version = typeof(SettingsWindow).Assembly.GetName().Version?.ToString(3);
@@ -323,6 +332,40 @@ internal sealed class SettingsWindow : DarkDialog
     {
         _host.OpenFile(AppPaths.SettingsFile);
         Close();
+    }
+
+    /// <summary>A versão instalada, se há uma nova e o botão: "Procurar agora" vira "Baixar" quando há.</summary>
+    private Border VersionRow(UpdateCheck updates)
+    {
+        var status = new TextBlock { Foreground = Theme.Dim, FontSize = 12, TextWrapping = TextWrapping.Wrap };
+        var button = MakeButton("", () => { }, accent: false);
+        void Show()
+        {
+            button.Content = updates.Available is null ? "Procurar agora" : "Baixar";
+            status.Text = updates.Available is { } version ? $"A versão {version} está disponível."
+                : updates.CheckedAt is { } when ? $"É a mais recente (conferido em {when:dd/MM/yyyy} às {when:HH:mm})."
+                : "Ainda não procurei uma versão nova.";
+        }
+        button.Click += async (_, _) =>
+        {
+            if (updates.Available is not null)
+            {
+                _host.OpenDownload?.Invoke();
+                return;
+            }
+            button.IsEnabled = false;
+            status.Text = "Procurando…";
+            var answered = await updates.CheckAsync();
+            button.IsEnabled = true;
+            Show();
+            if (!answered)
+                status.Text = "Não deu para falar com o GitHub. Confira a internet e tente de novo.";
+        };
+        // A pergunta diária também pode terminar com a janela aberta.
+        updates.Checked += Show;
+        Closed += (_, _) => updates.Checked -= Show;
+        Show();
+        return Row($"Versão {updates.Current}", status, button);
     }
 
     internal IReadOnlyList<(string Action, HotkeyBox Box)> HotkeyBoxes => _boxes;

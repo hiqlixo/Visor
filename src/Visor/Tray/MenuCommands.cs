@@ -57,10 +57,16 @@ internal static class MenuCommands
 
     public static MenuCommand Settings { get; } = new("settings", "Configurações…", '');
 
+    /// <summary>Só aparece com uma versão nova em Releases; o nome ganha o número dela.</summary>
+    public static MenuCommand Update { get; } = new("update", "Baixar a versão nova", '\uE896');
+
     public static MenuCommand Quit { get; } = new("quit", "Sair", '');
 
     /// <summary>O nome de uma captura com atraso com os segundos das configurações ("Área em 3 s").</summary>
     public static string DelayedLabel(MenuCommand command, int seconds) => $"{command.Label} em {seconds} s";
+
+    /// <summary>"Baixar a versão 2.9.0".</summary>
+    public static string UpdateLabel(string version) => $"Baixar a versão {version}";
 
     /// <summary>Os atalhos da ação como o menu mostra ("PrtSc, Ctrl+Shift+2"); null sem atalho.</summary>
     public static string? Shortcut(AppSettings settings, string action) =>
