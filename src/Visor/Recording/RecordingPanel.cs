@@ -8,7 +8,7 @@ using Visor.Native;
 
 namespace Visor.Recording;
 
-/// <summary>Painel flutuante da gravação: ponto vermelho, tempo, tamanho do arquivo e os botões. Fica fora da gravação.</summary>
+/// <summary>Painel flutuante da gravação: ponto vermelho, tempo, tamanho do arquivo e os botões (o do som só no vídeo com som). Fica fora da gravação.</summary>
 internal sealed class RecordingPanel : Window
 {
     private static readonly Brush ButtonBackground = Frozen(Color.FromArgb(0x33, 0xFF, 0xFF, 0xFF));
@@ -19,9 +19,11 @@ internal sealed class RecordingPanel : Window
     private readonly TextBlock _size;
     private readonly TextBlock _pauseLabel;
     private readonly StackPanel _buttons;
+    private readonly TextBlock _soundIcon;
+    private readonly Border _soundButton;
     private readonly string _format;
 
-    public RecordingPanel(string format)
+    public RecordingPanel(string format, bool sound = false)
     {
         _format = format;
         Title = $"{AppInfo.Name} - gravação";
@@ -45,7 +47,12 @@ internal sealed class RecordingPanel : Window
         var stop = MakeButton(new TextBlock { Text = "Parar", Foreground = Brushes.White, FontWeight = FontWeights.SemiBold }, () => StopRequested?.Invoke());
         stop.Background = Red;
         stop.ToolTip = "Para e salva (ou aperte o atalho da gravação de novo)";
+        _soundIcon = new TextBlock { Foreground = Brushes.White, FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = 14 };
+        _soundButton = MakeButton(_soundIcon, () => SoundRequested?.Invoke());
+        SetMuted(false);
         _buttons = new StackPanel { Orientation = Orientation.Horizontal };
+        if (sound)
+            _buttons.Children.Add(_soundButton);
         _buttons.Children.Add(MakeButton(_pauseLabel, () => PauseRequested?.Invoke()));
         _buttons.Children.Add(stop);
         _buttons.Children.Add(MakeButton(new TextBlock { Text = "Cancelar", Foreground = Brushes.White }, () => CancelRequested?.Invoke()));
@@ -75,6 +82,18 @@ internal sealed class RecordingPanel : Window
     public event Action? CancelRequested;
 
     public event Action? PauseRequested;
+
+    public event Action? SoundRequested;
+
+    /// <summary>O botão do som, para os testes; sem som na gravação, ele não está no painel.</summary>
+    internal bool ShowsSound => _buttons.Children.Contains(_soundButton);
+
+    public void SetMuted(bool muted)
+    {
+        _soundIcon.Text = muted ? "\uE74F" : "\uE767";
+        _soundButton.Opacity = muted ? 0.6 : 1;
+        _soundButton.ToolTip = muted ? "Sem som (clique para voltar a gravar o som)" : "Gravando com som (clique para tirar)";
+    }
 
     public void Update(TimeSpan elapsed, long bytes)
     {

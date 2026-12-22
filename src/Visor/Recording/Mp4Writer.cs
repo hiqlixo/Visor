@@ -6,7 +6,7 @@ namespace Visor.Recording;
 /// MP4 (H.264) pelo Media Foundation do Windows (o Sink Writer, de mfreadwrite.dll): o codificador é o do Windows ou o
 /// da placa de vídeo, nada de ffmpeg nem DLL de fora (o Controle Inteligente de Aplicativos barra DLL nativa sem
 /// assinatura). Os quadros entram em RGB32 e o Sink Writer converte para YUV; se o Windows recusar essa entrada, a
-/// conversão para NV12 (BT.709) é feita aqui. Tem de ser criado, usado e descartado na mesma thread (MTA).
+/// conversão para NV12 (BT.709) é feita aqui. Com som, uma segunda trilha em AAC (estéreo, 48 kHz, 192 kbit/s). Tem de ser criado, usado e descartado na mesma thread (MTA).
 /// </summary>
 internal sealed class Mp4Writer : IFrameWriter
 {
@@ -20,6 +20,8 @@ internal sealed class Mp4Writer : IFrameWriter
     private readonly long _frameTicks;
     private readonly int _frameBytes;
     private readonly string _path;
+    private readonly int _soundStream = -1;
+    private long _soundFrames;
     private long _last = -1;
     private IMFSample? _pending; // o quadro anterior, que só é gravado quando se sabe quanto tempo ele fica
     private bool _finished;
@@ -28,7 +30,8 @@ internal sealed class Mp4Writer : IFrameWriter
     /// <param name="width">Par (o H.264 trabalha com blocos de 2 × 2 na cor).</param>
     /// <param name="height">Par.</param>
     /// <param name="hardware">Deixa o Windows usar o codificador da placa de vídeo, quando houver.</param>
-    public Mp4Writer(string path, int width, int height, int fps, bool hardware = true)
+    /// <param name="sound">Com a trilha de som; aí <see cref="AddSound"/> tem de cobrir o vídeo inteiro (silêncio também).</param>
+    public Mp4Writer(string path, int width, int height, int fps, bool hardware = true, bool sound = false)
     {
         if (width < 16 || height < 16 || width % 2 != 0 || height % 2 != 0)
             throw new ArgumentException($"Vídeo de {width} × {height}: precisa de lados pares e de pelo menos 16 px");
@@ -40,10 +43,14 @@ internal sealed class Mp4Writer : IFrameWriter
         _started = true;
         try
         {
-            Check(MFCreateAttributes(out var attributes, 2));
+            Check(MFCreateAttributes(out var attributes, 3));
             attributes.SetUINT32(MfReadwriteEnableHardwareTransforms, hardware ? 1u : 0u);
             // O contêiner pelo atributo, e não pela extensão: o arquivo é gravado como "….mp4.parcial" e renomeado no fim.
             attributes.SetGUID(MfTranscodeContainerType, MfTranscodeContainerTypeMpeg4);
+            // Com duas trilhas, o freio do Sink Writer pode parar esta thread à espera da outra trilha, que é ela mesma que
+            // escreve. O freio com som é o WaitForEncoder, que tem limite.
+            if (sound)
+                attributes.SetUINT32(MfSinkWriterDisableThrottling, 1);
             Check(MFCreateSinkWriterFromURL(path, IntPtr.Zero, attributes, out _writer));
             Release(attributes);
 
@@ -71,6 +78,8 @@ internal sealed class Mp4Writer : IFrameWriter
                 _nv12 = true;
                 _frameBytes = width * height * 3 / 2;
             }
+            if (sound)
+                _soundStream = AddSoundStream();
             _writer.BeginWriting();
         }
         catch
@@ -83,6 +92,8 @@ internal sealed class Mp4Writer : IFrameWriter
     public int Width { get; }
 
     public int Height { get; }
+
+    public bool HasSound => _soundStream >= 0;
 
     public long Bytes
     {
@@ -145,6 +156,96 @@ internal sealed class Mp4Writer : IFrameWriter
         }
     }
 
+    /// <summary>O pedaço seguinte do som: PCM de 16 bits, estéreo, 48 kHz, emendado no anterior.</summary>
+    public void AddSound(ReadOnlySpan<short> pcm)
+    {
+        if (_finished)
+            throw new InvalidOperationException("O vídeo já foi concluído");
+        if (!HasSound || pcm.IsEmpty)
+            return;
+        var bytes = MemoryMarshal.AsBytes(pcm);
+        Check(MFCreateMemoryBuffer(bytes.Length, out var buffer));
+        IMFSample? sample = null;
+        try
+        {
+            buffer.Lock(out var data, out _, out _);
+            try
+            {
+                unsafe
+                {
+                    bytes.CopyTo(new Span<byte>((void*)data, bytes.Length));
+                }
+            }
+            finally
+            {
+                buffer.Unlock();
+            }
+            buffer.SetCurrentLength(bytes.Length);
+            Check(MFCreateSample(out sample));
+            sample.AddBuffer(buffer);
+            var start = SoundTicks(_soundFrames);
+            _soundFrames += pcm.Length / SoundMixer.Channels;
+            sample.SetSampleTime(start);
+            sample.SetSampleDuration(SoundTicks(_soundFrames) - start);
+            _writer.WriteSample(_soundStream, sample);
+        }
+        finally
+        {
+            Release(sample);
+            Release(buffer);
+        }
+    }
+
+    private static long SoundTicks(long frames) => frames * TimeSpan.TicksPerSecond / SoundMixer.Rate;
+
+    private int AddSoundStream()
+    {
+        const int bytesPerFrame = SoundMixer.Channels * sizeof(short);
+        IMFMediaType Type(Guid subtype, int bytesPerSecond)
+        {
+            Check(MFCreateMediaType(out var type));
+            type.SetGUID(MfMtMajorType, MfMediaTypeAudio);
+            type.SetGUID(MfMtSubtype, subtype);
+            type.SetUINT32(MfMtAudioSamplesPerSecond, SoundMixer.Rate);
+            type.SetUINT32(MfMtAudioNumChannels, SoundMixer.Channels);
+            type.SetUINT32(MfMtAudioBitsPerSample, 16);
+            type.SetUINT32(MfMtAudioAvgBytesPerSecond, (uint)bytesPerSecond);
+            return type;
+        }
+        var output = Type(MfAudioFormatAac, 24000); // 192 kbit/s, o máximo do codificador do Windows em estéreo
+        var input = Type(MfAudioFormatPcm, SoundMixer.Rate * bytesPerFrame);
+        try
+        {
+            input.SetUINT32(MfMtAudioBlockAlignment, bytesPerFrame);
+            _writer.AddStream(output, out var stream);
+            _writer.SetInputMediaType(stream, input, null);
+            return stream;
+        }
+        finally
+        {
+            Release(input);
+            Release(output);
+        }
+    }
+
+    /// <summary>
+    /// Espera o codificador vencer os quadros que já tem (no máximo 4 na fila e no máximo 200 ms), para a memória não
+    /// crescer. Enquanto isso, a captura pula quadros.
+    /// </summary>
+    private void WaitForEncoder()
+    {
+        for (var i = 0; i < 200 && QueuedVideoBytes() > 4L * _frameBytes; i++)
+            Thread.Sleep(1);
+    }
+
+    /// <summary>Bytes de vídeo que o Sink Writer recebeu e ainda não passou adiante.</summary>
+    internal long QueuedVideoBytes()
+    {
+        var statistics = new SinkWriterStatistics { Size = Marshal.SizeOf<SinkWriterStatistics>() };
+        _writer.GetStatistics(_stream, ref statistics);
+        return statistics.ByteCountQueued;
+    }
+
     private long _pendingTime;
 
     private void WritePending(long until)
@@ -161,6 +262,8 @@ internal sealed class Mp4Writer : IFrameWriter
             Release(_pending);
             _pending = null;
         }
+        if (HasSound)
+            WaitForEncoder();
     }
 
     public void Finish(TimeSpan end)
@@ -270,6 +373,38 @@ internal sealed class Mp4Writer : IFrameWriter
     private static readonly Guid MfTranscodeContainerTypeMpeg4 = new("dc6cd05d-b9d0-40ef-bd35-fa622c1ab28a");
     private static readonly Guid MfReadwriteEnableHardwareTransforms = new("a634a91c-822b-41b9-a494-4de4643612b0");
 
+    private static readonly Guid MfSinkWriterDisableThrottling = new("08b845d8-2b74-4afe-9d53-be16d2d5ae4f");
+    private static readonly Guid MfMediaTypeAudio = new("73647561-0000-0010-8000-00aa00389b71");
+    private static readonly Guid MfAudioFormatPcm = new("00000001-0000-0010-8000-00aa00389b71");
+    private static readonly Guid MfAudioFormatAac = new("00001610-0000-0010-8000-00aa00389b71");
+    private static readonly Guid MfMtAudioSamplesPerSecond = new("5faeeae7-0290-4c31-9e8a-c534f68d9dba");
+    private static readonly Guid MfMtAudioNumChannels = new("37e48bf5-645e-4c5b-89de-ada9e29b696a");
+    private static readonly Guid MfMtAudioBitsPerSample = new("f2deb57f-40fa-4764-aa33-ed4f2d1ff669");
+    private static readonly Guid MfMtAudioAvgBytesPerSecond = new("1aab75c8-cfef-451c-ab95-ac034b8e1731");
+    private static readonly Guid MfMtAudioBlockAlignment = new("322de230-9eeb-43bd-ab7a-ff412251541d");
+
+    /// <summary>MF_SINK_WRITER_STATISTICS.</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    private struct SinkWriterStatistics
+    {
+        public int Size;
+        public long LastTimestampReceived;
+        public long LastTimestampEncoded;
+        public long LastTimestampProcessed;
+        public long LastStreamTickReceived;
+        public long LastSinkSampleRequest;
+        public ulong SamplesReceived;
+        public ulong SamplesEncoded;
+        public ulong SamplesProcessed;
+        public ulong StreamTicksReceived;
+        public uint ByteCountQueued;
+        public ulong ByteCountProcessed;
+        public uint OutstandingSinkSampleRequests;
+        public uint AverageSampleRateReceived;
+        public uint AverageSampleRateEncoded;
+        public uint AverageSampleRateProcessed;
+    }
+
     [DllImport("mfplat.dll", ExactSpelling = true)]
     private static extern int MFStartup(uint version, uint flags);
 
@@ -351,5 +486,7 @@ internal sealed class Mp4Writer : IFrameWriter
         void WriteSample(int streamIndex, IMFSample sample);
         void SendStreamTick(); void PlaceMarker(); void NotifyEndOfSegment(); void Flush();
         void DoFinalize(); // IMFSinkWriter::Finalize
+        void GetServiceForStream();
+        void GetStatistics(int streamIndex, ref SinkWriterStatistics statistics);
     }
 }

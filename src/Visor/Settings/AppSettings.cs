@@ -132,6 +132,12 @@ internal sealed class AppSettings
     /// <summary>A gravação mostra o ponteiro do mouse.</summary>
     public bool RecordCursor { get; set; } = true;
 
+    /// <summary>O vídeo (MP4) leva o som do computador: jogo, vídeo, chamada. O GIF não tem som.</summary>
+    public bool RecordSound { get; set; } = true;
+
+    /// <summary>O vídeo leva também o microfone. Desligado de fábrica: é a voz de quem está na sala.</summary>
+    public bool RecordMicrophone { get; set; }
+
     /// <summary>
     /// Cor do desenho na tela (o modo do atalho drawToggle): 0 a 5, as cores do editor (vermelho, amarelo, verde,
     /// azul, preto, branco). As teclas 1 a 6 no modo trocam e gravam aqui.
