@@ -338,7 +338,7 @@ internal sealed class RecentWindow : DarkDialog
     /// <summary>A espera das capturas com atraso, para o nome delas ("Área em 3 s").</summary>
     internal static int DelaySeconds { get; set; } = 3;
 
-    /// <summary>Há uma versão nova do app: a lateral ganha o "Baixar a versão…" (na próxima vez que a janela abrir). O App põe.</summary>
+    /// <summary>Há uma versão nova do app: a lateral ganha o "Atualizar para a…" (na próxima vez que a janela abrir). O App põe.</summary>
     internal static string? UpdateVersion { get; set; }
 
     /// <summary>O que está no campo de busca.</summary>

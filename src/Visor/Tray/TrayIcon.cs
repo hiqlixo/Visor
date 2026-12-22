@@ -50,12 +50,17 @@ internal sealed class TrayIcon : IDisposable
 
     public void ShowError(string title, string text) => Show(title, text, ToolTipIcon.Warning, null);
 
-    /// <summary>O aviso de versão nova; clicar nele abre a página para baixar.</summary>
+    /// <summary>O aviso de versão nova; clicar nele atualiza.</summary>
     public void NotifyUpdate(string version, string current) =>
-        Show($"{Infrastructure.AppInfo.Name} {version} disponível", $"Você usa a {current}. Clique aqui para baixar a versão nova.",
+        Show($"{Infrastructure.AppInfo.Name} {version} disponível", $"Você usa a {current}. Clique aqui para atualizar: o {Infrastructure.AppInfo.Name} fecha e abre de novo sozinho.",
             ToolTipIcon.Info, null, MenuCommands.Update.Command);
 
-    /// <summary>O item "Baixar a versão…" do menu; null esconde.</summary>
+    /// <summary>A atualização não foi adiante; clicar abre a página para a pessoa baixar o instalador.</summary>
+    public void NotifyUpdateProblem(string version) =>
+        Show($"Não deu para atualizar para a {version}", "Nada mudou nesta versão. Clique aqui para baixar o instalador e rodar à mão.",
+            ToolTipIcon.Warning, null, "downloads");
+
+    /// <summary>O item "Atualizar para a…" do menu; null esconde.</summary>
     public void SetUpdate(string? version) => SetUpdate(_items, version);
 
     private void Show(string title, string text, ToolTipIcon kind, string? file, string? command = null)

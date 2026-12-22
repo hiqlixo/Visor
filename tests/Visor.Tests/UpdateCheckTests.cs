@@ -35,7 +35,7 @@ public class UpdateCheckTests
     [Fact]
     public void AReleaseWithoutTheInstallerDoesNotCount()
     {
-        Assert.Equal(new Version(2, 9, 0), UpdateCheck.ReadRelease(Release("v2.9.0")));
+        Assert.Equal((new Version(2, 9, 0), null), UpdateCheck.ReadRelease(Release("v2.9.0")));
         Assert.Null(UpdateCheck.ReadRelease(Release("v2.9.0", asset: "notas.txt")));
         Assert.Null(UpdateCheck.ReadRelease(Release("v2.9.0", state: "starter")));
         Assert.Null(UpdateCheck.ReadRelease("""{ "message": "Not Found" }"""));
@@ -95,6 +95,8 @@ public class UpdateCheckTests
     {
         Assert.True(AppSettings.Parse("{}", out _).NotifyUpdates);
         Assert.False(AppSettings.Parse("""{ "notifyUpdates": false }""", out _).NotifyUpdates);
+        Assert.True(AppSettings.Parse("{}", out _).AutoUpdate);
+        Assert.False(AppSettings.Parse("""{ "autoUpdate": false }""", out _).AutoUpdate);
     }
 
     [Fact]
@@ -108,7 +110,7 @@ public class UpdateCheckTests
             Assert.False(item.Available);
             TrayIcon.SetUpdate(items, "2.9.0");
             Assert.True(item.Available);
-            Assert.Equal("Baixar a versão 2.9.0", item.Text);
+            Assert.Equal("Atualizar para a 2.9.0", item.Text);
             item.PerformClick();
             Assert.Equal(["update"], ran);
             TrayIcon.SetUpdate(items, null);
@@ -137,7 +139,7 @@ public class UpdateCheckTests
                         Assert.Equal(version is not null, update is not null);
                         if (update is not null)
                         {
-                            Assert.Contains("Baixar a versão 2.9.0", SettingsTests.FindAll<TextBlock>(update).Select(t => t.Text));
+                            Assert.Contains("Atualizar para a 2.9.0", SettingsTests.FindAll<TextBlock>(update).Select(t => t.Text));
                             EditorWindowTests.SaveWindow(window, "recentes-versao-nova.png");
                         }
                     }
@@ -179,7 +181,7 @@ public class UpdateCheckTests
                 answer.SetResult(Release("v2.9.0"));
                 EditorWindowTests.Pump();
                 Assert.True(button.IsEnabled);
-                Assert.Equal("Baixar", button.Content);
+                Assert.Equal("Atualizar", button.Content);
                 Assert.Contains("A versão 2.9.0 está disponível.", Texts());
                 button.BringIntoView();
                 EditorWindowTests.Pump();
@@ -187,6 +189,13 @@ public class UpdateCheckTests
 
                 button.RaiseEvent(new System.Windows.RoutedEventArgs(ButtonBase.ClickEvent));
                 Assert.Equal(1, downloads);
+
+                // O andamento aparece na mesma linha, e o botão espera.
+                updates.Activity = "Baixando a versão 2.9.0… 40%";
+                Assert.Contains("Baixando a versão 2.9.0… 40%", Texts());
+                Assert.False(button.IsEnabled);
+                updates.Activity = null;
+                Assert.True(button.IsEnabled);
             }
             finally
             {

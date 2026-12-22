@@ -325,13 +325,16 @@ Lembrete: se outro programa já usa o PrtSc, os atalhos do Visor são Ctrl+Shift
 - [ ] Feche e abra de novo: o quadro volta igual, na mesma posição. **☰ → Novo quadro** começa outro; **Abrir quadro…** volta ao anterior (pasta Quadros).
 - [ ] **Copiar** e cole no WhatsApp ou no Paint; **Exportar** grava um PNG.
 
-## 12. Aviso de versão nova
+## 12. Versão nova
 
 - [ ] Configurações → Sistema: a linha **"Versão …"** diz a versão instalada; **"Procurar agora"** responde em poucos segundos.
 - [ ] Com a internet desligada, "Procurar agora" diz que não deu para falar com o GitHub, e nada mais aparece.
-- [ ] Com uma versão mais nova em Releases: o balão aparece uma vez perto do relógio (até um minuto depois de abrir, ou no dia seguinte), e clicar nele abre a página no navegador.
-- [ ] O menu da bandeja e a lateral das capturas recentes mostram **"Baixar a versão …"** até atualizar; depois de instalar a nova, somem.
-- [ ] Desligar **"Avisar quando houver versão nova"** tira os dois.
+- [ ] Com uma versão mais nova em Releases e **"Atualizar sozinho"**: deixe o PC parado alguns minutos, sem janela do Visor aberta; ao voltar, o Visor está na versão nova e o balão "Visor atualizado" apareceu.
+- [ ] Com **"Só avisar"**: o balão aparece uma vez perto do relógio, e clicar nele baixa, instala e reabre o Visor.
+- [ ] Com uma edição não salva aberta, pedir a atualização pergunta antes se salva; **Cancelar** adia a atualização.
+- [ ] Um atalho que você apagou (Menu Iniciar, "Enviar para") não volta depois de atualizar.
+- [ ] O menu da bandeja e a lateral das capturas recentes mostram **"Atualizar para a …"** até atualizar; depois, somem.
+- [ ] Escolher **"Nada"** em "Quando houver versão nova" tira os dois.
 
 ## Impressões gerais
 

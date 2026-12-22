@@ -83,6 +83,9 @@ Filename: "{app}\Visor.exe"; Description: "Abrir o Visor agora"; Flags: nowait p
 Type: filesandordirs; Name: "{app}\dados"
 
 [Code]
+var
+  PastaDoVisor: String;
+
 function VisorAberto(): Boolean;
 begin
   Result := CheckForMutexes('Local\Visor-' + GetUserNameString());
@@ -139,6 +142,7 @@ end;
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
   Result := '';
+  PastaDoVisor := ExpandConstant('{app}');
   { Só ao atualizar: o Visor desta pasta precisa fechar para os arquivos dele ficarem livres. }
   if FileExists(ExpandConstant('{app}\Visor.exe')) and not FecharVisor() then
     Result := 'O Visor continua aberto (talvez perguntando se salva uma edição). Feche o Visor e tente de novo.'
@@ -158,6 +162,17 @@ begin
     end;
     DelTree(PastaAntiga(), True, True, True);
   end;
+end;
+
+{ A atualização pelo próprio Visor (desde a 2.12.0) roda em silêncio, com /REABRIR=1, e o [Run] fica de fora. Abrir aqui, e
+  não no [Run], devolve o Visor também quando a instalação para no meio depois de fechar o que estava aberto. }
+procedure DeinitializeSetup();
+var
+  Codigo: Integer;
+begin
+  if (ExpandConstant('{param:REABRIR|0}') = '1') and (PastaDoVisor <> '')
+    and FileExists(PastaDoVisor + '\Visor.exe') and not VisorAberto() then
+    Exec(PastaDoVisor + '\Visor.exe', '', PastaDoVisor, SW_SHOWNORMAL, ewNoWait, Codigo);
 end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);

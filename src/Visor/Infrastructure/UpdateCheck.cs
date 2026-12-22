@@ -4,9 +4,8 @@ using System.Text.Json;
 namespace Visor.Infrastructure;
 
 /// <summary>
-/// Diz se há uma versão mais nova do app em Releases, no GitHub. É a única vez em que o Visor usa a internet: um GET
-/// por dia, sem nada da pessoa nem do PC (nem a versão instalada). Só avisa: quem baixa e instala é a pessoa.
-/// Quando perguntar e onde mostrar ficam no App; o que já se sabe mora no state.json, e o aviso aparece ao abrir
+/// Diz se há uma versão mais nova do app em Releases, no GitHub: um GET por dia, sem nada da pessoa nem do PC (nem a
+/// versão instalada). Fora isto, o Visor só usa a internet para baixar o instalador (<see cref="Updater"/>). Quando perguntar e onde mostrar ficam no App; o que já se sabe mora no state.json, e o aviso aparece ao abrir
 /// sem perguntar de novo.
 /// </summary>
 /// <param name="state">Guarda a última versão vista, quando foi a pergunta e qual versão já foi avisada.</param>
@@ -21,6 +20,12 @@ internal sealed class UpdateCheck(AppState state, Action save, Version current, 
     // Rascunhos e versões de teste não entram no "latest".
     private const string LatestRelease = "https://api.github.com/repos/hiqlixo/visor/releases/latest";
 
+    /// <summary>Só se baixa daqui, diga o que disser a resposta.</summary>
+    private const string DownloadPrefix = "https://github.com/hiqlixo/visor/releases/download/";
+
+    /// <summary>O instalador tem ~55 MB; muito mais que isso não é ele.</summary>
+    private const long MaxInstallerBytes = 500L * 1024 * 1024;
+
     private const string InstallerSuffix = "-instalador.exe";
 
     private static readonly TimeSpan Every = TimeSpan.FromDays(1);
@@ -32,13 +37,29 @@ internal sealed class UpdateCheck(AppState state, Action save, Version current, 
     {
     }
 
-    /// <summary>Uma pergunta terminou, com ou sem versão nova.</summary>
-    public event Action? Checked;
+    /// <summary>Uma pergunta terminou, com ou sem versão nova, ou mudou o que está sendo feito (<see cref="Activity"/>).</summary>
+    public event Action? Changed;
+
+    /// <summary>O que está sendo feito com a versão nova ("Baixando… 40%"); null = nada. O App põe, as configurações mostram.</summary>
+    public string? Activity
+    {
+        get;
+        set
+        {
+            if (field == value)
+                return;
+            field = value;
+            Changed?.Invoke();
+        }
+    }
 
     public string Current => _current.ToString();
 
     /// <summary>A versão mais nova que a deste app ("2.9.0"); null se não há, ou se ainda não se sabe.</summary>
     public string? Available => Parse(state.UpdateLatest) is { } latest && latest > _current ? latest.ToString() : null;
+
+    /// <summary>O instalador da versão nova; null se não há versão nova ou se não há como conferir o arquivo dela.</summary>
+    public UpdatePackage? Package => state.UpdatePackage is { } package && package.Version == Available ? package : null;
 
     /// <summary>A versão nova ainda não foi avisada na bandeja (cada versão avisa uma vez só).</summary>
     public bool ShouldNotify => Available is { } version && version != state.UpdateNotified;
@@ -63,7 +84,10 @@ internal sealed class UpdateCheck(AppState state, Action save, Version current, 
         {
             // Uma versão sem o instalador (ainda subindo) não tem o que baixar: fica como estava até a próxima vez.
             if (ReadRelease(await fetch()) is { } latest)
-                state.UpdateLatest = latest.ToString();
+            {
+                state.UpdateLatest = latest.Version.ToString();
+                state.UpdatePackage = latest.Package;
+            }
             state.UpdateCheckedAt = DateTime.UtcNow;
             save();
             Log.Info($"Versão mais nova conhecida: {(state.UpdateLatest.Length > 0 ? state.UpdateLatest : "nenhuma")} (esta é a {Current})");
@@ -73,12 +97,12 @@ internal sealed class UpdateCheck(AppState state, Action save, Version current, 
             Log.Warn($"Não consegui procurar versão nova: {ex.Message}");
             return false;
         }
-        Checked?.Invoke();
+        Changed?.Invoke();
         return true;
     }
 
     /// <summary>A versão da resposta do GitHub, se ela tem o instalador pronto para baixar.</summary>
-    internal static Version? ReadRelease(string json)
+    internal static (Version Version, UpdatePackage? Package)? ReadRelease(string json)
     {
         using var document = JsonDocument.Parse(json);
         var release = document.RootElement;
@@ -86,9 +110,27 @@ internal sealed class UpdateCheck(AppState state, Action save, Version current, 
             || !release.TryGetProperty("tag_name", out var tag) || tag.ValueKind != JsonValueKind.String
             || !release.TryGetProperty("assets", out var assets) || assets.ValueKind != JsonValueKind.Array)
             return null;
-        var ready = assets.EnumerateArray().Any(a => Text(a, "state") == "uploaded"
-            && Text(a, "name")?.EndsWith(InstallerSuffix, StringComparison.OrdinalIgnoreCase) == true);
-        return ready ? Parse(tag.GetString()) : null;
+        if (Parse(tag.GetString()) is not { } version)
+            return null;
+        foreach (var asset in assets.EnumerateArray())
+        {
+            if (Text(asset, "state") == "uploaded" && Text(asset, "name")?.EndsWith(InstallerSuffix, StringComparison.OrdinalIgnoreCase) == true)
+                return (version, ReadPackage(asset, version));
+        }
+        return null;
+    }
+
+    /// <summary>De onde baixar e como conferir; null se falta algo ou não é o que se espera (aí a pessoa baixa pela página).</summary>
+    private static UpdatePackage? ReadPackage(JsonElement asset, Version version)
+    {
+        const string algorithm = "sha256:";
+        if (Text(asset, "browser_download_url") is not { } url || !url.StartsWith(DownloadPrefix, StringComparison.Ordinal)
+            || Text(asset, "digest") is not { } digest || !digest.StartsWith(algorithm, StringComparison.Ordinal)
+            || !asset.TryGetProperty("size", out var value) || value.ValueKind != JsonValueKind.Number
+            || !value.TryGetInt64(out var size) || size is <= 0 or > MaxInstallerBytes)
+            return null;
+        var hash = digest[algorithm.Length..];
+        return hash.Length == 64 && hash.All(char.IsAsciiHexDigit) ? new UpdatePackage(version.ToString(), url, size, hash) : null;
     }
 
     private static string? Text(JsonElement item, string name) =>

@@ -24,8 +24,6 @@ public partial class App : Application
     private Preview.ExplorerSpace? _explorerSpace;
     private Ink.ScreenInk? _ink;
     private System.Windows.Threading.DispatcherTimer? _inkSave;
-    private UpdateCheck? _updates;
-    private DispatcherTimer? _updateTimer;
     private string? _appliedJson;     // as configurações como foram lidas ou gravadas por último
     private DateTime? _settingsStamp; // e a data do settings.json naquele momento (mudou = editado à mão)
 
@@ -266,9 +264,12 @@ public partial class App : Application
                     ReloadSettings();
                 SettingsWindow.Open(_settings, new SettingsHost(ApplySettings, () => _hotkeys!.UnregisterAll(),
                     Autostart.IsInstalledCopy, OpenInNotepad, Output.CaptureOutput.OpenFolder,
-                    _updates, () => OpenPath(UpdateCheck.DownloadPage)));
+                    _updates, () => HandleCommand(MenuCommands.Update.Command)));
                 break;
             case "update":
+                _ = UpdateNowAsync();
+                break;
+            case "downloads":
                 OpenPath(UpdateCheck.DownloadPage);
                 break;
             case "reload":
@@ -549,47 +550,6 @@ public partial class App : Application
         var refused = RegisterHotkeys(alwaysWarn: false, quiet: true);
         ApplyAutostart();
         return refused;
-    }
-
-    /// <summary>
-    /// O aviso de versão nova. O que já se sabe (state.json) aparece no menu ao abrir; a pergunta ao GitHub é uma por
-    /// dia, a primeira um minuto depois de abrir, e só na cópia instalada. O relógio bate de hora em hora porque o PC
-    /// dorme e pode estar sem internet na hora certa.
-    /// </summary>
-    private void StartUpdateChecks()
-    {
-        _updates = new UpdateCheck(_state, _state.Save);
-        _updates.Checked += ShowUpdate;
-        ShowUpdate();
-        if (!Autostart.IsInstalledCopy)
-            return;
-        _updateTimer = new DispatcherTimer { Interval = TimeSpan.FromMinutes(1) };
-        _updateTimer.Tick += async (_, _) =>
-        {
-            _updateTimer.Interval = TimeSpan.FromHours(1);
-            if (_settings.NotifyUpdates && _updates.IsDue(DateTime.UtcNow))
-                await _updates.CheckAsync();
-            NotifyUpdate();
-        };
-        _updateTimer.Start();
-    }
-
-    /// <summary>O item do menu da bandeja e o da lateral das recentes, enquanto houver versão nova.</summary>
-    private void ShowUpdate()
-    {
-        var version = _settings.NotifyUpdates ? _updates!.Available : null;
-        _tray!.SetUpdate(version);
-        Output.RecentWindow.UpdateVersion = version;
-    }
-
-    /// <summary>O balão, uma vez por versão. No meio de um jogo ou de uma gravação (sairia nela), espera a próxima hora.</summary>
-    private void NotifyUpdate()
-    {
-        if (!_settings.NotifyUpdates || !_updates!.ShouldNotify
-            || Recording.ScreenRecording.Current is not null || Capture.DisplayState.IsFullScreenGame())
-            return;
-        _tray!.NotifyUpdate(_updates.Available!, _updates.Current);
-        _updates.MarkNotified();
     }
 
     private void OpenEditor(string path)
