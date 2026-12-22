@@ -8,7 +8,17 @@ Lembrete: se outro programa já usa o PrtSc, os atalhos do Visor são Ctrl+Shift
 
 ---
 
-## ⭐ Novidades de 22/12: tabelas e busca (versão 2.10.0; teste estas primeiro)
+## ⭐ Novidades de 22/12: vídeo com som (versão 2.11.0; teste estas primeiro)
+
+- [ ] Abra um jogo ou um vídeo com som e grave com **Shift+PrtSc**. O painel tem o botão do **alto-falante**, e o MP4 sai com o som, junto com a imagem (repare em falas e tiros).
+- [ ] No meio da gravação, clique no **alto-falante**: dali em diante fica sem som; clique de novo e ele volta.
+- [ ] **Pausar** e continuar: o trecho parado fica de fora também do som, e a imagem e o som continuam juntos depois.
+- [ ] Grave com o som parado no começo (só comece o vídeo depois de uns 5 s): o som entra na hora certa.
+- [ ] Ligue ou desligue o **fone** no meio da gravação: o som continua, agora pelo aparelho novo.
+- [ ] Configurações → Gravar a tela → **Gravar o microfone**: a sua voz sai junto com o som do computador.
+- [ ] Desligue as duas opções: o vídeo sai sem som, e o painel não tem o alto-falante. O GIF nunca tem.
+
+## ⭐ Novidades de 22/12: tabelas e busca (versão 2.10.0)
 
 - [ ] **Ctrl+Shift+4**, aperte **T** (a dica no pé da tela muda para tabela) e selecione uma tabela de um site ou PDF. Cole no **Excel**: cada coluna na sua célula. Cole no Word: sai uma tabela.
 - [ ] No editor, **Ctrl+Shift+T** e arraste sobre uma tabela: mesmo resultado. Num texto sem colunas, ele avisa e copia como texto.
@@ -76,7 +86,7 @@ Lembrete: se outro programa já usa o PrtSc, os atalhos do Visor são Ctrl+Shift
 
 - [ ] **Ctrl+Shift+PrtSc** (ou bandeja → "Gravar GIF"): selecione uma área (clique numa janela, arraste, ou Enter para a tela). Aparece uma moldura vermelha em volta e o painel embaixo com o tempo e o tamanho. Mexa em alguma coisa (abra um menu, digite, role) e clique em **Parar**: a miniatura mostra o primeiro quadro, e o GIF está na pasta das capturas.
 - [ ] **Colar:** depois de parar, Ctrl+V no WhatsApp Web, no Discord ou numa pasta do Explorer: vai o arquivo, e o GIF continua animado.
-- [ ] **Shift+PrtSc** (ou "Gravar vídeo (MP4)"): grave uns 20 s de um vídeo do YouTube ou de rolagem rápida. Abra o MP4 pelo clique na miniatura (abre no programa padrão): cores certas, de pé, sem engasgos, sem som.
+- [ ] **Shift+PrtSc** (ou "Gravar vídeo (MP4)"): grave uns 20 s de um vídeo do YouTube ou de rolagem rápida. Abra o MP4 pelo clique na miniatura (abre no programa padrão): cores certas, de pé, sem engasgos (o som é da 2.11.0, no começo deste roteiro).
 - [ ] **O atalho de novo** durante a gravação para e salva; **Cancelar** não deixa arquivo nenhum.
 - [ ] **Pausar:** a moldura e o ponto ficam amarelos; o tempo parado não entra no arquivo.
 - [ ] A moldura vermelha e o painel **não** aparecem no arquivo, mesmo com a área na tela inteira. O ponteiro do mouse aparece (Configurações → Gravar a tela → desligar o ponteiro tira).

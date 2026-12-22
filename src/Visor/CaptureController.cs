@@ -248,7 +248,7 @@ internal sealed class CaptureController(AppSettings settings, AppState state, Tr
     /// </summary>
     private async Task RecordAsync(RecordingFormat format)
     {
-        var what = format == RecordingFormat.Gif ? "o GIF" : "o vídeo";
+        var what = format == RecordingFormat.Gif ? "o GIF" : Settings.RecordSound || Settings.RecordMicrophone ? "o vídeo com som" : "o vídeo";
         var hint = $"Selecione a área para gravar {what}   ·   Clique: janela   ·   Enter: tela   ·   Esc: cancelar";
         if (await SelectAsync(SelectionMode.Area, hint) is not (var snapshot, var result) || HandleQuickResult(result))
             return;
@@ -266,7 +266,7 @@ internal sealed class CaptureController(AppSettings settings, AppState state, Tr
             ? CaptureFolders.For(settings.SaveFolder, DateTime.Now, settings.MonthFolders)
             : TempCaptures.Folder;
         var fps = format == RecordingFormat.Gif ? settings.RecordGifFps : settings.RecordVideoFps;
-        var options = new RecordingOptions(format, fps, settings.RecordCursor, folder, CaptureOutput.NewName(_program));
+        var options = new RecordingOptions(format, fps, settings.RecordCursor, folder, CaptureOutput.NewName(_program), settings.RecordSound, settings.RecordMicrophone);
         if (await ScreenRecording.RunAsync(region, options) is not { } recording)
             return;
 
@@ -290,6 +290,8 @@ internal sealed class CaptureController(AppSettings settings, AppState state, Tr
             System.Media.SystemSounds.Asterisk.Play();
         if (copyProblem is not null)
             tray.ShowError("A gravação não foi copiada", $"{copyProblem} O arquivo está em {recording.Path}.");
+        else if (recording.SoundProblem is { } problem)
+            tray.ShowError(recording.HasSound ? "Faltou parte do som na gravação" : "A gravação saiu sem som", problem);
     }
 
     /// <summary>Congela a tela e abre a seleção; null se cancelada.</summary>

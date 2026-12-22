@@ -19,24 +19,34 @@ internal enum RecordingFormat
 
 /// <param name="Folder">Onde o arquivo fica (a pasta das capturas, ou a temporária se salvar está desligado).</param>
 /// <param name="Name">O nome sem extensão (o modelo das configurações).</param>
-internal sealed record RecordingOptions(RecordingFormat Format, int Fps, bool Cursor, string Folder, string Name)
+/// <param name="ComputerSound">Só no MP4: grava o que sai na saída de som padrão.</param>
+/// <param name="Microphone">Só no MP4: grava o microfone padrão, na mesma trilha.</param>
+internal sealed record RecordingOptions(RecordingFormat Format, int Fps, bool Cursor, string Folder, string Name,
+    bool ComputerSound = false, bool Microphone = false)
 {
     public string Extension => Format == RecordingFormat.Gif ? ".gif" : ".mp4";
 }
 
 /// <param name="Poster">O primeiro quadro (para a miniatura).</param>
-internal sealed record RecordingResult(string Path, BitmapSource Poster, TimeSpan Duration, long Bytes, int Frames);
+/// <param name="HasSound">O arquivo tem a trilha de som.</param>
+/// <param name="SoundProblem">O que faltou do som pedido, para avisar a pessoa; null se veio tudo.</param>
+internal sealed record RecordingResult(string Path, BitmapSource Poster, TimeSpan Duration, long Bytes, int Frames,
+    bool HasSound = false, string? SoundProblem = null);
 
 /// <summary>
 /// Grava uma região da tela em GIF ou MP4. Duas threads: a de captura copia a região no ritmo pedido (relógio do
 /// Windows a 1 ms enquanto dura) e a de gravação codifica. Entre elas, poucos quadros reaproveitados: se a gravação
 /// atrasar (GIF grande, vídeo que muda inteiro), a captura pula o quadro, e o tempo dos seguintes continua certo
-/// (cada quadro leva o instante em que foi copiado). Moldura vermelha por fora da região e painel com o tempo,
+/// (cada quadro leva o instante em que foi copiado). O vídeo com som tem uma terceira, que lê o som e o manda para a de
+/// gravação já na posição certa (<see cref="SoundCapture"/>). Moldura vermelha por fora da região e painel com o tempo,
 /// Pausar, Parar e Cancelar; os dois ficam fora da gravação. O atalho de novo também para.
 /// </summary>
 internal sealed class ScreenRecording
 {
     private const int PoolSize = 4;
+
+    /// <summary>O som sai para o arquivo com este atraso, para dar tempo de tudo daquele instante chegar.</summary>
+    private static readonly TimeSpan SoundDelay = TimeSpan.FromMilliseconds(300);
 
     private static readonly Color Recording = Color.FromRgb(0xEF, 0x44, 0x44);
     private static readonly Color Paused = Color.FromRgb(0xF5, 0x9E, 0x0B);
@@ -45,12 +55,15 @@ internal sealed class ScreenRecording
     private readonly RecordingOptions _options;
     private readonly string _partial;
     private readonly Stopwatch _clock = new();
-    private readonly BlockingCollection<(byte[] Pixels, TimeSpan Time)> _frames = [];
+    private readonly BlockingCollection<Work> _work = []; // quadros e som, na ordem em que vão para o arquivo
     private readonly ConcurrentBag<byte[]> _free = [];
     private readonly TaskCompletionSource<bool> _ended = new(TaskCreationOptions.RunContinuationsAsynchronously); // true = parar e salvar; false = cancelar
     private readonly TaskCompletionSource<(int Width, int Height)> _ready = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly TaskCompletionSource _started = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private IFrameWriter? _writer;
+    private SoundCapture? _sound;
+    private string? _soundProblem;
+    private long _clockStart; // o instante em que o relógio começou, nas unidades do som
     private Window? _frame;
     private RecordingPanel? _panel;
     private DispatcherTimer? _ticker;
@@ -66,6 +79,9 @@ internal sealed class ScreenRecording
     private TimeSpan _pausedAt;
     private TimeSpan _end;
     private Exception? _error;
+
+    /// <summary>Um quadro (com o tempo dele) ou um pedaço de som.</summary>
+    private readonly record struct Work(byte[]? Pixels, TimeSpan Time, short[]? Sound);
 
     private ScreenRecording(PixelRect region, RecordingOptions options)
     {
@@ -131,6 +147,16 @@ internal sealed class ScreenRecording
         Log.Info(_paused ? "Gravação pausada" : "Gravação continuada");
     }
 
+    /// <summary>Tira ou devolve o som daqui em diante; sem som na gravação, não faz nada.</summary>
+    public void ToggleSound()
+    {
+        if (_stopping || _sound is not { } sound)
+            return;
+        sound.Muted = !sound.Muted;
+        _panel?.SetMuted(sound.Muted);
+        Log.Info(sound.Muted ? "Som da gravação desligado" : "Som da gravação ligado");
+    }
+
     /// <summary>O tempo do vídeo agora (sem as pausas).</summary>
     private TimeSpan Elapsed => (_paused ? _pausedAt : _clock.Elapsed) - TimeSpan.FromTicks(Interlocked.Read(ref _pausedTicks));
 
@@ -160,11 +186,19 @@ internal sealed class ScreenRecording
         {
             // O desenho na tela sai da captura e entra pelo FrameGrabber (nunca dobrado nem faltando).
             Ink.ScreenInk.Current?.BeginCapture();
+            _clockStart = SoundCapture.Instant(Stopwatch.GetTimestamp());
             _clock.Start();
             _started.TrySetResult();
             var capturing = new Thread(CaptureLoop) { IsBackground = true, Name = "Visor captura", Priority = ThreadPriority.AboveNormal };
             capturing.Start();
-            Log.Info($"Gravação {_options.Format} iniciada em {_region} ({_width}x{_height}, {_options.Fps} quadros/s)");
+            Thread? listening = null;
+            if (_sound is { } sound)
+            {
+                listening = new Thread(() => SoundLoop(sound)) { IsBackground = true, Name = "Visor som", Priority = ThreadPriority.AboveNormal };
+                listening.SetApartmentState(ApartmentState.MTA);
+                listening.Start();
+            }
+            Log.Info($"Gravação {_options.Format} iniciada em {_region} ({_width}x{_height}, {_options.Fps} quadros/s{(_sound is null ? "" : ", com som")})");
 
             save = await _ended.Task;
             _end = Elapsed;
@@ -174,6 +208,8 @@ internal sealed class ScreenRecording
             await Task.Run(() =>
             {
                 capturing.Join();
+                listening?.Join();
+                _work.CompleteAdding();
                 writing.Join();
             });
         }
@@ -200,16 +236,17 @@ internal sealed class ScreenRecording
         poster.Freeze();
         var frames = (_writer as GifWriter)?.Frames ?? 0;
         Log.Info($"Gravação concluída: {path}, {_end.TotalSeconds:0.0} s, {bytes / 1024} KB, {_dropped} quadros pulados");
-        return new RecordingResult(path, poster, _end, bytes, frames);
+        return new RecordingResult(path, poster, _end, bytes, frames, _sound is not null, _soundProblem);
     }
 
     private void ShowWindows()
     {
         var monitor = Displays.At(Displays.GetAll(), _region.X + _region.Width / 2, _region.Y + _region.Height / 2);
-        var panel = new RecordingPanel(_options.Format == RecordingFormat.Gif ? "GIF" : "MP4");
+        var panel = new RecordingPanel(_options.Format == RecordingFormat.Gif ? "GIF" : "MP4", _sound is not null);
         panel.StopRequested += Stop;
         panel.CancelRequested += Cancel;
         panel.PauseRequested += TogglePause;
+        panel.SoundRequested += ToggleSound;
         panel.Loaded += (_, _) => RegionFrame.PlaceNear(panel, _region, monitor);
         _frame = RegionFrame.Create(_region, monitor, Recording);
         _panel = panel;
@@ -225,10 +262,19 @@ internal sealed class ScreenRecording
     {
         try
         {
-            _writer = CreateWriter(out var width, out var height);
+            if (_options.Format == RecordingFormat.Mp4)
+                _sound = SoundCapture.Open(_options.ComputerSound, _options.Microphone, out _soundProblem);
+            _writer = CreateWriter();
+            if (_sound is not null && _writer is not Mp4Writer { HasSound: true })
+            {
+                _sound.Dispose();
+                _sound = null;
+                _soundProblem = "O Windows não conseguiu abrir o codificador de som (AAC).";
+            }
         }
         catch (Exception ex)
         {
+            _sound?.Dispose();
             Log.Error($"Não deu para começar a gravação {_options.Format}", ex);
             _ready.TrySetException(ex);
             return;
@@ -236,14 +282,19 @@ internal sealed class ScreenRecording
         _ready.TrySetResult((_writer.Width, _writer.Height));
         try
         {
-            foreach (var (pixels, time) in _frames.GetConsumingEnumerable())
+            foreach (var (pixels, time, sound) in _work.GetConsumingEnumerable())
             {
                 if (_error is null)
                 {
                     try
                     {
-                        _poster ??= (byte[])pixels.Clone();
-                        _writer.Add(pixels, time);
+                        if (sound is not null)
+                            ((Mp4Writer)_writer).AddSound(sound);
+                        if (pixels is not null)
+                        {
+                            _poster ??= (byte[])pixels.Clone();
+                            _writer.Add(pixels, time);
+                        }
                     }
                     catch (Exception ex)
                     {
@@ -252,7 +303,8 @@ internal sealed class ScreenRecording
                         Stop();
                     }
                 }
-                _free.Add(pixels);
+                if (pixels is not null)
+                    _free.Add(pixels);
             }
             if (_error is null && _poster is not null)
                 _writer.Finish(_end);
@@ -277,26 +329,26 @@ internal sealed class ScreenRecording
         }
     }
 
-    private IFrameWriter CreateWriter(out int width, out int height)
+    private IFrameWriter CreateWriter()
     {
         if (_options.Format == RecordingFormat.Gif)
-        {
-            (width, height) = (_region.Width, _region.Height);
-            return new GifWriter(new FileStream(_partial, FileMode.Create, FileAccess.Write, FileShare.Read, 1 << 16), width, height);
-        }
+            return new GifWriter(new FileStream(_partial, FileMode.Create, FileAccess.Write, FileShare.Read, 1 << 16), _region.Width, _region.Height);
         // O H.264 do Windows tem limite de tamanho; a região maior (vários monitores) é reduzida. Se o codificador recusar
-        // um tamanho, tenta o seguinte, menor.
+        // um tamanho, tenta o seguinte, menor. Se nenhum abrir com som, o vídeo sai sem ele.
         Exception? last = null;
-        foreach (var (w, h) in VideoSizes(_region.Width, _region.Height))
+        var sizes = VideoSizes(_region.Width, _region.Height);
+        var attempts = sizes.Select(s => (s.Width, s.Height, Sound: false));
+        if (_sound is not null)
+            attempts = sizes.Select(s => (s.Width, s.Height, Sound: true)).Concat(attempts);
+        foreach (var (w, h, sound) in attempts)
         {
             try
             {
-                (width, height) = (w, h);
-                return new Mp4Writer(_partial, w, h, _options.Fps);
+                return new Mp4Writer(_partial, w, h, _options.Fps, sound: sound);
             }
             catch (Exception ex)
             {
-                Log.Warn($"O codificador de vídeo recusou {w}x{h}: {ex.Message}");
+                Log.Warn($"O codificador de vídeo recusou {w}x{h}{(sound ? " com som" : "")}: {ex.Message}");
                 last = ex;
                 DeletePartial();
             }
@@ -369,7 +421,7 @@ internal sealed class ScreenRecording
                     _free.Add(buffer);
                     continue;
                 }
-                _frames.Add((buffer, time));
+                _work.Add(new Work(buffer, time, null));
             }
         }
         catch (Exception ex)
@@ -378,10 +430,47 @@ internal sealed class ScreenRecording
             _error ??= ex;
             Stop();
         }
+    }
+
+    /// <summary>A thread do som: lê o que tocou e manda para a de gravação, com silêncio onde nada tocou.</summary>
+    private void SoundLoop(SoundCapture sound)
+    {
+        void Send(TimeSpan until)
+        {
+            if (sound.Take(SoundMixer.Frames(until)) is { } pcm)
+                _work.Add(new Work(null, default, pcm));
+        }
+        try
+        {
+            sound.Start();
+            while (!_stopping)
+            {
+                Thread.Sleep(20);
+                sound.Read(SoundPosition);
+                Send(Elapsed - SoundDelay);
+            }
+            Thread.Sleep(50); // o som do último instante ainda está chegando
+            sound.Read(SoundPosition);
+            Send(_end);
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Falha no som da gravação", ex);
+            _soundProblem ??= "O som parou no meio da gravação.";
+        }
         finally
         {
-            _frames.CompleteAdding();
+            sound.Dispose();
         }
+    }
+
+    /// <summary>A posição, no som do vídeo, de um instante do relógio do Windows; null se ele caiu numa pausa.</summary>
+    private long? SoundPosition(long instant)
+    {
+        var at = TimeSpan.FromTicks(instant - _clockStart);
+        if (_paused && at > _pausedAt)
+            return null;
+        return SoundMixer.Frames(at - TimeSpan.FromTicks(Interlocked.Read(ref _pausedTicks)));
     }
 
     private string UniquePath()

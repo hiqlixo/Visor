@@ -227,8 +227,12 @@ internal sealed class SettingsWindow : DarkDialog
             "Mais quadros deixam o movimento mais liso e o arquivo maior. 15 serve para mostrar cliques e menus.",
             MakeChoice([.. GifRates.Select(r => $"{r}")], Nearest(GifRates, settings.RecordGifFps), i => Change(s => s.RecordGifFps = GifRates[i]))));
         page.Children.Add(Row("Quadros por segundo do vídeo",
-            "O vídeo sai em MP4 (H.264), sem som, e abre em qualquer celular ou navegador. 60 é para jogos e animações.",
+            "O vídeo sai em MP4 (H.264) e abre em qualquer celular ou navegador. 60 é para jogos e animações.",
             MakeChoice([.. VideoRates.Select(r => $"{r}")], Nearest(VideoRates, settings.RecordVideoFps), i => Change(s => s.RecordVideoFps = VideoRates[i]))));
+        page.Children.Add(Row("Gravar o som do computador", "Só no vídeo: o que sai na caixa de som ou no fone (jogo, vídeo, chamada). No painel da gravação, o botão do alto-falante tira e devolve o som.",
+            Switch(settings.RecordSound, on => Change(s => s.RecordSound = on))));
+        page.Children.Add(Row("Gravar o microfone", "Só no vídeo: a sua voz junto com o som do computador. Usa o microfone padrão do Windows, e só durante a gravação. Um fone Bluetooth perde qualidade enquanto o microfone dele está ligado.",
+            Switch(settings.RecordMicrophone, on => Change(s => s.RecordMicrophone = on))));
         page.Children.Add(Row("Mostrar o ponteiro do mouse na gravação", "Desligado, só o que está na tela, sem o ponteiro.",
             Switch(settings.RecordCursor, on => Change(s => s.RecordCursor = on))));
 
