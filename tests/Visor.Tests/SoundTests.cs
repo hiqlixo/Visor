@@ -223,11 +223,14 @@ public class SoundTests(ITestOutputHelper output)
         });
         Assert.True(result.HasSound, result.SoundProblem);
         var (rate, left) = sound!.Value;
-        var peak = left.Max(s => Math.Abs((int)s));
-        output.WriteLine($"pico {peak}");
-        Assert.True(peak > 50, $"não gravou o apito (pico {peak})");
-        var start = Array.FindIndex(left, s => Math.Abs((int)s) > peak / 2) / (double)rate;
-        var end = Array.FindLastIndex(left, s => Math.Abs((int)s) > peak / 2) / (double)rate;
+        // Só a frequência do apito, em janelas de 10 ms: o PC pode estar tocando outra coisa ao mesmo tempo.
+        var window = rate / 100;
+        var strength = Enumerable.Range(0, left.Length / window).Select(i => ToneStrength(left.AsSpan(i * window, window), 1000, rate)).ToArray();
+        var peak = strength.Max();
+        output.WriteLine($"apito com amplitude de até {peak:0}");
+        Assert.True(peak > 50, $"não gravou o apito (amplitude {peak:0})");
+        var start = Array.FindIndex(strength, s => s > peak / 2) / 100.0;
+        var end = (Array.FindLastIndex(strength, s => s > peak / 2) + 1) / 100.0;
         output.WriteLine($"pedido em {asked.TotalSeconds:0.000} s, gravado de {start:0.000} a {end:0.000} s");
         Assert.InRange(start - asked.TotalSeconds, -0.05, 0.5); // o Windows leva um pouco para começar a tocar
         Assert.InRange(end - start, 0.35, 0.45);
@@ -307,6 +310,19 @@ public class SoundTests(ITestOutputHelper output)
             at = body + size + size % 2;
         }
         throw new InvalidDataException("WAV sem os blocos fmt e data");
+    }
+
+    /// <summary>A amplitude de uma frequência no trecho (uma linha da transformada de Fourier).</summary>
+    private static double ToneStrength(ReadOnlySpan<short> samples, double frequency, int rate)
+    {
+        double re = 0, im = 0;
+        for (var i = 0; i < samples.Length; i++)
+        {
+            var angle = 2 * Math.PI * frequency * i / rate;
+            re += samples[i] * Math.Cos(angle);
+            im += samples[i] * Math.Sin(angle);
+        }
+        return 2 * Math.Sqrt(re * re + im * im) / samples.Length;
     }
 
     private static byte[] Beep(double seconds, int frequency, int amplitude)
