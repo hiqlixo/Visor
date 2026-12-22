@@ -58,7 +58,7 @@ public partial class App : Application
         Log.Info($"{AppInfo.Name} {typeof(App).Assembly.GetName().Version?.ToString(3)} iniciando (pid {Environment.ProcessId}, .NET {Environment.Version}, {Environment.ProcessPath})");
         HookUnhandledExceptions();
 
-        _settings = AppSettings.Load(out var firstRun);
+        _settings = AppSettings.Load(out var firstRun, out var settingsProblem);
         RememberSettings();
         _state = AppState.Load();
         _ink = new Ink.ScreenInk();
@@ -97,6 +97,11 @@ public partial class App : Application
         _hotkeys = new HotkeyService();
         _hotkeys.Pressed += RunAction;
         RegisterHotkeys(alwaysWarn: firstRun);
+        if (settingsProblem is not null)
+            _tray.ShowError("Configurações com defeito", settingsProblem);
+        else if (_settings.CloseActionChanged)
+            _tray.ShowInfo("Fechar o editor agora também salva a captura",
+                "O arquivo fica como você editou, com o que você escondeu. Para voltar a só copiar: Configurações → Ao fechar o editor de uma captura.");
         _explorerSpace = new Preview.ExplorerSpace { Enabled = _settings.ExplorerPreview };
         // Nada de persistência sozinho ao abrir (a heurística dos antivírus olha justamente isso): o início com
         // o Windows só segue o atalho que existe, e o "Enviar para" é criado pelo instalador e pelo publicar.ps1.
@@ -119,6 +124,7 @@ public partial class App : Application
         else if (firstRun)
             _tray.ShowInfo($"O {AppInfo.Name} está na bandeja", "Ctrl+Shift+2 seleciona uma área; Ctrl+Shift+1 captura a tela inteira. Clique no ícone para ver as capturas recentes; com o botão direito, o menu.");
         Dispatcher.InvokeAsync(WarmUp, DispatcherPriority.ApplicationIdle);
+        Task.Run(() => Output.TempCaptures.Clean(Output.TempCaptures.Folder, DateTime.UtcNow));
     }
 
     /// <summary>
@@ -464,6 +470,9 @@ public partial class App : Application
         Selection.SelectionSession.SmartAreas = _settings.SmartSelection;
         if (_explorerSpace is not null)
             _explorerSpace.Enabled = _settings.ExplorerPreview;
+        // Busca pelo texto das capturas; desligada, o que foi lido é apagado.
+        Output.CaptureTextIndex.Language = _settings.OcrDictionary();
+        Output.CaptureTextIndex.Use(_settings.SearchCaptureText, Path.Combine(AppPaths.DataDir, "texto-capturas.json"), _settings.SaveFolder);
         // Reabrir capturas com as anotações editáveis; desligado, as edições guardadas são apagadas.
         var edits = Path.Combine(AppPaths.DataDir, "edicoes");
         EditSessions.Folder = _settings.KeepEdits ? edits : null;
@@ -624,7 +633,7 @@ public partial class App : Application
     private void ReloadSettings()
     {
         SettingsWindow.CloseIfOpen();
-        _settings = AppSettings.Load(out _);
+        _settings = AppSettings.Load(out _, out var problem);
         RememberSettings();
         ApplyEditorSettings();
         _controller!.Settings = _settings;
@@ -633,7 +642,10 @@ public partial class App : Application
         _hotkeys!.UnregisterAll();
         RegisterHotkeys(alwaysWarn: true);
         ApplyAutostart();
-        _tray.ShowInfo("Configurações recarregadas", "Atalhos, pasta e tempos atualizados.");
+        if (problem is not null)
+            _tray.ShowError("Configurações com defeito", problem);
+        else
+            _tray.ShowInfo("Configurações recarregadas", "Atalhos, pasta e tempos atualizados.");
     }
 
     /// <summary>Só mexe no atalho quando a escolha difere do que existe (nunca recria um atalho apagado ao abrir).</summary>

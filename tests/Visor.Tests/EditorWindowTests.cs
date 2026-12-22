@@ -61,7 +61,7 @@ public class EditorWindowTests
                 Press(Key.R);
                 Drag(85, 92, 560, 172);                                    // retângulo nas linhas 1 e 2
                 Press(Key.P);
-                Drag(95, 255, 545, 335);                                   // pixeliza as linhas 5 e 6
+                Drag(95, 255, 545, 335);                                   // tarja nas linhas 5 e 6
                 Press(Key.H);
                 Press(Key.D2);
                 Drag(95, 176, 545, 210);                                   // marca-texto amarelo na linha 3
@@ -78,7 +78,7 @@ public class EditorWindowTests
                 Drag(800, 315, 1150, 535);                                 // elipse azul no bloco laranja
 
                 Assert.Equal(
-                    [typeof(ArrowAnnotation), typeof(RectangleAnnotation), typeof(PixelateAnnotation), typeof(HighlightAnnotation), typeof(TextAnnotation), typeof(EllipseAnnotation)],
+                    [typeof(ArrowAnnotation), typeof(RectangleAnnotation), typeof(RedactAnnotation), typeof(HighlightAnnotation), typeof(TextAnnotation), typeof(EllipseAnnotation)],
                     document.Annotations.Select(a => a.GetType()));
                 Assert.Equal("Ver aqui", ((TextAnnotation)document.Annotations[4]).Text);
 

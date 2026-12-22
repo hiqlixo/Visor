@@ -40,13 +40,19 @@ internal sealed class DarkMessage : DarkDialog
     }
 
     /// <summary>Mostra a pergunta; o primeiro botão é o principal (Enter). Esc ou fechar devolvem <paramref name="cancel"/>.</summary>
-    public static MessageBoxResult Ask(Window owner, string title, string text, string? detail, MessageBoxResult cancel, params (string Label, MessageBoxResult Result)[] buttons) =>
+    public static MessageBoxResult Ask(Window? owner, string title, string text, string? detail, MessageBoxResult cancel, params (string Label, MessageBoxResult Result)[] buttons) =>
         Ask(owner, title, text, detail, cancel, destructive: false, buttons);
 
+    /// <param name="owner">null = sem janela do app aberta (um aviso de atalho global): no meio da tela e por cima das outras.</param>
     /// <param name="destructive">A ação apaga ou substitui algo: o Enter vai para o botão de cancelar.</param>
-    public static MessageBoxResult Ask(Window owner, string title, string text, string? detail, MessageBoxResult cancel, bool destructive, params (string Label, MessageBoxResult Result)[] buttons)
+    public static MessageBoxResult Ask(Window? owner, string title, string text, string? detail, MessageBoxResult cancel, bool destructive, params (string Label, MessageBoxResult Result)[] buttons)
     {
         var dialog = new DarkMessage(title, text, detail, buttons, cancel, destructive) { Owner = owner };
+        if (owner is null)
+        {
+            dialog.WindowStartupLocation = WindowStartupLocation.CenterScreen;
+            dialog.Topmost = true;
+        }
         dialog.ShowDialog();
         return dialog._result;
     }

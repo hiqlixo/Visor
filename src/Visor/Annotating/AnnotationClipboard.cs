@@ -56,17 +56,77 @@ internal static class AnnotationClipboard
     [
         .. items.Where(a => a is not SpotlightAnnotation).Select(a => ReadsImage(a)
             ? (Annotation?)AsImage(a, image)
+            // O quadro não tem o esconder: a tarja vira um retângulo cheio.
+            : a is RedactAnnotation bar ? new RectangleAnnotation(bar.Covered, bar.Color, 1, ShapeFill.Solid)
             : a with { Clipped = false }).OfType<Annotation>(),
     ];
 
     /// <summary>
-    /// "Abrir no quadro" (1.9.3): a imagem do editor (só a parte recortada, sem as anotações) como um item, e as
-    /// anotações soltas por cima, no mesmo lugar dela, para continuar editando no quadro.
+    /// "Abrir no quadro" (1.9.3): a imagem do editor (só a parte recortada) como um item, e as anotações soltas por
+    /// cima, no mesmo lugar dela, para continuar editando no quadro. O que esconde (tarja, pixelização, desfoque,
+    /// borracha) vai gravado nos pixels da imagem, junto do que estava embaixo dele (2.9.0): solto por cima, quem
+    /// recebesse o .quadro só precisava arrastar o remendo para ver o original.
     /// </summary>
     internal static IReadOnlyList<Annotation> ForBoardWithImage(ImagePixels image, Capture.PixelRect crop, IEnumerable<Annotation> items)
     {
-        var picture = Board.BoardFile.Frozen(new CroppedBitmap(image.Bitmap, new Int32Rect(crop.X, crop.Y, crop.Width, crop.Height)));
-        return [new ImageAnnotation(new Rect(crop.X, crop.Y, crop.Width, crop.Height), picture), .. ForBoard(items, image)];
+        var all = items.ToList();
+        var burnt = Burnt(all);
+        var area = new Rect(crop.X, crop.Y, crop.Width, crop.Height);
+        BitmapSource picture;
+        if (burnt.Count == 0)
+        {
+            picture = Board.BoardFile.Frozen(new CroppedBitmap(image.Bitmap, new Int32Rect(crop.X, crop.Y, crop.Width, crop.Height)));
+            return [new ImageAnnotation(area, picture), .. ForBoard(all, image)];
+        }
+        var inCrop = area;
+        foreach (var item in burnt)
+        {
+            // Uma captura colada na beirada passa da imagem, e a tarja em cima dela também.
+            if (!item.Clipped && item.GrowsCanvas && !item.Bounds.IsEmpty)
+                area.Union(item.Bounds);
+        }
+        area = new Rect(new Point(Math.Floor(area.Left), Math.Floor(area.Top)), new Point(Math.Ceiling(area.Right), Math.Ceiling(area.Bottom)));
+        var visual = new DrawingVisual();
+        using (var dc = visual.RenderOpen())
+        {
+            dc.PushTransform(new TranslateTransform(-area.X, -area.Y));
+            var clip = new RectangleGeometry(inCrop);
+            dc.PushClip(clip);
+            dc.DrawImage(image.Bitmap, new Rect(0, 0, image.Width, image.Height));
+            dc.Pop();
+            foreach (var item in burnt)
+            {
+                var clipped = item.Clipped || item.StaysInCrop;
+                if (clipped)
+                    dc.PushClip(clip);
+                item.Render(dc, image);
+                if (clipped)
+                    dc.Pop();
+            }
+            dc.Pop();
+        }
+        var target = new RenderTargetBitmap((int)area.Width, (int)area.Height, 96, 96, PixelFormats.Pbgra32);
+        target.Render(visual);
+        // Opaca como a captura (o PNG dentro do .quadro fica menor); com transparência ou sobras em volta, com alfa.
+        picture = Board.BoardFile.Frozen(image.HasAlpha || area != inCrop ? target : new FormatConvertedBitmap(target, PixelFormats.Bgr32, null, 0));
+        return [new ImageAnnotation(area, picture), .. ForBoard(all.Except(burnt, ReferenceEqualityComparer.Instance).Cast<Annotation>(), image)];
+    }
+
+    /// <summary>As que escondem e as que estão embaixo delas, na ordem: soltas no quadro, as de baixo apareceriam de novo.</summary>
+    private static List<Annotation> Burnt(List<Annotation> items)
+    {
+        var burnt = new List<Annotation>();
+        var covers = new List<Rect>();
+        for (var i = items.Count - 1; i >= 0; i--)
+        {
+            var item = items[i];
+            if (item is RedactAnnotation or PixelateAnnotation or BlurAnnotation or EraseAnnotation)
+                covers.Add(item.Bounds);
+            else if (item is SpotlightAnnotation || !covers.Any(c => c.IntersectsWith(item.Bounds)))
+                continue;
+            burnt.Insert(0, item);
+        }
+        return burnt;
     }
 
     /// <summary>As do quadro como ficam no editor: a nota vira imagem.</summary>

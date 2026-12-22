@@ -47,6 +47,7 @@ internal sealed class BoardCanvas : FrameworkElement
     private IReadOnlyList<Annotation>? _preview;
     private Annotation? _creating;
     private List<Point>? _stroke;
+    private Point _penPoint; // caneta: o ponto suavizado do traço
     private HashSet<int>? _erasing;
     private Handle _handle;
     private int _pressed = -1;
@@ -293,6 +294,7 @@ internal sealed class BoardCanvas : FrameworkElement
             case BoardTool.Pen or BoardTool.Highlighter:
                 ClearSelection();
                 _stroke = [_downWorld];
+                _penPoint = _downWorld;
                 _gesture = Gesture.Stroke;
                 InvalidateVisual();
                 return;
@@ -348,9 +350,11 @@ internal sealed class BoardCanvas : FrameworkElement
                 InvalidateVisual();
                 break;
             case Gesture.Stroke:
-                if ((world - _stroke![^1]).Length * View.Zoom >= 1)
+                // O mesmo estabilizador da caneta do editor (configurações, "Suavizar o traço da caneta").
+                _penPoint += (world - _penPoint) * EditorCanvas.Follow(EditorCanvas.PenSmoothing);
+                if ((_penPoint - _stroke![^1]).Length * View.Zoom >= 1)
                 {
-                    _stroke.Add(world);
+                    _stroke.Add(_penPoint);
                     InvalidateVisual();
                 }
                 break;
@@ -396,6 +400,9 @@ internal sealed class BoardCanvas : FrameworkElement
                 }
                 break;
             case Gesture.Stroke:
+                var end = View.ToWorld(screen);
+                if (_moved && end != _stroke![^1])
+                    _stroke.Add(end); // o traço suavizado vai até onde o mouse parou
                 var points = Geometry2D.Simplify(_stroke!, 0.5 / View.Zoom);
                 _stroke = null;
                 var color = Tool == BoardTool.Highlighter ? Color.FromArgb(0x66, Color.R, Color.G, Color.B) : Color;

@@ -31,6 +31,33 @@ internal static class TextRecognition
     /// <param name="language">Português, inglês ou automático (ver <see cref="LooksEnglish"/>). Sem o idioma pedido instalado, usa o outro.</param>
     public static async Task<string> RecognizeAsync(BitmapSource bitmap, bool joinLines = false, OcrLanguage language = OcrLanguage.Auto)
     {
+        var result = await ReadAsync(bitmap, language);
+        if (!joinLines)
+            return string.Join(Environment.NewLine, result.Lines.Select(line => line.Text));
+        var lines = new List<OcrLineBox>();
+        foreach (var line in result.Lines)
+        {
+            var box = System.Windows.Rect.Empty;
+            foreach (var word in line.Words)
+                box.Union(BoxOf(word));
+            if (!box.IsEmpty)
+                lines.Add(new OcrLineBox(line.Text, box));
+        }
+        return Reflow(lines);
+    }
+
+    /// <summary>O texto como tabela, com as colunas montadas pela posição das palavras (<see cref="TableLayout"/>).</summary>
+    public static async Task<OcrTable> RecognizeTableAsync(BitmapSource bitmap, OcrLanguage language = OcrLanguage.Auto)
+    {
+        var result = await ReadAsync(bitmap, language);
+        return TableLayout.Build(result.Lines.SelectMany(line => line.Words).Select(word => new OcrWordBox(word.Text, BoxOf(word))));
+    }
+
+    private static System.Windows.Rect BoxOf(OcrWord word) =>
+        new(word.BoundingRect.X, word.BoundingRect.Y, word.BoundingRect.Width, word.BoundingRect.Height);
+
+    private static async Task<OcrResult> ReadAsync(BitmapSource bitmap, OcrLanguage language)
+    {
         var portuguese = Engine("pt");
         var english = Engine("en");
         var engine = (language == OcrLanguage.English ? english ?? portuguese : portuguese ?? english)
@@ -43,18 +70,7 @@ internal static class TextRecognition
         // O dicionário do português troca palavras em inglês ("Hello" vira "Helio"): texto em inglês é lido de novo.
         if (language == OcrLanguage.Auto && english is not null && engine != english && LooksEnglish(result.Text))
             result = await english.RecognizeAsync(software);
-        if (!joinLines)
-            return string.Join(Environment.NewLine, result.Lines.Select(line => line.Text));
-        var lines = new List<OcrLineBox>();
-        foreach (var line in result.Lines)
-        {
-            var box = System.Windows.Rect.Empty;
-            foreach (var word in line.Words)
-                box.Union(new System.Windows.Rect(word.BoundingRect.X, word.BoundingRect.Y, word.BoundingRect.Width, word.BoundingRect.Height));
-            if (!box.IsEmpty)
-                lines.Add(new OcrLineBox(line.Text, box));
-        }
-        return Reflow(lines);
+        return result;
     }
 
     /// <summary>
@@ -103,6 +119,9 @@ internal static class TextRecognition
         OcrEngine.AvailableRecognizerLanguages.FirstOrDefault(l => l.LanguageTag.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) is { } found
             ? OcrEngine.TryCreateFromLanguage(found)
             : null;
+
+    /// <summary>Há algum idioma com OCR instalado no Windows.</summary>
+    public static bool IsAvailable => OcrEngine.AvailableRecognizerLanguages.Count > 0;
 
     /// <summary>O inglês está instalado para o OCR.</summary>
     public static bool HasEnglish => OcrEngine.AvailableRecognizerLanguages.Any(l => l.LanguageTag.StartsWith("en", StringComparison.OrdinalIgnoreCase));

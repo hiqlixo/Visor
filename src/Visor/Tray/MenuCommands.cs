@@ -35,6 +35,7 @@ internal static class MenuCommands
     public static MenuCommand[] Tools { get; } =
     [
         new("ocr", "Copiar texto da tela (OCR)", '', Capture: true),
+        new("ocrTable", "Copiar tabela da tela (OCR)", '\uF232', Capture: true),
         new("colorPicker", "Conta-gotas", '', Capture: true),
         new("measure", "Régua", '', Capture: true),
         new("pinArea", "Fixar área na tela", '', Capture: true),

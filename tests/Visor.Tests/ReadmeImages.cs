@@ -152,7 +152,7 @@ public class ReadmeImages
 
             // Esconder: desfoque só das letras do nome e do código da reserva (o cartão continua nítido).
             window.HandleKeyPress(Key.P, ModifierKeys.None);
-            window.SetHideMode(blur: true);
+            window.SetHideMode(HideMode.Blur);
             window.SetTextOnly(true);
             Drag(new Point(780, 240), new Point(1150, 302), 7);               // até a perna do "g" de "Código"
             window.HandleKeyPress(Key.Escape, ModifierKeys.None);

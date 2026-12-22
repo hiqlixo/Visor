@@ -35,6 +35,9 @@ internal abstract record Annotation
     /// </summary>
     public virtual bool GrowsCanvas => true;
 
+    /// <summary>Desenhada só dentro do recorte, mesmo com a tela maior que ele (as que mexem nos pixels da imagem e o marca-texto).</summary>
+    public virtual bool StaysInCrop => !GrowsCanvas;
+
     public abstract Annotation Offset(Vector delta);
 
     /// <summary>
@@ -437,9 +440,33 @@ internal sealed record HighlightAnnotation(Rect Rect, Color Color) : BoxAnnotati
 }
 
 /// <summary>
-/// Pixelização da imagem original na região (as anotações por baixo ficam cobertas). Usa a
-/// média de cada bloco, o que não dá para desfazer olhando a imagem: serve para esconder dados.
-/// Com <paramref name="TextOnly"/>, só os blocos com letras (o que não é a cor do fundo) mudam.
+/// Tarja: um retângulo cheio por cima dos dados (o padrão do Esconder desde a 2.9.0). É a única das três formas de
+/// esconder que não deixa nada do original na imagem final. Cobre pixels inteiros (a borda não fica translúcida) e
+/// também o que passa da imagem, como uma captura colada na beirada.
+/// </summary>
+internal sealed record RedactAnnotation(Rect Rect, Color Color) : BoxAnnotation(Rect)
+{
+    /// <summary>A cor de uma tarja nova; a barra de cores troca a da selecionada.</summary>
+    public static readonly Color DefaultColor = Color.FromRgb(0, 0, 0);
+
+    public override bool GrowsCanvas => false;
+
+    public override bool StaysInCrop => false;
+
+    public override Annotation WithColor(Color color) => this with { Color = Color.FromRgb(color.R, color.G, color.B) };
+
+    public override void Render(DrawingContext dc, ImagePixels image) => dc.DrawRectangle(Brush(Color), null, Covered);
+
+    /// <summary>A área coberta: o retângulo aumentado até os pixels inteiros.</summary>
+    public Rect Covered => new(
+        new Point(Math.Floor(Rect.Left), Math.Floor(Rect.Top)),
+        new Point(Math.Ceiling(Rect.Right), Math.Ceiling(Rect.Bottom)));
+}
+
+/// <summary>
+/// Pixelização da imagem original na região (as anotações por baixo ficam cobertas). Cada bloco vira a média das
+/// cores dele. É um efeito visual: quem sabe a fonte e o tamanho da letra pode recuperar um texto curto comparando os
+/// blocos, então para dados use a tarja (<see cref="RedactAnnotation"/>). Com <paramref name="TextOnly"/>, só os blocos com letras (o que não é a cor do fundo) mudam.
 /// </summary>
 internal sealed record PixelateAnnotation(Rect Rect, int BlockSize, bool TextOnly = false) : BoxAnnotation(Rect)
 {

@@ -92,8 +92,7 @@ public partial class BoardWindow : Window
             Status.Text = Path.GetFileNameWithoutExtension(_path);
             UpdateState();
             UpdateFillGroup(); // desfazer muda a opacidade mostrada
-            _autosave.Stop();
-            _autosave.Start();
+            ScheduleSave();
         };
         Board.ViewChanged += () =>
         {
@@ -161,7 +160,16 @@ public partial class BoardWindow : Window
             if (e.Key == Key.Space)
                 Board.SpaceHeld = false;
         };
-        Deactivated += (_, _) => Board.SpaceHeld = false;
+        Deactivated += (_, _) =>
+        {
+            Board.SpaceHeld = false;
+            if (_autosave.IsEnabled)
+            {
+                // Saiu para outro programa com mudanças por gravar: não espera o resto do prazo.
+                _autosave.Stop();
+                Save();
+            }
+        };
         Drop += OnDrop;
         DragOver += (_, e) =>
         {
@@ -247,6 +255,7 @@ public partial class BoardWindow : Window
         Board.View = content.View;
         _savedVersion = Document.Version;
         _savedView = Board.View;
+        _fileBytes = FileSize(path);
         if (File.Exists(path))
             RememberAsLast();
         UpdateState();
@@ -262,6 +271,37 @@ public partial class BoardWindow : Window
         LoadInto(path);
         if (IsLoaded && Document.Items.Count > 0 && Board.View == BoardView.Default)
             FitToContent();
+    }
+
+    private long _fileBytes; // o tamanho do arquivo na última gravação (ou ao abrir)
+
+    /// <summary>
+    /// Quanto esperar para gravar sozinho depois de uma mudança: o arquivo leva as imagens dentro e é regravado inteiro,
+    /// então um quadro cheio de capturas grava menos vezes (1 s até 4 MB, mais 1 s a cada 4 MB, até 30 s).
+    /// </summary>
+    internal static TimeSpan SaveDelay(long bytes) => TimeSpan.FromSeconds(Math.Clamp(Math.Ceiling(bytes / (4.0 * 1024 * 1024)), 1, 30));
+
+    /// <summary>Marca a gravação automática. Num quadro pequeno, conta da última mudança; num grande, da primeira, para não adiar sem fim.</summary>
+    private void ScheduleSave()
+    {
+        var delay = SaveDelay(_fileBytes);
+        if (_autosave.IsEnabled && delay > TimeSpan.FromSeconds(1))
+            return;
+        _autosave.Stop();
+        _autosave.Interval = delay;
+        _autosave.Start();
+    }
+
+    private static long FileSize(string path)
+    {
+        try
+        {
+            return File.Exists(path) ? new FileInfo(path).Length : 0;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return 0;
+        }
     }
 
     private bool Dirty => Document.Version != _savedVersion || Board.View != _savedView;
@@ -326,8 +366,11 @@ public partial class BoardWindow : Window
         try
         {
             BoardFile.Save(path, content);
+            var bytes = FileSize(path);
             Dispatcher.BeginInvoke(() =>
             {
+                if (SamePath(path, _path))
+                    _fileBytes = bytes;
                 RememberAsLast();
                 Status.Text = $"{Path.GetFileNameWithoutExtension(path)} · salvo";
             });

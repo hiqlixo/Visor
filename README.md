@@ -29,7 +29,7 @@ Feito para o Windows 11 de 64 bits (o instalador aceita o Windows 10, mas o Viso
 - O print vai direto para a área de transferência (é só colar com Ctrl+V) e é salvo em **Imagens\Capturas**. Uma miniatura aparece no canto: clique para abrir o editor ou arraste para outro programa.
 - Para usar o PrtSc no Visor, desligue o da Ferramenta de Captura: Configurações do Windows → Acessibilidade → Teclado → "Usar a tecla Print Screen para abrir a captura de tela". Se outro programa estiver com um atalho, o Visor avisa perto do relógio, e dá para trocar qualquer atalho nas Configurações do Visor.
 - Clique esquerdo no ícone da bandeja abre as capturas recentes; o direito abre o menu, com as **Configurações** (atalhos, pasta, formato, o que acontece depois do print).
-- No editor, as letras escolhem a ferramenta (A seta, R retângulo, T texto, H marca-texto, P esconder dados, C recortar, N contador) e os números de 2 a 6, a cor. Fechar o editor copia a imagem anotada.
+- No editor, as letras escolhem a ferramenta (A seta, R retângulo, T texto, H marca-texto, P esconder dados, C recortar, N contador) e os números de 2 a 6, a cor. Fechar o editor copia a imagem anotada e grava ela no arquivo da captura.
 
 ## Capturar
 
@@ -40,7 +40,7 @@ Feito para o Windows 11 de 64 bits (o instalador aceita o Windows 10, mas o Viso
 - Captura com rolagem (Ctrl+Shift+7): você rola ou ela rola sozinha, e costura a página inteira.
 - Gravar a tela em GIF (Ctrl+Shift+PrtSc) ou em vídeo MP4 (Shift+PrtSc): seleciona a área, grava com o ponteiro do mouse, pausa e para pelo painel (ou o atalho de novo). O arquivo vai para a pasta das capturas (na do mês) e para a área de transferência, pronto para colar num chat. Sem som. O GIF é feito pelo próprio Visor e o MP4 pelo codificador do Windows, sem ffmpeg.
 - Desenhar na tela ao vivo (Ctrl+Shift+0 liga e desliga o modo): arraste para riscar por cima de qualquer programa, e o risco fica enquanto você usa o PC. No modo, Esc apaga tudo, Ctrl+Z desfaz, 1 a 6 trocam a cor e a roda do mouse, a espessura; nas configurações, o risco pode sumir sozinho, como uma caneta laser. Aparece nos prints, nas gravações e no compartilhamento de tela.
-- Texto da tela por OCR, em português e inglês, e QR codes (Ctrl+Shift+4).
+- Texto da tela por OCR, em português e inglês, e QR codes (Ctrl+Shift+4). Com **T** na seleção, copia uma **tabela** com as colunas separadas, para colar no Excel ou no Word (no editor, Ctrl+Shift+T).
 - Conta-gotas (Ctrl+Shift+5), régua (Ctrl+Shift+6) e fixar uma área na tela.
 - Com jogo em tela cheia, captura a tela inteira em silêncio.
 
@@ -49,7 +49,7 @@ Feito para o Windows 11 de 64 bits (o instalador aceita o Windows 10, mas o Viso
 ![Capturas recentes, separadas por dia, com as funções do menu ao lado](docs/imagens/recentes.png)
 
 - Miniatura no canto: arraste para o WhatsApp ou o Chrome, clique para abrir no editor, fixe na tela ou salve onde quiser.
-- **Capturas recentes:** clique esquerdo no ícone da bandeja (o direito abre o menu). Os GIFs e vídeos gravados aparecem junto, com um selo e a duração. Clique abre no editor, arrastar solta em outro app, e o botão Limpar esvazia a lista sem apagar nada. Ao lado ficam as funções do menu, como no ShareX: escolher uma captura tira a janela da frente, e ela volta quando a captura termina.
+- **Capturas recentes:** clique esquerdo no ícone da bandeja (o direito abre o menu). Os GIFs e vídeos gravados aparecem junto, com um selo e a duração. Clique abre no editor, arrastar solta em outro app, e o botão Limpar esvazia a lista sem apagar nada. Ao lado ficam as funções do menu, como no ShareX: escolher uma captura tira a janela da frente, e ela volta quando a captura termina. A busca (Ctrl+F) olha a pasta inteira, pelo nome e pela data; com **Procurar pelo texto das capturas** ligado nas configurações, acha também o que está escrito nas imagens. O texto é lido e guardado só no seu PC, e desligar apaga.
 - Ctrl+Shift+8 abre a imagem copiada no editor; Ctrl+Shift+9, a última captura.
 
 ## Editor
@@ -58,7 +58,7 @@ Feito para o Windows 11 de 64 bits (o instalador aceita o Windows 10, mas o Viso
 
 - Seta (reta, curva ou de duas pontas), linha, retângulo e elipse (contorno, cheio ou translúcido), caneta, texto com estilos e fontes, marca-texto, contador, holofote e lupa (um círculo que amplia o que está embaixo, 1,5× a 3×).
 - Ponteiro do mouse: a posição e a imagem do ponteiro ficam gravadas em cada captura, e Ctrl+M (ou o botão da seta na barra de baixo) mostra ou esconde ele no lugar em que estava; depois ele move e muda de tamanho como as anotações. Nas configurações, "Pôr o ponteiro do mouse nas capturas" já entrega a captura com ele. A ferramenta do ponteiro (U) põe uma seta desenhada onde você clicar: branca, preta, colorida ou com o anel do clique.
-- Esconder dados: pixelizar ou desfocar, também só as letras (o fundo continua nítido); borracha inteligente.
+- Esconder dados: tarja de uma cor só (o padrão, e a forma segura), pixelizar ou desfocar, também só as letras (o fundo continua nítido); borracha inteligente. Pixelizar e desfocar são efeitos visuais: um texto curto pode ser recuperado.
 - Imprimir a imagem editada (Ctrl+P ou o botão da impressora), centralizada numa página.
 - Várias anotações de uma vez: Shift + clique soma, Ctrl+A pega todas, e mover, recolorir, mudar o tamanho, apagar e duplicar valem para todas; as setas do teclado as movem 1 px.
 - Copiar, colar e duplicar anotações (Ctrl+C/Ctrl+V, Ctrl+D, Alt + arrastar), também entre o editor e o quadro branco; cores próprias e conta-gotas (Tab); desfazer sem limite.
@@ -69,7 +69,7 @@ Feito para o Windows 11 de 64 bits (o instalador aceita o Windows 10, mas o Viso
 - Imagens coladas por cima de outras com opacidade de 75%, 50% ou 25%, para comparar duas capturas. Shift+Tab copia o código da cor sob o mouse e Ctrl+2 amplia no trecho marcado.
 - Com a ferramenta de texto, arrastar um texto move e clicar edita; puxar os lados da caixa muda a largura e as linhas quebram sozinhas, como no PowerPoint, e puxar os cantos muda o tamanho da letra; a caixa de digitação tem as mesmas alças e uma para mover, sem confirmar.
 - Teclas das ferramentas nas configurações (de fábrica, as letras do Shottr e o 1 na seleção). "Salvar e fechar" grava, copia a imagem editada e fecha; Ctrl+S só grava.
-- Fechar o editor de uma captura copia a imagem editada (dá para trocar nas configurações).
+- Fechar o editor de uma captura copia a imagem editada e salva no arquivo dela (dá para trocar nas configurações).
 - Reabrir uma captura (pelas recentes ou Ctrl+Shift+9) traz as anotações de volta, ainda editáveis: dá para corrigir um erro de digitação numa etiqueta sem refazer o print. Ficam guardadas as 30 capturas editadas mais recentes.
 
 **Trecho e texto:** com a seleção (V), arraste sobre uma parte da imagem. Ctrl+C copia só ela, Enter recorta e Ctrl+Shift+C lê o texto dela, com as linhas quebradas no meio da frase já juntas.
@@ -117,7 +117,7 @@ Um quadro sem bordas para organizar ideias em volta das capturas, no espírito d
   </tr>
 </table>
 
-Tudo muda na hora, sem botão de salvar: o que acontece depois de cada captura, a pasta (com uma subpasta por mês, como `2026-12`, que dá para desligar), o nome do arquivo (com a data, a hora e o programa que estava na frente) e o formato (PNG, o padrão, ou JPEG, bem menor, com a qualidade escolhida), pôr o ponteiro do mouse nas capturas, os atalhos (gravados apertando a combinação) e as teclas das ferramentas do editor, o que fechar o editor faz, a suavização da caneta, o idioma do OCR, os quadros por segundo das gravações, a cor, a espessura e a caneta laser do desenho na tela, o Espaço no Explorer e iniciar com o Windows.
+Tudo muda na hora, sem botão de salvar: o que acontece depois de cada captura, a pasta (com uma subpasta por mês, como `2026-12`, que dá para desligar), o nome do arquivo (com a data, a hora e o programa que estava na frente) e o formato (PNG, o padrão, ou JPEG, bem menor, com a qualidade escolhida), pôr o ponteiro do mouse nas capturas, os atalhos (gravados apertando a combinação) e as teclas das ferramentas do editor, o que fechar o editor faz, a suavização da caneta, o idioma do OCR, a busca pelo texto das capturas, os quadros por segundo das gravações, a cor, a espessura e a caneta laser do desenho na tela, o Espaço no Explorer e iniciar com o Windows.
 
 ## Desenvolver
 
