@@ -12,8 +12,7 @@ internal sealed class TrayIcon : IDisposable
     private readonly NotifyIcon _icon;
     private readonly ContextMenuStrip _menu;
     private readonly Dictionary<string, ToolStripMenuItem> _items;
-    private string? _balloonFile;    // mostrado no Explorer se a notificação for clicada
-    private string? _balloonCommand; // ou o comando que o clique nela roda
+    private string? _balloonFile; // mostrado no Explorer se a notificação for clicada
 
     public TrayIcon(AppSettings settings)
     {
@@ -37,8 +36,6 @@ internal sealed class TrayIcon : IDisposable
         {
             if (_balloonFile is not null)
                 CaptureOutput.RevealInExplorer(_balloonFile);
-            else if (_balloonCommand is not null)
-                CommandRequested?.Invoke(_balloonCommand);
         };
     }
 
@@ -50,23 +47,9 @@ internal sealed class TrayIcon : IDisposable
 
     public void ShowError(string title, string text) => Show(title, text, ToolTipIcon.Warning, null);
 
-    /// <summary>O aviso de versão nova; clicar nele atualiza.</summary>
-    public void NotifyUpdate(string version, string current) =>
-        Show($"{Infrastructure.AppInfo.Name} {version} disponível", $"Você usa a {current}. Clique aqui para atualizar: o {Infrastructure.AppInfo.Name} fecha e abre de novo sozinho.",
-            ToolTipIcon.Info, null, MenuCommands.Update.Command);
-
-    /// <summary>A atualização não foi adiante; clicar abre a página para a pessoa baixar o instalador.</summary>
-    public void NotifyUpdateProblem(string version) =>
-        Show($"Não deu para atualizar para a {version}", "Nada mudou nesta versão. Clique aqui para baixar o instalador e rodar à mão.",
-            ToolTipIcon.Warning, null, "downloads");
-
-    /// <summary>O item "Atualizar para a…" do menu; null esconde.</summary>
-    public void SetUpdate(string? version) => SetUpdate(_items, version);
-
-    private void Show(string title, string text, ToolTipIcon kind, string? file, string? command = null)
+    private void Show(string title, string text, ToolTipIcon kind, string? file)
     {
         _balloonFile = file;
-        _balloonCommand = command;
         _icon.ShowBalloonTip(5000, title, text, kind);
     }
 
@@ -121,19 +104,9 @@ internal sealed class TrayIcon : IDisposable
         Item(all, MenuCommands.Recent);
         Item(all, MenuCommands.Folder);
         all.Add(new ToolStripSeparator());
-        Item(all, MenuCommands.Update);
-        SetUpdate(items, null);
         Item(all, MenuCommands.Settings);
         Item(all, MenuCommands.Quit);
         return (menu, items);
-    }
-
-    internal static void SetUpdate(Dictionary<string, ToolStripMenuItem> items, string? version)
-    {
-        var item = items[MenuCommands.Update.Command];
-        item.Available = version is not null;
-        if (version is not null)
-            item.Text = MenuCommands.UpdateLabel(version);
     }
 
     internal static void UpdateShortcuts(Dictionary<string, ToolStripMenuItem> items, AppSettings settings)

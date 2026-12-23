@@ -1,0 +1,115 @@
+# Confere numa máquina Windows do GitHub que o Visor instalado não abre nenhuma conexão, e que quem tem a 2.12.0 (a única
+# que se atualizava sozinha) sai dela para esta versão. Mexe na cópia instalada: não rode os passos num PC de uso.
+name: Sem internet
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/sem-internet.yml
+      - tools/instalador.iss
+      - tools/gerar-instalador.ps1
+      - src/Visor/App.xaml.cs
+      - src/Visor/Infrastructure/**
+      - src/Visor/Visor.csproj
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: 1
+  DOTNET_NOLOGO: 1
+
+jobs:
+  sem-internet:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Inno Setup 6
+        shell: pwsh
+        run: |
+          $iscc = @("${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:ProgramFiles\Inno Setup 6\ISCC.exe") | Where-Object { Test-Path $_ }
+          if (-not $iscc) { choco install innosetup --no-progress -y; if ($LASTEXITCODE -ne 0) { throw "choco falhou ($LASTEXITCODE)" } }
+
+      - name: Gerar o instalador desta versão e baixar o da 2.12.0
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $version = (Select-Xml -Path src\Visor\Visor.csproj -XPath '//Version').Node.InnerText
+          "VERSAO=$version" >> $env:GITHUB_ENV
+          powershell -ExecutionPolicy Bypass -File tools\gerar-instalador.ps1
+          if ($LASTEXITCODE -ne 0) { throw 'O instalador falhou' }
+          gh release download v2.12.0 --pattern '*-instalador.exe' --dir antiga
+          if ($LASTEXITCODE -ne 0) { throw 'O download da 2.12.0 falhou' }
+
+      - name: Da 2.12.0 para esta, pelo atualizador dela, e nenhuma conexão
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $app = "$env:LOCALAPPDATA\Programs\Visor"
+          $exe = "$app\Visor.exe"
+          $data = "$app\dados"
+          $setup = "dist\Visor-$env:VERSAO-instalador.exe"
+          function Wait-Until([string]$what, [int]$seconds, [scriptblock]$condition) {
+            $watch = [Diagnostics.Stopwatch]::StartNew()
+            while (-not (& $condition)) {
+              if ($watch.Elapsed.TotalSeconds -gt $seconds) { throw "Não aconteceu em $seconds s: $what" }
+              Start-Sleep -Milliseconds 500
+            }
+            Write-Host ("ok ({0:0.0} s): {1}" -f $watch.Elapsed.TotalSeconds, $what)
+          }
+          function Assert([string]$what, [bool]$condition) {
+            if (-not $condition) { throw "Errado: $what" }
+            Write-Host "ok: $what"
+          }
+          function Get-Installed { if (Test-Path $exe) { (Get-Item $exe).VersionInfo.ProductVersion } }
+          function Get-Log { if (Test-Path "$data\visor.log") { Get-Content "$data\visor.log" -Raw } }
+
+          Start-Process (Get-Item antiga\*.exe).FullName '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /TASKS="menuiniciar"' -Wait
+          Assert 'instalada a 2.12.0' ((Get-Installed) -eq '2.12.0')
+
+          # Como se ela já tivesse visto esta versão em Releases e baixado o instalador.
+          New-Item -ItemType Directory -Force "$data\atualizacao" | Out-Null
+          Copy-Item $setup "$data\atualizacao\Visor-$env:VERSAO-instalador.exe"
+          @{
+            updateLatest = $env:VERSAO
+            updateCheckedAt = [DateTime]::UtcNow.ToString('o')
+            updatePackage = @{
+              version = $env:VERSAO
+              url = "https://github.com/hiqlixo/visor/releases/download/v$env:VERSAO/Visor-$env:VERSAO-instalador.exe"
+              size = (Get-Item $setup).Length
+              sha256 = (Get-FileHash $setup -Algorithm SHA256).Hash
+            }
+          } | ConvertTo-Json | Set-Content "$data\state.json"
+          Start-Process $exe
+          Wait-Until 'a 2.12.0 abriu' 30 { (Get-Log) -match 'Pronto em' }
+          Start-Sleep 3
+          & $exe update
+          Wait-Until 'esta versão abriu no lugar dela' 120 { (Get-Log) -match "Visor $([regex]::Escape($env:VERSAO)) iniciando" }
+          Assert "instalada a $env:VERSAO" ((Get-Installed) -eq $env:VERSAO)
+          Assert 'o início com o Windows não foi ligado' (-not (Test-Path "$([Environment]::GetFolderPath('Startup'))\Visor.lnk"))
+
+          # A 2.12.0 perguntava ao GitHub um minuto depois de abrir: olha por 90 s.
+          $id = (Get-Process Visor).Id
+          $watch = [Diagnostics.Stopwatch]::StartNew()
+          while ($watch.Elapsed.TotalSeconds -lt 90) {
+            $open = @(Get-NetTCPConnection -OwningProcess $id -ErrorAction SilentlyContinue) + @(Get-NetUDPEndpoint -OwningProcess $id -ErrorAction SilentlyContinue)
+            if ($open) { $open | Format-List | Out-String | Write-Host; throw 'O Visor abriu uma conexão' }
+            Start-Sleep -Milliseconds 250
+          }
+          Assert 'o mesmo Visor continua aberto' ((Get-Process Visor).Id -eq $id)
+          $modules = (Get-Process -Id $id).Modules.ModuleName
+          Assert 'nenhuma biblioteca de rede do .NET carregada' (-not ($modules -match '^System\.Net\.(Http|Sockets|Requests|Security)'))
+          Assert 'a sobra do atualizador foi apagada' (-not (Test-Path "$data\atualizacao"))
+
+      - name: Registro do Visor
+        if: always()
+        shell: pwsh
+        run: Get-Content "$env:LOCALAPPDATA\Programs\Visor\dados\visor.log" -Tail 80
