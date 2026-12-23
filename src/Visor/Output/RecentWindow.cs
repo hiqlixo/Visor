@@ -338,9 +338,6 @@ internal sealed class RecentWindow : DarkDialog
     /// <summary>A espera das capturas com atraso, para o nome delas ("Área em 3 s").</summary>
     internal static int DelaySeconds { get; set; } = 3;
 
-    /// <summary>Há uma versão nova do app: a lateral ganha o "Atualizar para a…" (na próxima vez que a janela abrir). O App põe.</summary>
-    internal static string? UpdateVersion { get; set; }
-
     /// <summary>O que está no campo de busca.</summary>
     internal string Query
     {
@@ -437,14 +434,6 @@ internal sealed class RecentWindow : DarkDialog
         var panel = new DockPanel();
         DockPanel.SetDock(settings, Dock.Bottom);
         panel.Children.Add(settings);
-        if (UpdateVersion is { } version)
-        {
-            var update = SideButton(MenuCommands.Update, MenuCommands.UpdateLabel(version), MenuCommands.Update.Glyph);
-            update.Foreground = Theme.Accent; // o nome e o ícone em azul, para se destacar
-            update.Margin = new Thickness(10, 8, 10, 0);
-            DockPanel.SetDock(update, Dock.Bottom);
-            panel.Children.Add(update);
-        }
         panel.Children.Add(new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = false, Content = list });
         return new Border
         {

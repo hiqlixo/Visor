@@ -109,8 +109,6 @@ public partial class App : Application
             FileAssociations.Register(Environment.ProcessPath!);
         }
 
-        StartUpdateChecks();
-
         _instance.CommandReceived += cmd => Dispatcher.InvokeAsync(() => HandleCommand(cmd));
         _instance.StartListening();
 
@@ -123,6 +121,11 @@ public partial class App : Application
             _tray.ShowInfo($"O {AppInfo.Name} está na bandeja", "Ctrl+Shift+2 seleciona uma área; Ctrl+Shift+1 captura a tela inteira. Clique no ícone para ver as capturas recentes; com o botão direito, o menu.");
         Dispatcher.InvokeAsync(WarmUp, DispatcherPriority.ApplicationIdle);
         Task.Run(() => Output.TempCaptures.Clean(Output.TempCaptures.Folder, DateTime.UtcNow));
+        if (Autostart.IsInstalledCopy && Directory.Exists(OldUpdater.Folder))
+        {
+            _tray.ShowInfo($"O {AppInfo.Name} não usa mais a internet", "Ele também não se atualiza mais sozinho: para ter uma versão nova, baixe o instalador no GitHub e rode por cima.");
+            _ = RemoveOldUpdaterAsync();
+        }
     }
 
     /// <summary>
@@ -263,14 +266,7 @@ public partial class App : Application
                 if (SettingsStamp() != _settingsStamp)
                     ReloadSettings();
                 SettingsWindow.Open(_settings, new SettingsHost(ApplySettings, () => _hotkeys!.UnregisterAll(),
-                    Autostart.IsInstalledCopy, OpenInNotepad, Output.CaptureOutput.OpenFolder,
-                    _updates, () => HandleCommand(MenuCommands.Update.Command)));
-                break;
-            case "update":
-                _ = UpdateNowAsync();
-                break;
-            case "downloads":
-                OpenPath(UpdateCheck.DownloadPage);
+                    Autostart.IsInstalledCopy, OpenInNotepad, Output.CaptureOutput.OpenFolder));
                 break;
             case "reload":
                 ReloadSettings();
@@ -545,7 +541,6 @@ public partial class App : Application
         ApplyEditorSettings();
         _controller!.Settings = settings;
         _tray!.UpdateShortcuts(settings);
-        ShowUpdate();
         _hotkeys!.UnregisterAll();
         var refused = RegisterHotkeys(alwaysWarn: false, quiet: true);
         ApplyAutostart();
@@ -598,7 +593,6 @@ public partial class App : Application
         ApplyEditorSettings();
         _controller!.Settings = _settings;
         _tray!.UpdateShortcuts(_settings);
-        ShowUpdate();
         _hotkeys!.UnregisterAll();
         RegisterHotkeys(alwaysWarn: true);
         ApplyAutostart();
@@ -648,6 +642,13 @@ public partial class App : Application
             Log.Error("Erro em tarefa de fundo", args.Exception);
             args.SetObserved();
         };
+    }
+
+    /// <summary>Um minuto depois de abrir: o instalador que trouxe esta versão roda de dentro da pasta e ainda está saindo.</summary>
+    private static async Task RemoveOldUpdaterAsync()
+    {
+        await Task.Delay(TimeSpan.FromMinutes(1));
+        await Task.Run(() => OldUpdater.Remove(OldUpdater.Folder));
     }
 
     private static void OpenPath(string path)

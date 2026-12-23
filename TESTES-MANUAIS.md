@@ -325,16 +325,10 @@ Lembrete: se outro programa já usa o PrtSc, os atalhos do Visor são Ctrl+Shift
 - [ ] Feche e abra de novo: o quadro volta igual, na mesma posição. **☰ → Novo quadro** começa outro; **Abrir quadro…** volta ao anterior (pasta Quadros).
 - [ ] **Copiar** e cole no WhatsApp ou no Paint; **Exportar** grava um PNG.
 
-## 12. Versão nova
+## 12. Sem internet
 
-- [ ] Configurações → Sistema: a linha **"Versão …"** diz a versão instalada; **"Procurar agora"** responde em poucos segundos.
-- [ ] Com a internet desligada, "Procurar agora" diz que não deu para falar com o GitHub, e nada mais aparece.
-- [ ] Com uma versão mais nova em Releases e **"Atualizar sozinho"**: deixe o PC parado alguns minutos, sem janela do Visor aberta; ao voltar, o Visor está na versão nova e o balão "Visor atualizado" apareceu.
-- [ ] Com **"Só avisar"**: o balão aparece uma vez perto do relógio, e clicar nele baixa, instala e reabre o Visor.
-- [ ] Com uma edição não salva aberta, pedir a atualização pergunta antes se salva; **Cancelar** adia a atualização.
-- [ ] Um atalho que você apagou (Menu Iniciar, "Enviar para") não volta depois de atualizar.
-- [ ] O menu da bandeja e a lateral das capturas recentes mostram **"Atualizar para a …"** até atualizar; depois, somem.
-- [ ] Escolher **"Nada"** em "Quando houver versão nova" tira os dois.
+- [ ] No Monitor de Recursos (resmon → Rede), o **Visor.exe** não aparece, nem depois de um dia aberto.
+- [ ] Configurações → Sistema não tem mais nada sobre versão nova; o menu da bandeja também não.
 
 ## Impressões gerais
 

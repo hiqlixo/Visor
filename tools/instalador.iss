@@ -164,7 +164,8 @@ begin
   end;
 end;
 
-{ A atualização pelo próprio Visor (desde a 2.12.0) roda em silêncio, com /REABRIR=1, e o [Run] fica de fora. Abrir aqui, e
+{ A 2.12.0 se atualizava sozinha (a 2.13.0 tirou isso) e roda este instalador em silêncio, com /REABRIR=1; o [Run] fica de
+  fora. Não tirar enquanto houver quem use a 2.12.0: é assim que ela sai para uma versão sem internet. Abrir aqui, e
   não no [Run], devolve o Visor também quando a instalação para no meio depois de fechar o que estava aberto. }
 procedure DeinitializeSetup();
 var

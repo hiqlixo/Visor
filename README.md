@@ -1,6 +1,6 @@
 # Visor
 
-Captura de tela, editor e visualizador de imagens para o Windows 11, inspirado no Shottr do macOS. Fica na bandeja perto do relógio: um atalho tira o print, você anota em segundos e arrasta para o WhatsApp, o e-mail ou onde quiser. Grátis, sem conta, sem propaganda e sem mandar nada seu para a internet.
+Captura de tela, editor e visualizador de imagens para o Windows 11, inspirado no Shottr do macOS. Fica na bandeja perto do relógio: um atalho tira o print, você anota em segundos e arrasta para o WhatsApp, o e-mail ou onde quiser. Grátis, sem conta, sem propaganda e **sem internet**: o Visor não faz nenhuma conexão, nem para procurar versão nova.
 
 ![O editor do Visor com um print anotado: seta curva, retângulo, etiqueta, contadores e os dados da reserva desfocados](docs/imagens/editor.png)
 
@@ -11,7 +11,7 @@ Captura de tela, editor e visualizador de imagens para o Windows 11, inspirado n
 3. Avance o instalador. Não pede senha de administrador nem precisa instalar mais nada (o .NET vai junto). Se quiser, deixe marcado "Iniciar o Visor com o Windows".
 4. Pronto: o ícone do Visor aparece perto do relógio (se não aparecer, está na setinha ^ da bandeja; dá para arrastá-lo para fora).
 
-Feito para o Windows 11 de 64 bits (o instalador aceita o Windows 10, mas o Visor não é testado nele). Desde a 2.12.0, o Visor se atualiza sozinho: uma vez por dia pergunta ao GitHub se há versão nova, sem enviar nada seu, baixa o instalador, confere o arquivo e instala quando o PC está parado e nenhuma janela do Visor está aberta (ele fecha e abre de novo em alguns segundos). Para não esperar, use **Atualizar para a…** no menu da bandeja. Em Configurações → Sistema dá para escolher só o aviso ou nada. Quem tem uma versão anterior precisa rodar o instalador novo por cima uma vez: as configurações ficam. Para desinstalar: Configurações do Windows → Aplicativos → Visor → Desinstalar (as capturas ficam na pasta Imagens).
+Feito para o Windows 11 de 64 bits (o instalador aceita o Windows 10, mas o Visor não é testado nele). O Visor não avisa quando sai versão nova: confira nesta página quando quiser e rode o instalador novo por cima (as configurações ficam). As versões 2.8.0 a 2.12.0 consultavam o GitHub uma vez por dia; desde a 2.13.0 isso não existe mais. Para desinstalar: Configurações do Windows → Aplicativos → Visor → Desinstalar (as capturas ficam na pasta Imagens).
 
 **Se o antivírus reclamar:** um programa novo, sem assinatura, que tira prints da tela, registra atalhos de teclado e usa a área de transferência pode ser confundido com um programa espião pela heurística de alguns antivírus (em 30/11/2026 o Kaspersky apagou o Visor como `VHO:Trojan.Win32.Sdum.gen`). É um falso positivo, e o código está todo aqui para conferir. Restaure o arquivo da quarentena, crie uma exclusão para a pasta `%LOCALAPPDATA%\Programs\Visor` e, se puder, mande o arquivo ao fabricante como falso positivo (no Kaspersky: [opentip.kaspersky.com](https://opentip.kaspersky.com/) → "Submit to reanalyze"). Com o Controle Inteligente de Aplicativos do Windows ligado, o Windows bloqueia o instalador sem dar opção.
 

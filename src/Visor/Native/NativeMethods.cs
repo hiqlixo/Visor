@@ -449,22 +449,4 @@ internal static partial class NativeMethods
 
     [LibraryImport("winmm.dll")]
     public static partial uint timeEndPeriod(uint period);
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct LastInputInfo
-    {
-        public uint Size;
-        public uint Time;
-    }
-
-    [LibraryImport("user32.dll")]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static partial bool GetLastInputInfo(ref LastInputInfo info);
-
-    /// <summary>Há quanto tempo ninguém mexe no mouse nem no teclado (só a hora do último toque, não o que foi).</summary>
-    public static TimeSpan IdleTime()
-    {
-        var info = new LastInputInfo { Size = (uint)Marshal.SizeOf<LastInputInfo>() };
-        return GetLastInputInfo(ref info) ? TimeSpan.FromMilliseconds(unchecked((uint)Environment.TickCount - info.Time)) : TimeSpan.Zero;
-    }
 }
