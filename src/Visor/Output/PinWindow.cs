@@ -52,7 +52,7 @@ internal sealed class PinWindow : Window
             {
                 new Border
                 {
-                    BorderBrush = new SolidColorBrush(Color.FromArgb(0xAA, 0x3B, 0x82, 0xF6)),
+                    BorderBrush = Ui.Theme.Accent,
                     BorderThickness = new Thickness(FrameThickness),
                     Background = Brushes.White,
                     Child = _image,

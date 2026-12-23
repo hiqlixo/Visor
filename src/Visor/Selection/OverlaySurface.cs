@@ -22,11 +22,11 @@ internal sealed class OverlaySurface : FrameworkElement
     private static readonly Brush Dim = Frozen(Color.FromArgb(0x50, 0, 0, 0));
     private static readonly Brush DimStrong = Frozen(Color.FromArgb(0x80, 0, 0, 0));
     private static readonly Brush Shadow = Frozen(Color.FromArgb(0xA0, 0, 0, 0));
-    private static readonly Brush Accent = Frozen(Color.FromRgb(0x3B, 0x82, 0xF6));
+    private static readonly Brush Accent = Ui.Theme.Accent;
     private static readonly Brush Guide = Frozen(Color.FromArgb(0xE6, 0xFF, 0xFF, 0xFF));
     private static readonly Brush GuideShadow = Frozen(Color.FromArgb(0x70, 0, 0, 0));
     private static readonly Brush GridLine = Frozen(Color.FromArgb(0x38, 0, 0, 0));
-    private static readonly Brush PillBackground = Frozen(Color.FromArgb(0xE6, 0x1F, 0x1F, 0x1F));
+    private static readonly Brush PillBackground = Frozen(Color.FromArgb(0xEB, Ui.Palette.Popup.R, Ui.Palette.Popup.G, Ui.Palette.Popup.B));
     private static readonly Brush TextDim = Frozen(Color.FromArgb(0xB8, 0xFF, 0xFF, 0xFF));
     private static readonly Brush RulerLine = Frozen(Color.FromRgb(0xF4, 0x72, 0xB6));
 
@@ -704,7 +704,7 @@ internal sealed class OverlaySurface : FrameworkElement
     {
         var (w, h) = PillSize(text, s);
         var rect = new Rect(Math.Round(x), Math.Round(y), w, h);
-        dc.DrawRoundedRectangle(PillBackground, null, rect, 5 * s, 5 * s);
+        dc.DrawRoundedRectangle(PillBackground, null, rect, 7 * s, 7 * s);
         dc.DrawText(text, new Point(rect.X + 8 * s, rect.Y + 3 * s));
     }
 

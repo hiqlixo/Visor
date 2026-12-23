@@ -93,8 +93,8 @@ internal partial class EditorWindow
             return button;
         }
         TextBlock Glyph(string glyph, double size = 13) => new() { Text = glyph, Style = (Style)FindResource("Glyph"), FontSize = size };
-        TextBlock Label(string text) => new() { Text = text, Foreground = new SolidColorBrush(Color.FromArgb(0xB3, 0xFF, 0xFF, 0xFF)), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 4, 0) };
-        System.Windows.Shapes.Rectangle Separator() => new() { Width = 1, Height = 18, Margin = new Thickness(6, 0, 6, 0), Fill = new SolidColorBrush(Color.FromRgb(0x3A, 0x3A, 0x3A)) };
+        TextBlock Label(string text) => new() { Text = text, Foreground = Ui.Theme.Dim, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 4, 0) };
+        System.Windows.Shapes.Rectangle Separator() => new() { Width = 1, Height = 18, Margin = new Thickness(6, 0, 6, 0), Fill = Ui.Theme.LineStrong };
 
         _playGlyph = Glyph("\uE768", 14);
         _frameText = new TextBlock { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 8, 0), MinWidth = 150 };
@@ -136,11 +136,8 @@ internal partial class EditorWindow
             Width = 52,
             VerticalAlignment = VerticalAlignment.Center,
             TextAlignment = TextAlignment.Right,
-            Background = new SolidColorBrush(Color.FromRgb(0x2B, 0x2B, 0x2B)),
-            Foreground = Brushes.White,
-            CaretBrush = Brushes.White,
-            BorderBrush = new SolidColorBrush(Color.FromRgb(0x3A, 0x3A, 0x3A)),
-            Padding = new Thickness(2, 1, 2, 1),
+            Style = Ui.Theme.Field,
+            Padding = new Thickness(4, 2, 4, 2),
             ToolTip = "Quanto tempo o quadro fica na tela, em segundos (Enter aplica aos quadros marcados)",
         };
         _delayBox.LostKeyboardFocus += (_, _) => ApplyDelayBox();
@@ -174,11 +171,11 @@ internal partial class EditorWindow
             ItemTemplate = _frameTemplate ??= Ui.Theme.Parse<DataTemplate>("""
                 <DataTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation">
                     <StackPanel>
-                        <Border Name="Box" Width="{Binding Width}" Height="46" CornerRadius="3" Background="#FF2A2A2A"
+                        <Border Name="Box" Width="{Binding Width}" Height="46" CornerRadius="4" Background="@Card@"
                                 BorderThickness="2" BorderBrush="Transparent">
                             <Image Source="{Binding Thumb}" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality" />
                         </Border>
-                        <TextBlock Text="{Binding Label}" FontSize="10.5" Foreground="#B3FFFFFF" HorizontalAlignment="Center" Margin="0,2,0,0" />
+                        <TextBlock Text="{Binding Label}" FontSize="10.5" Foreground="@TextDim@" HorizontalAlignment="Center" Margin="0,2,0,0" />
                     </StackPanel>
                     <DataTemplate.Triggers>
                         <DataTrigger Binding="{Binding IsCurrent}" Value="True">
@@ -248,15 +245,15 @@ internal partial class EditorWindow
         var style = new Style(typeof(ListBoxItem));
         style.Setters.Add(new Setter(TemplateProperty, _frameItemTemplate ??= Ui.Theme.Parse<ControlTemplate>("""
             <ControlTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" TargetType="ListBoxItem">
-                <Border Name="Box" Background="Transparent" CornerRadius="5" Padding="4,3,4,2" Margin="0,0,2,0">
+                <Border Name="Box" Background="Transparent" CornerRadius="6" Padding="4,3,4,2" Margin="0,0,2,0">
                     <ContentPresenter />
                 </Border>
                 <ControlTemplate.Triggers>
                     <Trigger Property="IsMouseOver" Value="True">
-                        <Setter TargetName="Box" Property="Background" Value="#1FFFFFFF" />
+                        <Setter TargetName="Box" Property="Background" Value="@Hover@" />
                     </Trigger>
                     <Trigger Property="IsSelected" Value="True">
-                        <Setter TargetName="Box" Property="Background" Value="#663B82F6" />
+                        <Setter TargetName="Box" Property="Background" Value="@AccentSoft@" />
                     </Trigger>
                 </ControlTemplate.Triggers>
             </ControlTemplate>
@@ -266,15 +263,15 @@ internal partial class EditorWindow
 
     private static ControlTemplate OnlyHereTemplate() => Ui.Theme.Parse<ControlTemplate>("""
         <ControlTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" TargetType="ToggleButton">
-            <Border Name="Box" Height="28" CornerRadius="5" Background="Transparent">
+            <Border Name="Box" Height="28" CornerRadius="6" Background="Transparent">
                 <ContentPresenter VerticalAlignment="Center" />
             </Border>
             <ControlTemplate.Triggers>
                 <Trigger Property="IsMouseOver" Value="True">
-                    <Setter TargetName="Box" Property="Background" Value="#2EFFFFFF" />
+                    <Setter TargetName="Box" Property="Background" Value="@Hover@" />
                 </Trigger>
                 <Trigger Property="IsChecked" Value="True">
-                    <Setter TargetName="Box" Property="Background" Value="#FF3B82F6" />
+                    <Setter TargetName="Box" Property="Background" Value="@AccentSoft@" />
                 </Trigger>
             </ControlTemplate.Triggers>
         </ControlTemplate>

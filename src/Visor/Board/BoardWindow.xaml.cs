@@ -21,7 +21,7 @@ namespace Visor.Board;
 /// </summary>
 public partial class BoardWindow : Window
 {
-    private static readonly Color BarColor = Color.FromRgb(0x25, 0x25, 0x26);
+    private static readonly Color BarColor = Ui.Palette.Bar;
 
     /// <summary>As cores da barra: as do editor, com o preto primeiro (o fundo do quadro é claro).</summary>
     internal static readonly Color[] Palette =
@@ -1265,7 +1265,7 @@ public partial class BoardWindow : Window
             }
         }
         var start = existing ?? new TextAnnotation(world, "", Board.Color, _textBar.Size, _textBar.Look, _textBar.Font, _textBar.Bold);
-        var typing = new Annotating.TypingBox(Overlay, Board.View.ToScreen, () => Board.View.Zoom, (Brush)FindResource("Accent"),
+        var typing = new Annotating.TypingBox(Overlay, Board.View.ToScreen, () => Board.View.Zoom, Ui.Theme.Accent,
             Brushes.Transparent, enterCommits: false, start);
         // Ctrl+Shift+> e < mudam a letra digitando, e o campo do tamanho pega o foco sem confirmar o texto.
         typing.StaysOpenFor = focus => _textBar.Owns(focus);

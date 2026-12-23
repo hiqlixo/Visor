@@ -15,7 +15,7 @@ namespace Visor.Editor;
 internal sealed class EditorCanvas : FrameworkElement
 {
     private const double MinimumShape = 3;
-    private static readonly Color Accent = Color.FromRgb(0x3B, 0x82, 0xF6);
+    private static readonly Color Accent = Ui.Palette.Accent;
     private static readonly Brush CheckerDark = Frozen(new SolidColorBrush(Color.FromRgb(0x2A, 0x2A, 0x2A)));
     private static readonly Brush CheckerLight = Frozen(new SolidColorBrush(Color.FromRgb(0x3C, 0x3C, 0x3C)));
     private static readonly Brush Dim = Frozen(new SolidColorBrush(Color.FromArgb(0x99, 0, 0, 0)));

@@ -21,8 +21,8 @@ namespace Visor.Preview;
 internal sealed class PreviewWindow : DarkDialog
 {
     private const double HeaderHeight = 44;
-    private static readonly Brush Backdrop = Frozen(Color.FromRgb(0x1B, 0x1B, 0x1B));
-    private static readonly Brush TextBack = Frozen(Color.FromRgb(0x1E, 0x1E, 0x1E));
+    private static readonly Brush Backdrop = Theme.Well;
+    private static readonly Brush TextBack = Theme.Sidebar;
 
     private static PreviewWindow? _open;
 
@@ -63,7 +63,6 @@ internal sealed class PreviewWindow : DarkDialog
         SizeToContent = SizeToContent.WidthAndHeight;
         MinWidth = 320;
         MinHeight = 200;
-        Background = Theme.Window;
         Icon = Theme.AppIcon();
 
         _open1 = MakeButton("Abrir", OpenFile, accent: true);
@@ -322,7 +321,7 @@ internal sealed class PreviewWindow : DarkDialog
         var problem = new TextBlock
         {
             Foreground = Brushes.White,
-            Background = new SolidColorBrush(Color.FromArgb(0xCC, 0x10, 0x10, 0x10)),
+            Background = Theme.Floating,
             Padding = new Thickness(10, 6, 10, 6),
             TextWrapping = TextWrapping.Wrap,
             HorizontalAlignment = HorizontalAlignment.Center,

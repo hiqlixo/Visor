@@ -1131,7 +1131,7 @@ internal partial class EditorWindow : Window
             return;
         _colorPanel ??= BuildColorPanel();
         _hexBox!.Text = Hex(CustomColor ?? _canvas.Color);
-        _hexBox.BorderBrush = new SolidColorBrush(Color.FromRgb(0x45, 0x45, 0x45));
+        _hexBox.BorderBrush = Ui.Theme.LineStrong;
         _colorPanel.IsOpen = true;
     }
 
@@ -1192,10 +1192,7 @@ internal partial class EditorWindow : Window
         row.Children.Add(use);
         _hexBox = new TextBox
         {
-            Background = new SolidColorBrush(Color.FromRgb(0x1B, 0x1B, 0x1B)),
-            Foreground = Brushes.White,
-            CaretBrush = Brushes.White,
-            BorderThickness = new Thickness(1),
+            Style = Ui.Theme.Field,
             Padding = new Thickness(6, 4, 6, 4),
             FontFamily = new FontFamily("Consolas"),
             VerticalContentAlignment = VerticalAlignment.Center,
@@ -1212,7 +1209,7 @@ internal partial class EditorWindow : Window
             }
             else
             {
-                _hexBox.BorderBrush = new SolidColorBrush(Color.FromRgb(0xE5, 0x39, 0x35));
+                _hexBox.BorderBrush = Ui.Theme.Danger;
             }
         }
         use.Click += (_, _) => Apply();
@@ -1227,8 +1224,8 @@ internal partial class EditorWindow : Window
 
         var panel = new Border
         {
-            Background = new SolidColorBrush(Color.FromArgb(0xF7, 0x26, 0x26, 0x26)),
-            BorderBrush = new SolidColorBrush(Color.FromRgb(0x45, 0x45, 0x45)),
+            Background = Ui.Theme.Floating,
+            BorderBrush = Ui.Theme.LineStrong,
             BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(10),
             Margin = new Thickness(0, 4, 14, 14),
@@ -2405,8 +2402,8 @@ internal partial class EditorWindow : Window
     }
 
     private static readonly CultureInfo Portuguese = CultureInfo.GetCultureInfo("pt-BR");
-    private static readonly Brush DimBrush = (Brush)new SolidColorBrush(Color.FromArgb(0xB3, 0xFF, 0xFF, 0xFF)).GetAsFrozen();
-    private static readonly Brush LinkBrush = (Brush)new SolidColorBrush(Color.FromRgb(0x7C, 0xB4, 0xFF)).GetAsFrozen();
+    private static readonly Brush DimBrush = Ui.Theme.Dim;
+    private static readonly Brush LinkBrush = Ui.Theme.AccentText;
 
     private void AddInfo(string? label, string? value)
     {
@@ -2601,8 +2598,8 @@ internal partial class EditorWindow : Window
 
         var panel = new Border
         {
-            Background = new SolidColorBrush(Color.FromArgb(0xF7, 0x26, 0x26, 0x26)),
-            BorderBrush = new SolidColorBrush(Color.FromRgb(0x45, 0x45, 0x45)),
+            Background = Ui.Theme.Floating,
+            BorderBrush = Ui.Theme.LineStrong,
             BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(10),
             Margin = new Thickness(0, 4, 14, 14),
@@ -2635,14 +2632,15 @@ internal partial class EditorWindow : Window
     private void AddFrameChoice(Panel content, TextBlock title, string[] names, Func<FrameStyle, int> read, Func<FrameStyle, int, FrameStyle> write)
     {
         content.Children.Add(title);
-        var row = new StackPanel { Orientation = Orientation.Horizontal };
+        var row = new Ui.ChoicePanel();
         for (var i = 0; i < names.Length; i++)
         {
             var value = i;
             var button = new RadioButton
             {
                 GroupName = "Frame" + title.Text,
-                Style = (Style)FindResource("ChoiceButton"),
+                Style = Ui.Theme.Choice,
+                Focusable = false,
                 Content = names[i],
             };
             button.Checked += (_, _) => ChangeFrame(f => write(f, value));
@@ -2682,7 +2680,7 @@ internal partial class EditorWindow : Window
             ShowTextStyle(existing);
         _canvas.HiddenIndex = editing;
         var start = existing ?? new TextAnnotation(imagePoint, "", _canvas.Color, _textBar.Size, _textLook, _textFont, _textBold);
-        var typing = new TypingBox(TextLayer, _canvas.FromImage, () => _canvas.DipsPerPixel, (Brush)FindResource("Accent"),
+        var typing = new TypingBox(TextLayer, _canvas.FromImage, () => _canvas.DipsPerPixel, Ui.Theme.Accent,
             new SolidColorBrush(Color.FromArgb(0x30, 0, 0, 0)), enterCommits: true, start);
         typing.Finished += CommitText;
         WireTextSize(typing);
@@ -3333,7 +3331,7 @@ internal partial class EditorWindow : Window
     }
 
     /// <summary>Barra de título escura e da cor da barra de ferramentas: as duas viram uma faixa só.</summary>
-    private void UseDarkTitleBar() => Ui.Theme.DarkTitleBar(this, Color.FromRgb(0x25, 0x25, 0x26));
+    private void UseDarkTitleBar() => Ui.Theme.DarkTitleBar(this, Ui.Palette.Bar);
 
     private static BitmapFrame LoadIcon() => Ui.Theme.AppIcon();
 }

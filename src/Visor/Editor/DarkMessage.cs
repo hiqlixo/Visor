@@ -15,12 +15,12 @@ internal sealed class DarkMessage : DarkDialog
         : base(Infrastructure.AppInfo.Name)
     {
         _result = cancel;
-        var panel = new StackPanel { Margin = new Thickness(22, 18, 22, 18), MaxWidth = 460 };
-        panel.Children.Add(new TextBlock { Text = title, FontSize = 15, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap });
+        var panel = new StackPanel { Margin = new Thickness(24, 18, 24, 22), MaxWidth = 460 };
+        panel.Children.Add(new TextBlock { Text = title, FontSize = 16, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap });
         panel.Children.Add(new TextBlock { Text = text, Foreground = Dim, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0) });
         if (detail is not null)
             panel.Children.Add(new TextBlock { Text = detail, Foreground = Dim, FontSize = 11.5, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 8, 0, 0) });
-        var row = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 20, 0, 0) };
+        var row = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 22, 0, 0) };
         for (var i = 0; i < buttons.Length; i++)
         {
             var (label, result) = buttons[i];
@@ -30,6 +30,8 @@ internal sealed class DarkMessage : DarkDialog
                 DialogResult = true;
             }, accent: i == 0);
             button.Margin = new Thickness(8, 0, 0, 0);
+            if (destructive && i == 0)
+                MarkDestructive(button);
             // Ação que apaga ou substitui: Enter fica no Cancelar, para um Enter distraído não apagar nada.
             button.IsDefault = destructive ? result == cancel : i == 0;
             button.IsCancel = result == cancel;

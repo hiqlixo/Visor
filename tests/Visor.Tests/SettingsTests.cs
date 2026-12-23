@@ -82,6 +82,14 @@ public class SettingsTests
                 Assert.True(area[0].Refused);
                 Assert.False(area[1].Refused);
                 EditorWindowTests.SaveWindow(window, "configuracoes.png");
+                // Cada seção da lateral mostra só a página dela (e deixa o print, para a revisão visual).
+                for (var page = window.PageCount - 1; page >= 0; page--)
+                {
+                    window.ShowPage(page);
+                    EditorWindowTests.Pump();
+                    Assert.Equal(1, window.VisiblePages);
+                    EditorWindowTests.SaveWindow(window, $"configuracoes-secao-{page + 1}.png");
+                }
 
                 // Liga e desliga: cada mudança grava na hora.
                 var switches = FindAll<ToggleButton>(window).Where(t => t.Style == Ui.Theme.Switch).ToList();

@@ -26,7 +26,7 @@ internal sealed class ResizeDialog : DarkDialog
 
         _widthBox = Field(width);
         _heightBox = Field(height);
-        _keepRatio = new CheckBox { Content = "Manter a proporção", IsChecked = true, Foreground = Brushes.White, Margin = new Thickness(0, 10, 0, 0) };
+        _keepRatio = new CheckBox { Content = "Manter a proporção", IsChecked = true, Margin = new Thickness(0, 10, 0, 0) };
         _ok = MakeButton("Redimensionar", Accept, accent: true);
         _ok.IsDefault = true;
         var cancel = MakeButton("Cancelar", () => DialogResult = false, accent: false);
@@ -34,7 +34,7 @@ internal sealed class ResizeDialog : DarkDialog
         cancel.Margin = new Thickness(8, 0, 0, 0);
 
         var presets = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 12, 0, 0) };
-        presets.Children.Add(new TextBlock { Text = "Rápido:", Foreground = Dim, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) });
+        presets.Children.Add(new TextBlock { Text = "Rápido", Foreground = Dim, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) });
         foreach (var percent in new[] { 25, 50, 75 })
         {
             var preset = MakeButton($"{percent}%", () => SetSize(Scale(width, percent), Scale(height, percent)), accent: false);
@@ -55,7 +55,7 @@ internal sealed class ResizeDialog : DarkDialog
 
         Content = new StackPanel
         {
-            Margin = new Thickness(0, 0, 0, 16),
+            Margin = new Thickness(2, 0, 2, 20),
             Children =
             {
                 new TextBlock { Text = $"Tamanho atual: {width} × {height} px", Foreground = Dim, Margin = new Thickness(18, 16, 18, 0) },
@@ -135,12 +135,8 @@ internal sealed class ResizeDialog : DarkDialog
     private static TextBox Field(int value) => new()
     {
         Text = value.ToString(),
-        Width = 96,
-        Padding = new Thickness(4, 3, 4, 3),
-        Background = new SolidColorBrush(Color.FromRgb(0x1B, 0x1B, 0x1B)),
-        Foreground = Brushes.White,
-        CaretBrush = Brushes.White,
-        BorderBrush = new SolidColorBrush(Color.FromRgb(0x3A, 0x3A, 0x3A)),
+        Style = Ui.Theme.Field,
+        Width = 110,
         Margin = new Thickness(0, 4, 0, 4),
     };
 

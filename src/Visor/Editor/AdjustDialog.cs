@@ -44,10 +44,10 @@ internal sealed class AdjustDialog : DarkDialog
         _auto = MakeToggle("Automático", "Estica os tons: o mais escuro vira preto e o mais claro, branco", Refresh);
         _gray = MakeToggle("Preto e branco", "Tira as cores", Refresh);
         _document = MakeToggle("Documento", "Foto de papel, receita ou anotação: fundo branco, texto escuro e sem sombra", Refresh);
-        var toggles = new WrapPanel { Margin = new Thickness(0, 0, 0, 2) };
+        var toggles = new StackPanel { Margin = new Thickness(0, 0, 0, 10) };
         foreach (var toggle in new[] { _auto, _gray, _document })
         {
-            toggle.Margin = new Thickness(0, 0, 6, 6);
+            toggle.Margin = new Thickness(0, 4, 0, 4);
             toggles.Children.Add(toggle);
         }
         _note = new TextBlock { Foreground = Dim, FontSize = 11.5, TextWrapping = TextWrapping.Wrap, MaxWidth = 300, Visibility = Visibility.Collapsed, Margin = new Thickness(0, 0, 0, 6) };
@@ -86,7 +86,7 @@ internal sealed class AdjustDialog : DarkDialog
 
         Content = new StackPanel
         {
-            Margin = new Thickness(18, 16, 18, 16),
+            Margin = new Thickness(20, 12, 20, 20),
             Children =
             {
                 toggles,

@@ -28,9 +28,9 @@ internal sealed class BatchWindow : DarkDialog
     private static readonly int[] Sides = [0, 3840, 2560, 1920, 1280];
     private static readonly string[] SideLabels = ["Não", "3840", "2560", "1920", "1280"];
     private static readonly CultureInfo Portuguese = CultureInfo.GetCultureInfo("pt-BR");
-    private static readonly Brush ListBackground = (Brush)new SolidColorBrush(Color.FromRgb(0x1B, 0x1B, 0x1B)).GetAsFrozen();
-    private static readonly Brush PanelBackground = (Brush)new SolidColorBrush(Color.FromRgb(0x2B, 0x2B, 0x2C)).GetAsFrozen();
-    private static readonly Brush Line = (Brush)new SolidColorBrush(Color.FromRgb(0x3A, 0x3A, 0x3A)).GetAsFrozen();
+    private static readonly Brush ListBackground = Ui.Theme.Sidebar;
+    private static readonly Brush PanelBackground = Ui.Theme.Card;
+    private static readonly Brush Line = Ui.Theme.Line;
 
     // Um por thread, como o dos botões: os testes abrem janelas em várias.
     [ThreadStatic]
@@ -173,9 +173,8 @@ internal sealed class BatchWindow : DarkDialog
         _margin = MakeToggle("Margem branca", "1 cm de margem em volta da imagem", () => { });
         _margin.IsChecked = true;
         _document = MakeToggle("Documento", "Foto de papel, receita ou anotação: fundo branco, texto escuro e sem sombra", () => { });
-        var toggles = new WrapPanel { Margin = new Thickness(0, 14, 0, 0) };
-        AddSpaced(toggles, _margin);
-        AddSpaced(toggles, _document);
+        _document.Margin = new Thickness(0, 10, 0, 0);
+        var toggles = new StackPanel { Margin = new Thickness(0, 14, 0, 0), Children = { _margin, _document } };
         _pdfOptions = new StackPanel
         {
             Visibility = Visibility.Collapsed,
@@ -202,7 +201,9 @@ internal sealed class BatchWindow : DarkDialog
             Margin = new Thickness(16, 0, 0, 0),
             Padding = new Thickness(16, 14, 16, 14),
             Background = PanelBackground,
-            CornerRadius = new CornerRadius(8),
+            BorderBrush = Line,
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(10),
             Child = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = false, Content = _options },
         };
 
@@ -347,7 +348,7 @@ internal sealed class BatchWindow : DarkDialog
         {
             Width = 48,
             Height = 48,
-            CornerRadius = new CornerRadius(4),
+            CornerRadius = new CornerRadius(5),
             Background = Line,
             Margin = new Thickness(0, 0, 12, 0),
             Child = entry.Thumb,
@@ -365,15 +366,15 @@ internal sealed class BatchWindow : DarkDialog
 
     private static ControlTemplate ItemTemplate => _itemTemplate ??= Ui.Theme.Parse<ControlTemplate>("""
         <ControlTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" TargetType="ListBoxItem">
-            <Border Name="Box" Background="Transparent" CornerRadius="5" Padding="4,4,8,4" Margin="0,1">
+            <Border Name="Box" Background="Transparent" CornerRadius="7" Padding="4,4,8,4" Margin="0,1">
                 <ContentPresenter />
             </Border>
             <ControlTemplate.Triggers>
                 <Trigger Property="IsMouseOver" Value="True">
-                    <Setter TargetName="Box" Property="Background" Value="#1FFFFFFF" />
+                    <Setter TargetName="Box" Property="Background" Value="@Hover@" />
                 </Trigger>
                 <Trigger Property="IsSelected" Value="True">
-                    <Setter TargetName="Box" Property="Background" Value="#663B82F6" />
+                    <Setter TargetName="Box" Property="Background" Value="@AccentSoft@" />
                 </Trigger>
             </ControlTemplate.Triggers>
         </ControlTemplate>
