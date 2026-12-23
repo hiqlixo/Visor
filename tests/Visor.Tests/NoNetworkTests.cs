@@ -6,7 +6,7 @@ using Visor.Infrastructure;
 namespace Visor.Tests;
 
 /// <summary>
-/// O Visor não usa a internet (pedido do Henrique, 23/12/2026). Lê o Visor.dll compilado: nenhum tipo de rede do .NET ou do
+/// O Visor não usa a internet (pedido do usuário, 23/12/2026). Lê o Visor.dll compilado: nenhum tipo de rede do .NET ou do
 /// Windows, nenhuma DLL de rede e nenhum endereço http. Se este teste falhar, o caminho é tirar o que entrou, não mudar a lista.
 /// </summary>
 public class NoNetworkTests
