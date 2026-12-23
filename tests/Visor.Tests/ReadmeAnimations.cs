@@ -646,13 +646,13 @@ public partial class ReadmeImages
     }
 
     /// <summary>
-    /// A página com a primeira tabela que o OCR lê inteira. O do Windows às vezes pula uma célula curta (o "€ 60",
+    /// A página com a primeira tabela que o OCR lê inteira. O do Windows às vezes pula uma célula curta (o "€ 60" e o "€ 80",
     /// em qualquer seleção); o que cada tabela deu sai no registro da execução. Se não for a primeira, é ela que
     /// vai para <see cref="DailyBudget"/>, para as outras imagens mostrarem os mesmos valores.
     /// </summary>
     private static (BitmapSource Page, OcrTable Table)? ReadTable(PixelRect area)
     {
-        int[][] budgets = [DailyBudget, [18, 25, 65, 95, 15], [18, 30, 55, 95, 20], [16, 25, 62, 95, 20], [18, 25, 58, 95, 22], [22, 35, 48, 95, 18], [18, 25, 45, 95, 35], [18, 35, 72, 75, 18]];
+        int[][] budgets = [DailyBudget, [18, 30, 55, 95, 20], [16, 25, 62, 95, 20], [18, 25, 58, 95, 22], [22, 35, 48, 95, 18], [18, 25, 45, 95, 35], [18, 35, 72, 75, 18]];
         (BitmapSource, OcrTable)? found = null;
         foreach (var budget in budgets)
         {

@@ -469,7 +469,7 @@ public partial class ReadmeImages
     });
 
     // Transporte, passeios, alimentação, hospedagem e compras, por dia: somam € 218, a média do gráfico.
-    private static readonly int[] DailyBudget = [18, 25, 60, 95, 20];
+    private static readonly int[] DailyBudget = [18, 25, 65, 95, 15];
 
     /// <summary>A tabela do orçamento, com o cabeçalho e o total.</summary>
     private static string[][] BudgetRows(int[] budget)
