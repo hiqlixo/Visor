@@ -260,6 +260,10 @@ internal partial class ThumbnailWindow : Window
         _current.Show();
     }
 
+    /// <summary>Só para imagens de demonstração: a miniatura sem ir para a tela (nunca passa pelo Show).</summary>
+    internal static ThumbnailWindow CreateDetached(BitmapSource bitmap, MonitorInfo monitor, string? recording = null) =>
+        new(bitmap, [], null, default, null, monitor, recording);
+
     private void PlaceAndFadeIn()
     {
         // ActualWidth está em DIPs; no monitor de destino, cada DIP vale Scale pixels.

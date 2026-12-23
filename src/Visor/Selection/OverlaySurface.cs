@@ -97,6 +97,17 @@ internal sealed class OverlaySurface : FrameworkElement
         InvalidateVisual();
     }
 
+    /// <summary>Só para imagens de demonstração: o mouse solto no pixel <paramref name="screen"/> da tela, com ou sem o zoom.</summary>
+    internal void PreviewHover((int X, int Y) screen)
+    {
+        _dragging = _selecting = false;
+        _screen = screen;
+        var p = FromScreen(screen);
+        _cursor = _last = p;
+        UpdateHover(p);
+        InvalidateVisual();
+    }
+
     /// <summary>Só para os testes: o zoom de 10× em volta de <paramref name="anchor"/>, com o mouse no pixel <paramref name="screen"/> da tela.</summary>
     internal void PreviewZoom((int X, int Y) anchor, (int X, int Y) screen)
     {
