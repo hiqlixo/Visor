@@ -1,14 +1,25 @@
 # Refaz as imagens do README (docs/imagens) numa máquina Windows do GitHub, com o mesmo gerador do
 # dotnet test (ReadmeImages). Numa branch que não é a main, grava as imagens novas num commit na própria
 # branch (para revisar no PR); na main, só deixa nos artefatos da execução.
-# Roda à mão (Actions → "Imagens do README" → Run workflow) ou quando o gerador muda.
+# Roda à mão (Actions → "Imagens do README" → Run workflow) ou quando o gerador muda. À mão dá para refazer só
+# algumas ("visor.gif,editor.png"). A tabela.gif precisa do OCR em português, que vem do Windows Update e demora:
+# sem a opção "ocr", ela fica como estava.
 name: Imagens do README
 
 on:
   workflow_dispatch:
+    inputs:
+      imagens:
+        description: Quais refazer, separadas por vírgula (1 = todas)
+        default: "1"
+      ocr:
+        description: Instalar o OCR em português (para a tabela.gif)
+        type: boolean
+        default: false
   push:
     paths:
       - tests/Visor.Tests/ReadmeImages.cs
+      - tests/Visor.Tests/ReadmeAnimations.cs
       - .github/workflows/imagens-readme.yml
 
 permissions:
@@ -21,7 +32,7 @@ env:
 jobs:
   imagens:
     runs-on: windows-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v5
 
@@ -37,10 +48,17 @@ jobs:
         shell: pwsh
         run: Set-DisplayResolution -Width 1920 -Height 1080 -Force
 
+      - name: OCR em português
+        if: inputs.ocr
+        shell: pwsh
+        timeout-minutes: 25
+        continue-on-error: true
+        run: Add-WindowsCapability -Online -Name 'Language.OCR~~~pt-BR~0.0.1.0' | Format-List RestartNeeded
+
       - name: Gerar
         shell: pwsh
         env:
-          VISOR_README_IMAGES: "1"
+          VISOR_README_IMAGES: ${{ inputs.imagens || '1' }}
         run: dotnet test Visor.slnx --filter "FullyQualifiedName~ReadmeImages" --logger "console;verbosity=normal"
 
       - uses: actions/upload-artifact@v6
@@ -59,4 +77,5 @@ jobs:
           git diff --cached --quiet
           if ($LASTEXITCODE -eq 0) { Write-Host "Nada mudou"; exit 0 }
           git commit -m "Imagens do README refeitas pelo gerador"
+          git pull --rebase origin $env:GITHUB_REF_NAME
           git push origin "HEAD:$env:GITHUB_REF_NAME"

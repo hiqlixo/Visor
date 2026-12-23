@@ -87,8 +87,8 @@ internal sealed class SelectionSession
     }
 
     /// <summary>Sessão sem janelas, para os testes desenharem uma <see cref="OverlaySurface"/> direto num bitmap.</summary>
-    internal static SelectionSession CreateDetached(ScreenSnapshot snapshot, SelectionMode mode, bool? table = null) =>
-        new(snapshot, Stopwatch.StartNew(), mode, null, table: table) { Detached = true, LoupeVisible = true };
+    internal static SelectionSession CreateDetached(ScreenSnapshot snapshot, SelectionMode mode, bool? table = null, string? hint = null) =>
+        new(snapshot, Stopwatch.StartNew(), mode, hint, table: table) { Detached = true, LoupeVisible = true };
 
     /// <summary>
     /// Sem janelas (testes e imagens do README): não lê o teclado de verdade. Um Shift apertado por quem

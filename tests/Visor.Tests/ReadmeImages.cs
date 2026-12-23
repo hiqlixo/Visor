@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Text;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -22,12 +21,13 @@ namespace Visor.Tests;
 
 /// <summary>
 /// As imagens do README (docs\imagens): as janelas de verdade, desenhadas fora da tela e postas numa
-/// moldura de janela do Windows 11, e duas animações feitas com os mesmos gestos que o mouse faz.
+/// moldura de janela do Windows 11, e as animações (ReadmeAnimations.cs), feitas com os mesmos gestos que o mouse faz.
 /// Nada aparece na tela nem mexe no mouse. Só roda quando pedido, porque grava no repositório:
 /// <c>$env:VISOR_README_IMAGES = "1"; dotnet test Visor.slnx --filter ReadmeImages</c>
+/// Com os nomes dos arquivos no lugar do 1 (<c>"visor.gif,editor.png"</c>), só refaz esses.
 /// </summary>
 [Collection(WindowTests.Name)]
-public class ReadmeImages
+public partial class ReadmeImages
 {
     private static readonly Typeface Regular = new("Segoe UI");
     private static readonly Typeface Semibold = new(new FontFamily("Segoe UI"), FontStyles.Normal, FontWeights.SemiBold, FontStretches.Normal);
@@ -47,23 +47,28 @@ public class ReadmeImages
     [Fact]
     public void GeneratesTheReadmeImages()
     {
-        if (Environment.GetEnvironmentVariable("VISOR_README_IMAGES") is not { Length: > 0 })
+        if (Environment.GetEnvironmentVariable("VISOR_README_IMAGES") is not { Length: > 0 } wanted)
             return;
         Output = Path.Combine(RepositoryRoot(), "docs", "imagens");
         Directory.CreateDirectory(Output);
+        (string File, Action Make)[] images =
+        [
+            ("editor.png", EditorStill), ("moldura.png", FramedOutput), ("selecao.png", SelectionOverlay), ("recentes.png", Recent),
+            ("quadro.png", Whiteboard), ("configuracoes.png", SettingsPage), ("bandeja.png", TrayMenu), ("visualizador.png", Viewer),
+            ("lote.png", BatchPage), ("icones.png", TypeIcons), ("logo.png", Logo), ("social.png", SocialCard),
+            ("visor.gif", StoryAnimation), ("selecao.gif", SelectionAnimation), ("anotar.gif", AnnotateAnimation), ("moldura.gif", FrameAnimation),
+            ("rolagem.gif", ScrollAnimation), ("tabela.gif", TableAnimation), ("desenhar.gif", InkAnimation), ("gravar.gif", RecordAnimation),
+            ("quadro.gif", BoardAnimation),
+        ];
+        var names = wanted.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        Assert.All(names, name => Assert.True(name == "1" || images.Any(i => i.File == name), $"Não existe a imagem {name}"));
         Sta.Run(() =>
         {
-            EditorAndAnimation();
-            AreaAndOcr();
-            FramedOutput();
-            SelectionOverlay();
-            Recent();
-            Whiteboard();
-            SettingsPage();
-            TrayMenu();
-            Viewer();
-            BatchPage();
-            TypeIcons();
+            foreach (var (file, make) in images)
+            {
+                if (names.Contains("1") || names.Contains(file))
+                    make();
+            }
         });
     }
 
@@ -90,76 +95,29 @@ public class ReadmeImages
         SavePng(target, "icones.png");
     }
 
-    // Editor: anota um print (seta que entorta, retângulo, etiqueta, contador, desfoque só do texto)
+    // Editor: um print anotado (seta que entorta, retângulo, etiqueta, contadores, tarja nos dados da reserva)
 
-    private static void EditorAndAnimation()
+    private static void EditorStill()
     {
         var window = Prepare(EditorWindow.Create(Page(), null), 1360, 940);
         try
         {
-            var canvas = window.Surface;
-            var frames = new List<(BitmapSource, int)>();
-            void Frame(Point at, int delay = 45) => frames.Add((Shot(window, at, scale: 0.5), delay));
-            void Drag(Point from, Point to, int steps)
-            {
-                canvas.PointerDown(from);
-                Frame(from);
-                for (var i = 1; i <= steps; i++)
-                {
-                    var p = from + (to - from) * i / steps;
-                    canvas.PointerMove(p, shift: false);
-                    EditorWindowTests.Pump();
-                    Frame(p);
-                }
-                canvas.PointerUp();
-                EditorWindowTests.Pump();
-            }
-
-            Frame(new Point(560, 720), 900);
-            Drag(new Point(470, 690), new Point(420, 544), 7);                 // seta até a linha da hospedagem
-            var arrow = (ArrowAnnotation)window.Document.Annotations[0];
-            Drag(arrow.Middle, arrow.Middle + new Vector(42, 4), 5);           // entorta pelo meio
-            Frame(arrow.Middle + new Vector(42, 4), 500);
-
-            window.HandleKeyPress(Key.R, ModifierKeys.None);
-            Drag(new Point(74, 492), new Point(650, 536), 6);                  // a linha da tabela
-            Frame(new Point(650, 536), 400);
-
-            window.HandleKeyPress(Key.T, ModifierKeys.None);
-            window.SetTextStyle(look: TextLook.Box);
-            var label = new Point(340, 700);
-            canvas.PointerDown(label);
-            EditorWindowTests.Pump();
-            var words = "O maior gasto";
-            for (var i = 1; i <= words.Length; i += 3)
-            {
-                window.ActiveTextBox!.Text = words[..Math.Min(words.Length, i)];
-                EditorWindowTests.Pump();
-                Frame(label + new Vector(4, 4), 60);
-            }
-            window.ActiveTextBox!.Text = words;
-            window.CommitText();
-            EditorWindowTests.Pump();
-            Frame(label + new Vector(4, 4), 500);
-
+            var red = EditorPalette.Swatches[0];
+            window.Document.Add(new ArrowAnnotation(new Point(470, 690), new Point(420, 544), red, 5, new Point(487, 617)));
+            window.Document.Add(new RectangleAnnotation(new Rect(74, 492, 576, 44), red, 5));
+            window.Document.Add(new TextAnnotation(new Point(340, 700), "O maior gasto", red, 26, TextLook.Box));
             window.HandleKeyPress(Key.N, ModifierKeys.None);
             foreach (var spot in new[] { new Point(54, 199), new Point(54, 514), new Point(1226, 326) })
-            {
-                canvas.PointerDown(spot);
-                EditorWindowTests.Pump();
-                Frame(spot, 350);
-            }
-
-            // Esconder: desfoque só das letras do nome e do código da reserva (o cartão continua nítido).
+                window.Surface.PointerDown(spot);
             window.HandleKeyPress(Key.P, ModifierKeys.None);
-            window.SetHideMode(HideMode.Blur);
-            window.SetTextOnly(true);
-            Drag(new Point(780, 240), new Point(1150, 302), 7);               // até a perna do "g" de "Código"
+            foreach (var (from, to) in HotelSecrets)
+            {
+                window.Surface.PointerDown(from);
+                window.Surface.PointerMove(to, shift: false);
+                window.Surface.PointerUp();
+            }
             window.HandleKeyPress(Key.Escape, ModifierKeys.None);
             EditorWindowTests.Pump();
-            Frame(new Point(1150, 302), 2200);
-
-            SaveGif(frames, "anotar.gif");
             SavePng(Framed(Render(window), "Visor — editor", EditorCaption), "editor.png");
         }
         finally
@@ -168,53 +126,9 @@ public class ReadmeImages
         }
     }
 
-    // Trecho marcado e OCR dele
-
-    private static void AreaAndOcr()
-    {
-        var copied = new List<string>();
-        var originalText = EditorWindow.SetClipboardText;
-        EditorWindow.SetClipboardText = copied.Add;
-        var window = Prepare(EditorWindow.Create(Page(), null), 1360, 940);
-        try
-        {
-            var canvas = window.Surface;
-            var frames = new List<(BitmapSource, int)>();
-            void Frame(Point at, int delay = 45) => frames.Add((Shot(window, at, scale: 0.5), delay));
-
-            window.HandleKeyPress(Key.V, ModifierKeys.None);
-            Frame(new Point(78, 186), 700);
-            var from = new Point(76, 186);
-            var to = new Point(724, 262);
-            canvas.PointerDown(from);
-            for (var i = 1; i <= 8; i++)
-            {
-                var p = from + (to - from) * i / 8;
-                canvas.PointerMove(p, shift: false);
-                EditorWindowTests.Pump();
-                Frame(p);
-            }
-            canvas.PointerUp();
-            EditorWindowTests.Pump();
-            Frame(to, 1400);
-
-            window.HandleKeyPress(Key.C, ModifierKeys.Control | ModifierKeys.Shift);
-            var clock = System.Diagnostics.Stopwatch.StartNew();
-            while (window.RecognizedText is null && clock.ElapsedMilliseconds < 10000)
-            {
-                EditorWindowTests.Pump();
-                Thread.Sleep(20);
-            }
-            EditorWindowTests.Pump();
-            Frame(to, 2600);
-            SaveGif(frames, "trecho.gif");
-        }
-        finally
-        {
-            EditorWindow.SetClipboardText = originalText;
-            window.CloseWithoutSaving();
-        }
-    }
+    /// <summary>O nome do hóspede e o código da reserva em <see cref="Page"/>: o que as imagens cobrem com a tarja.</summary>
+    private static readonly (Point From, Point To)[] HotelSecrets =
+        [(new Point(847, 245), new Point(990, 270)), (new Point(908, 277), new Point(990, 302))];
 
     // A imagem final com moldura (o que vai para o grupo da viagem)
 
@@ -498,7 +412,9 @@ public class ReadmeImages
     /// Uma página aberta no navegador, 1280×800: o roteiro de uma viagem, com parágrafo, a tabela do
     /// orçamento, a reserva do hotel (os dados que o editor desfoca) e um gráfico.
     /// </summary>
-    internal static BitmapSource Page() => Draw(1280, 800, dc =>
+    internal static BitmapSource Page() => Page(DailyBudget);
+
+    private static BitmapSource Page(int[] budget) => Draw(1280, 800, dc =>
     {
         dc.DrawRectangle(Fill(0xDE, 0xE1, 0xE6), null, new Rect(0, 0, 1280, 80));
         dc.DrawRoundedRectangle(Brushes.White, null, new Rect(10, 8, 300, 34), 8, 8);
@@ -513,13 +429,8 @@ public class ReadmeImages
         Paragraph(dc, "Cinco dias em Lisboa, em março: hotel perto da Baixa, um dia inteiro em Sintra e o resto do tempo para andar a pé por Alfama, Chiado e Belém, deixando o bonde 28 para os dias de chuva e as subidas mais puxadas.",
             16, 80, 188, 640, Fill(0x37, 0x41, 0x51));
 
-        // As contas fecham: 18 + 25 + 60 + 95 + 20 = 218 por dia, e cinco diárias no hotel.
         Text(dc, "Orçamento por dia, para duas pessoas", 16, Semibold, Fill(0x11, 0x18, 0x27), 80, 300);
-        string[][] rows =
-        [
-            ["Item", "Por dia", "Em 5 dias"], ["Transporte", "€ 18", "€ 90"], ["Passeios", "€ 25", "€ 125"],
-            ["Alimentação", "€ 60", "€ 300"], ["Hospedagem", "€ 95", "€ 475"], ["Compras", "€ 20", "€ 100"], ["Total", "€ 218", "€ 1.090"],
-        ];
+        var rows = BudgetRows(budget);
         double[] columns = [96, 344, 494];
         for (var i = 0; i < rows.Length; i++)
         {
@@ -532,7 +443,10 @@ public class ReadmeImages
         }
 
         // 10/03/2027 é uma quarta-feira: cinco noites, de quarta a segunda de manhã.
-        dc.DrawRoundedRectangle(Fill(0xF8, 0xFA, 0xFC), new Pen(Fill(0xE2, 0xE8, 0xF0), 1), new Rect(760, 188, 440, 210), 12, 12);
+        // O cartão destoa do fundo o bastante para a seleção reconhecê-lo (SmartArea.Tolerance).
+        dc.DrawRoundedRectangle(Fill(0xE8, 0xED, 0xFB), null, new Rect(760, 188, 440, 210), 12, 12);
+        dc.DrawRoundedRectangle(Fill(0x1E, 0x3A, 0x8A), null, new Rect(1084, 204, 96, 34), 8, 8);
+        Text(dc, "Alterar", 14, Semibold, Brushes.White, 1108, 211);
         Text(dc, "Reserva do hotel", 16, Semibold, Fill(0x11, 0x18, 0x27), 784, 206);
         Text(dc, "Hóspede: Marina Duarte Alves", 15, Regular, Fill(0x37, 0x41, 0x51), 784, 246);
         Text(dc, "Código da reserva: 4F7K-2291", 15, Regular, Fill(0x37, 0x41, 0x51), 784, 278);
@@ -553,6 +467,17 @@ public class ReadmeImages
         dc.DrawLine(new Pen(Fill(0xE5, 0x39, 0x35), 1.5) { DashStyle = DashStyles.Dash }, new Point(766, limit), new Point(1190, limit));
         Text(dc, "218", 12, Semibold, Fill(0xE5, 0x39, 0x35), 1194, limit - 9);
     });
+
+    // Transporte, passeios, alimentação, hospedagem e compras, por dia: somam € 218, a média do gráfico.
+    private static readonly int[] DailyBudget = [18, 25, 65, 95, 15];
+
+    /// <summary>A tabela do orçamento, com o cabeçalho e o total.</summary>
+    private static string[][] BudgetRows(int[] budget)
+    {
+        string[] items = ["Transporte", "Passeios", "Alimentação", "Hospedagem", "Compras"];
+        string[] Row(string item, int perDay) => [item, $"€ {perDay}", "€ " + (perDay * 5).ToString("N0", CultureInfo.GetCultureInfo("pt-BR"))];
+        return [["Item", "Por dia", "Em 5 dias"], .. items.Select((item, i) => Row(item, budget[i])), Row("Total", budget.Sum())];
+    }
 
     private static BitmapSource Slide() => Draw(1280, 720, dc =>
     {
@@ -658,6 +583,50 @@ public class ReadmeImages
         }
     });
 
+    // O ícone do app e o cartão que as redes sociais mostram com o link do repositório (Settings → Social preview)
+
+    private static BitmapSource AppIcon(int size)
+    {
+        using var stream = File.OpenRead(Path.Combine(RepositoryRoot(), "src", "Visor", "Assets", "Visor.ico"));
+        var decoder = new IconBitmapDecoder(stream, BitmapCreateOptions.None, BitmapCacheOption.OnLoad);
+        var visual = new DrawingVisual();
+        RenderOptions.SetBitmapScalingMode(visual, BitmapScalingMode.HighQuality);
+        using (var dc = visual.RenderOpen())
+            dc.DrawImage(decoder.Frames.MaxBy(f => f.PixelWidth)!, new Rect(0, 0, size, size));
+        var target = new RenderTargetBitmap(size, size, 96, 96, PixelFormats.Pbgra32);
+        target.Render(visual);
+        target.Freeze();
+        return target;
+    }
+
+    private static void Logo() => SavePng(AppIcon(256), "logo.png");
+
+    private static void SocialCard()
+    {
+        if (!File.Exists(Path.Combine(Output, "editor.png")))
+            EditorStill();
+        using var stream = File.OpenRead(Path.Combine(Output, "editor.png"));
+        var editor = BitmapFrame.Create(stream, BitmapCreateOptions.None, BitmapCacheOption.OnLoad);
+        // Só a janela, sem o fundo em volta dela (as margens de Framed).
+        var window = Crop(editor, new Int32Rect(56, 56, editor.PixelWidth - 112, editor.PixelHeight - 112));
+        SavePng(Draw(1280, 640, dc =>
+        {
+            dc.DrawRectangle(new LinearGradientBrush(Color.FromRgb(0x1E, 0x3A, 0x8A), Color.FromRgb(0x4C, 0x1D, 0x95), 35), null, new Rect(0, 0, 1280, 640));
+            const double scale = 0.72;
+            var shown = new Rect(560, 96, window.PixelWidth * scale, window.PixelHeight * scale);
+            for (var i = 12; i > 0; i--)
+                dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromArgb(9, 0, 0, 0)), null, Rect.Inflate(shown, i * 3, i * 3), 8 + i * 3, 8 + i * 3);
+            dc.PushClip(new RectangleGeometry(shown, 8, 8));
+            dc.DrawImage(Reel.Reduced(window, scale), shown);
+            dc.Pop();
+            dc.DrawImage(AppIcon(96), new Rect(72, 150, 96, 96));
+            Text(dc, "Visor", 76, Bold, Brushes.White, 68, 258);
+            Text(dc, "Capture, anote e", 32, Semibold, Brushes.White, 72, 372);
+            Text(dc, "esconda dados no Windows 11.", 32, Semibold, Brushes.White, 72, 414);
+            Text(dc, "Grátis, código aberto e sem internet", 20, Regular, Fill(0xC7, 0xD2, 0xFE), 72, 474);
+        }), "social.png");
+    }
+
     // Ferramentas de desenho e de imagem
 
     private static BitmapSource Draw(int width, int height, Action<DrawingContext> draw)
@@ -747,17 +716,6 @@ public class ReadmeImages
             HideUserFolder(VisualTreeHelper.GetChild(element, i));
     }
 
-    /// <summary>Um quadro da animação: a janela, reduzida, com o ponteiro do mouse onde o gesto está.</summary>
-    private static BitmapSource Shot(EditorWindow window, Point imagePoint, double scale)
-    {
-        var canvas = window.Surface;
-        var at = canvas.TranslatePoint(canvas.FromImage(imagePoint), window);
-        var full = WithCursor(Render(window), at);
-        var scaled = new TransformedBitmap(full, new ScaleTransform(scale, scale));
-        scaled.Freeze();
-        return scaled;
-    }
-
     /// <summary>A imagem com a seta do mouse desenhada por cima, em <paramref name="at"/>.</summary>
     private static BitmapSource WithCursor(BitmapSource image, Point at)
     {
@@ -780,26 +738,7 @@ public class ReadmeImages
         var body = new DockPanel { Width = window.PixelWidth, LastChildFill = true };
         if (title is not null)
         {
-            var bar = new DockPanel { Height = 32, Background = new SolidColorBrush(caption) };
-            var buttons = new StackPanel { Orientation = Orientation.Horizontal };
-            foreach (var glyph in new[] { "", "", "" })
-            {
-                buttons.Children.Add(new TextBlock
-                {
-                    Text = glyph,
-                    FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"),
-                    FontSize = 10,
-                    Foreground = Brushes.White,
-                    Width = 46,
-                    TextAlignment = TextAlignment.Center,
-                    VerticalAlignment = VerticalAlignment.Center,
-                });
-            }
-            DockPanel.SetDock(buttons, Dock.Right);
-            bar.Children.Add(buttons);
-            var icon = new Image { Source = Theme.AppIcon(), Width = 16, Height = 16, Margin = new Thickness(12, 0, 10, 0) };
-            bar.Children.Add(icon);
-            bar.Children.Add(new TextBlock { Text = title, Foreground = Brushes.White, FontFamily = new FontFamily("Segoe UI"), FontSize = 12, VerticalAlignment = VerticalAlignment.Center });
+            var bar = TitleBar(title, caption);
             DockPanel.SetDock(bar, Dock.Top);
             body.Children.Add(bar);
         }
@@ -834,78 +773,38 @@ public class ReadmeImages
         return target;
     }
 
+    /// <summary>A barra de título do Windows 11: ícone, nome e os três botões.</summary>
+    private static DockPanel TitleBar(string title, Color caption)
+    {
+        var bar = new DockPanel { Height = 32, Background = new SolidColorBrush(caption) };
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal };
+        foreach (var glyph in new[] { "", "", "" })
+        {
+            buttons.Children.Add(new TextBlock
+            {
+                Text = glyph,
+                FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"),
+                FontSize = 10,
+                Foreground = Brushes.White,
+                Width = 46,
+                TextAlignment = TextAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center,
+            });
+        }
+        DockPanel.SetDock(buttons, Dock.Right);
+        bar.Children.Add(buttons);
+        var icon = new Image { Source = Theme.AppIcon(), Width = 16, Height = 16, Margin = new Thickness(12, 0, 10, 0) };
+        bar.Children.Add(icon);
+        bar.Children.Add(new TextBlock { Text = title, Foreground = Brushes.White, FontFamily = new FontFamily("Segoe UI"), FontSize = 12, VerticalAlignment = VerticalAlignment.Center });
+        return bar;
+    }
+
     private static void SavePng(BitmapSource image, string name)
     {
         var encoder = new PngBitmapEncoder();
         encoder.Frames.Add(BitmapFrame.Create(image));
         using var stream = File.Create(Path.Combine(Output, name));
         encoder.Save(stream);
-    }
-
-    /// <summary>
-    /// GIF animado em laço, com o tempo de cada quadro. O codificador do Windows grava os quadros mas
-    /// ignora tempo e laço (os metadados pedidos somem), então os dois entram direto nos bytes depois.
-    /// </summary>
-    private static void SaveGif(List<(BitmapSource Frame, int DelayMs)> frames, string name)
-    {
-        var encoder = new GifBitmapEncoder();
-        foreach (var (frame, _) in frames)
-            encoder.Frames.Add(BitmapFrame.Create(frame));
-        using var stream = new MemoryStream();
-        encoder.Save(stream);
-        File.WriteAllBytes(Path.Combine(Output, name), WithTiming(stream.ToArray(), [.. frames.Select(f => Math.Max(2, f.DelayMs / 10))]));
-    }
-
-    /// <summary>
-    /// O GIF com laço infinito (extensão NETSCAPE2.0 logo depois da paleta global) e, antes de cada quadro,
-    /// uma extensão de controle com o tempo dele em centésimos de segundo (troca a que já houver).
-    /// </summary>
-    internal static byte[] WithTiming(byte[] gif, int[] delays)
-    {
-        var output = new List<byte>(gif.Length + delays.Length * 8 + 19);
-        var i = 13; // cabeçalho (6) + descritor da tela (7)
-        if ((gif[10] & 0x80) != 0)
-            i += 3 * (1 << ((gif[10] & 0x07) + 1)); // paleta global
-        output.AddRange(gif[..i]);
-        output.AddRange([0x21, 0xFF, 0x0B, .. Encoding.ASCII.GetBytes("NETSCAPE2.0"), 0x03, 0x01, 0x00, 0x00, 0x00]);
-        var frame = 0;
-        void SkipSubBlocks()
-        {
-            while (gif[i] != 0)
-                i += gif[i] + 1;
-            i++; // terminador
-        }
-        while (i < gif.Length && gif[i] != 0x3B)
-        {
-            if (gif[i] == 0x21)
-            {
-                var start = i;
-                var label = gif[i + 1];
-                i += 2;
-                SkipSubBlocks();
-                if (label != 0xF9 && !(label == 0xFF && gif[start + 3] == (byte)'N'))
-                    output.AddRange(gif[start..i]); // outras extensões ficam; controle e laço antigos saem
-            }
-            else if (gif[i] == 0x2C)
-            {
-                var delay = delays[Math.Min(frame++, delays.Length - 1)];
-                output.AddRange([0x21, 0xF9, 0x04, 0x04, (byte)(delay & 0xFF), (byte)(delay >> 8), 0x00, 0x00]);
-                var start = i;
-                var packed = gif[i + 9];
-                i += 10;
-                if ((packed & 0x80) != 0)
-                    i += 3 * (1 << ((packed & 0x07) + 1)); // paleta do quadro
-                i++; // tamanho inicial do código LZW
-                SkipSubBlocks();
-                output.AddRange(gif[start..i]);
-            }
-            else
-            {
-                throw new InvalidDataException($"Bloco inesperado no GIF: 0x{gif[i]:X2} na posição {i}");
-            }
-        }
-        output.Add(0x3B);
-        return [.. output];
     }
 
     private static string RepositoryRoot()
