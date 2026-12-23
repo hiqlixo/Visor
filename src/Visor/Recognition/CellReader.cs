@@ -95,7 +95,10 @@ internal sealed class CellReader(byte[] bgra, int width, int height)
         var w = margin * 2 + anchors * (anchor.Width + gap) + cell.Width;
         var h = margin * 2 + (int)Math.Ceiling(below - above) + 1;
         var pixels = new byte[w * h * 4];
-        var back = Background(cell.X, cell.Y, cell.X + cell.Width, cell.Y + cell.Height);
+        // Com a volta da célula: no recorte justo de uma letra grossa há mais letra do que fundo.
+        var around = Math.Max(2, cell.Height / 2);
+        var back = Background(Math.Max(0, cell.X - around), Math.Max(0, cell.Y - around),
+            Math.Min(width, cell.X + cell.Width + around), Math.Min(height, cell.Y + cell.Height + around));
         for (var i = 0; i < pixels.Length; i += 4)
             (pixels[i], pixels[i + 1], pixels[i + 2], pixels[i + 3]) = (back.B, back.G, back.R, 255);
 
