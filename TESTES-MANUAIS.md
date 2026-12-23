@@ -8,7 +8,13 @@ Lembrete: se outro programa já usa o PrtSc, os atalhos do Visor são Ctrl+Shift
 
 ---
 
-## ⭐ Novidades de 23/12: visual novo (versão 2.14.0; teste estas primeiro)
+## ⭐ Novidades de 23/12: duas correções (versão 2.14.1; teste estas primeiro)
+
+- [ ] **Seleção de área** (Ctrl+Shift+2): passe o mouse por um cartão ou painel e vá até um botão ou campo dentro dele: a marca passa para o botão, e volta para o cartão quando você sai. Em cima de títulos grandes e ícones, ela não deve ficar piscando.
+- [ ] Gire a **roda** para marcar a janela inteira e ande pelo cartão, passando por botões: a janela continua marcada.
+- [ ] **Copiar tabela** (Ctrl+Shift+4 e **T**) numa tabela com valores curtos ("€ 60", "5"): eles não ficam mais em branco. Se algum ficar, o aviso diz quantas células conferir.
+
+## ⭐ Novidades de 23/12: visual novo (versão 2.14.0)
 
 Só a aparência mudou: tudo deve estar no mesmo lugar e responder às mesmas teclas.
 

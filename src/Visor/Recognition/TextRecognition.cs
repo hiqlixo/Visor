@@ -31,7 +31,7 @@ internal static class TextRecognition
     /// <param name="language">Português, inglês ou automático (ver <see cref="LooksEnglish"/>). Sem o idioma pedido instalado, usa o outro.</param>
     public static async Task<string> RecognizeAsync(BitmapSource bitmap, bool joinLines = false, OcrLanguage language = OcrLanguage.Auto)
     {
-        var result = await ReadAsync(bitmap, language);
+        var (result, _, _) = await ReadAsync(bitmap, language);
         if (!joinLines)
             return string.Join(Environment.NewLine, result.Lines.Select(line => line.Text));
         var lines = new List<OcrLineBox>();
@@ -46,17 +46,100 @@ internal static class TextRecognition
         return Reflow(lines);
     }
 
-    /// <summary>O texto como tabela, com as colunas montadas pela posição das palavras (<see cref="TableLayout"/>).</summary>
+    /// <summary>
+    /// O texto como tabela, com as colunas montadas pela posição das palavras (<see cref="TableLayout"/>). As células
+    /// que o OCR pulou são relidas uma a uma (<see cref="CellReader"/>).
+    /// </summary>
     public static async Task<OcrTable> RecognizeTableAsync(BitmapSource bitmap, OcrLanguage language = OcrLanguage.Auto)
     {
-        var result = await ReadAsync(bitmap, language);
-        return TableLayout.Build(result.Lines.SelectMany(line => line.Words).Select(word => new OcrWordBox(word.Text, BoxOf(word))));
+        var (result, engine, scale) = await ReadAsync(bitmap, language);
+        var grid = TableLayout.Arrange(result.Lines.SelectMany(line => line.Words).Select(word =>
+        {
+            var box = BoxOf(word);
+            box.Scale(1 / scale, 1 / scale);
+            return new OcrWordBox(word.Text, box);
+        }));
+        return grid.Table.IsTable ? await Task.Run(() => FillEmptyAsync(bitmap, grid, engine)) : grid.Table;
+    }
+
+    private static async Task<OcrTable> FillEmptyAsync(BitmapSource bitmap, TableGrid grid, OcrEngine engine)
+    {
+        var empty = grid.Empty(bitmap.PixelWidth).ToList();
+        if (empty.Count == 0)
+            return grid.Table;
+        var (pixels, width, height) = ToBgra(bitmap);
+        var reader = new CellReader(pixels, width, height);
+        var written = empty.Select(cell => (Cell: cell, Ink: reader.InkIn(cell.Area, grid.Letter)))
+            .Where(c => c.Ink is not null).Select(c => (c.Cell, Ink: c.Ink!.Value)).ToList();
+        if (written.Count is 0 or > CellReader.MaxCells)
+            return grid.Table with { Unread = written.Count };
+
+        var rows = grid.Table.Rows.Select(row => row.ToArray()).ToArray();
+        var unread = 0;
+        foreach (var (cell, ink) in written)
+        {
+            if (AnchorFor(grid, cell.Row) is not var (row, column) || reader.InkIn(Around(grid.Boxes[row][column]), grid.Letter) is not { } anchor)
+            {
+                unread++;
+                continue;
+            }
+            string[] others = cell.Row == 0 ? [] : [.. grid.Table.Rows.Skip(1).Select(r => r[cell.Column]).Where(text => text.Length > 0)];
+            var readings = new List<string>();
+            string? agreed = null;
+            foreach (var (anchors, zoom) in CellReader.Readings)
+            {
+                var strip = reader.Compose(anchor, Middle(grid.Lines[row]), ink, Middle(grid.Lines[cell.Row]), anchors);
+                readings.Add(await ReadStripAsync(engine, strip, zoom * Math.Min(1, UsualLetter / grid.Letter)));
+                if ((agreed = CellReader.Agree(readings, others)) is not null)
+                    break;
+            }
+            if (agreed is null)
+                unread++;
+            else
+                rows[cell.Row][cell.Column] = agreed;
+        }
+        return new OcrTable(rows) { Unread = unread };
+
+        static double Middle((double Top, double Bottom) line) => (line.Top + line.Bottom) / 2;
+
+        System.Windows.Rect Around(System.Windows.Rect box)
+        {
+            box.Inflate(1, grid.Letter * 0.25);
+            return box;
+        }
+    }
+
+    private const double UsualLetter = 16; // altura, em pixels, até a qual as ampliações do CellReader valem inteiras
+
+    /// <summary>A célula que serve de âncora: um texto com letras e não muito comprido, da mesma linha se houver.</summary>
+    private static (int Row, int Column)? AnchorFor(TableGrid grid, int row)
+    {
+        var cells = grid.Table.Rows.SelectMany((texts, r) => texts.Select((text, c) => (Text: text, Row: r, Column: c))).Where(c => c.Text.Length > 0).ToList();
+        var words = cells.Where(c => c.Text.Count(char.IsLetter) is >= 4 and <= 30).ToList();
+        return (words.Count > 0 ? words : cells)
+            .OrderByDescending(c => c.Row == row).ThenByDescending(c => c.Text.Count(char.IsLetter)).ThenByDescending(c => c.Text.Length)
+            .Select(c => ((int, int)?)(c.Row, c.Column)).FirstOrDefault();
+    }
+
+    /// <summary>O que o OCR leu no lugar da célula, numa linha montada pelo <see cref="CellReader"/>.</summary>
+    private static async Task<string> ReadStripAsync(OcrEngine engine, CellReader.Strip strip, double scale)
+    {
+        scale = Math.Min(scale, (double)OcrEngine.MaxImageDimension / Math.Max(strip.Width, strip.Height));
+        var image = BitmapSource.Create(strip.Width, strip.Height, 96, 96, PixelFormats.Bgra32, null, strip.Pixels, strip.Width * 4);
+        var (pixels, width, height) = ToBgra(new TransformedBitmap(image, new ScaleTransform(scale, scale)));
+        using var software = SoftwareBitmap.CreateCopyFromBuffer(
+            CryptographicBuffer.CreateFromByteArray(pixels), BitmapPixelFormat.Bgra8, width, height, BitmapAlphaMode.Premultiplied);
+        var result = await engine.RecognizeAsync(software);
+        return string.Join(' ', result.Lines.SelectMany(line => line.Words).Select(word => (word.Text, Box: BoxOf(word)))
+            .Where(word => (word.Box.X + word.Box.Width / 2) / scale is var middle && middle >= strip.From && middle <= strip.To)
+            .OrderBy(word => word.Box.X).Select(word => word.Text));
     }
 
     private static System.Windows.Rect BoxOf(OcrWord word) =>
         new(word.BoundingRect.X, word.BoundingRect.Y, word.BoundingRect.Width, word.BoundingRect.Height);
 
-    private static async Task<OcrResult> ReadAsync(BitmapSource bitmap, OcrLanguage language)
+    /// <summary>O que foi lido, com que idioma e em que ampliação (as posições das palavras vêm nela).</summary>
+    private static async Task<(OcrResult Result, OcrEngine Engine, double Scale)> ReadAsync(BitmapSource bitmap, OcrLanguage language)
     {
         var portuguese = Engine("pt");
         var english = Engine("en");
@@ -69,8 +152,8 @@ internal static class TextRecognition
         var result = await engine.RecognizeAsync(software);
         // O dicionário do português troca palavras em inglês ("Hello" vira "Helio"): texto em inglês é lido de novo.
         if (language == OcrLanguage.Auto && english is not null && engine != english && LooksEnglish(result.Text))
-            result = await english.RecognizeAsync(software);
-        return result;
+            (engine, result) = (english, await english.RecognizeAsync(software));
+        return (result, engine, (double)width / bitmap.PixelWidth);
     }
 
     /// <summary>
