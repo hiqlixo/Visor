@@ -412,7 +412,9 @@ public partial class ReadmeImages
     /// Uma página aberta no navegador, 1280×800: o roteiro de uma viagem, com parágrafo, a tabela do
     /// orçamento, a reserva do hotel (os dados que o editor desfoca) e um gráfico.
     /// </summary>
-    internal static BitmapSource Page() => Draw(1280, 800, dc =>
+    internal static BitmapSource Page() => Page(DailyBudget);
+
+    private static BitmapSource Page(int[] budget) => Draw(1280, 800, dc =>
     {
         dc.DrawRectangle(Fill(0xDE, 0xE1, 0xE6), null, new Rect(0, 0, 1280, 80));
         dc.DrawRoundedRectangle(Brushes.White, null, new Rect(10, 8, 300, 34), 8, 8);
@@ -427,13 +429,8 @@ public partial class ReadmeImages
         Paragraph(dc, "Cinco dias em Lisboa, em março: hotel perto da Baixa, um dia inteiro em Sintra e o resto do tempo para andar a pé por Alfama, Chiado e Belém, deixando o bonde 28 para os dias de chuva e as subidas mais puxadas.",
             16, 80, 188, 640, Fill(0x37, 0x41, 0x51));
 
-        // As contas fecham: 18 + 25 + 60 + 95 + 20 = 218 por dia, e cinco diárias no hotel.
         Text(dc, "Orçamento por dia, para duas pessoas", 16, Semibold, Fill(0x11, 0x18, 0x27), 80, 300);
-        string[][] rows =
-        [
-            ["Item", "Por dia", "Em 5 dias"], ["Transporte", "€ 18", "€ 90"], ["Passeios", "€ 25", "€ 125"],
-            ["Alimentação", "€ 60", "€ 300"], ["Hospedagem", "€ 95", "€ 475"], ["Compras", "€ 20", "€ 100"], ["Total", "€ 218", "€ 1.090"],
-        ];
+        var rows = BudgetRows(budget);
         double[] columns = [96, 344, 494];
         for (var i = 0; i < rows.Length; i++)
         {
@@ -470,6 +467,17 @@ public partial class ReadmeImages
         dc.DrawLine(new Pen(Fill(0xE5, 0x39, 0x35), 1.5) { DashStyle = DashStyles.Dash }, new Point(766, limit), new Point(1190, limit));
         Text(dc, "218", 12, Semibold, Fill(0xE5, 0x39, 0x35), 1194, limit - 9);
     });
+
+    // Transporte, passeios, alimentação, hospedagem e compras, por dia: somam € 218, a média do gráfico.
+    private static readonly int[] DailyBudget = [18, 25, 60, 95, 20];
+
+    /// <summary>A tabela do orçamento, com o cabeçalho e o total.</summary>
+    private static string[][] BudgetRows(int[] budget)
+    {
+        string[] items = ["Transporte", "Passeios", "Alimentação", "Hospedagem", "Compras"];
+        string[] Row(string item, int perDay) => [item, $"€ {perDay}", "€ " + (perDay * 5).ToString("N0", CultureInfo.GetCultureInfo("pt-BR"))];
+        return [["Item", "Por dia", "Em 5 dias"], .. items.Select((item, i) => Row(item, budget[i])), Row("Total", budget.Sum())];
+    }
 
     private static BitmapSource Slide() => Draw(1280, 720, dc =>
     {

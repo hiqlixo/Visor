@@ -601,10 +601,10 @@ public partial class ReadmeImages
             Console.WriteLine("Sem o OCR em português neste Windows: tabela.gif fica como estava");
             return;
         }
-        var page = Page();
-        if (ReadTable(page) is not var (area, table))
+        var area = PixelRect.FromEdges(80, 334, 642, 614);
+        if (ReadTable(area) is not var (page, table))
         {
-            Console.WriteLine("Nenhuma seleção saiu com a tabela completa: tabela.gif fica como estava");
+            Console.WriteLine("Nenhuma tabela foi lida inteira: tabela.gif fica como estava");
             return;
         }
 
@@ -646,25 +646,26 @@ public partial class ReadmeImages
     }
 
     /// <summary>
-    /// A primeira seleção em volta da tabela que o OCR lê inteira. O do Windows às vezes pula uma célula curta
-    /// ("€ 60"), conforme o tamanho da área; o que cada uma deu sai no registro da execução.
+    /// A página com a primeira tabela que o OCR lê inteira. O do Windows às vezes pula uma célula curta (o "€ 60",
+    /// em qualquer seleção); o que cada tabela deu sai no registro da execução. Se não for a primeira, é ela que
+    /// vai para <see cref="DailyBudget"/>, para as outras imagens mostrarem os mesmos valores.
     /// </summary>
-    private static (PixelRect Area, OcrTable Table)? ReadTable(BitmapSource page)
+    private static (BitmapSource Page, OcrTable Table)? ReadTable(PixelRect area)
     {
-        foreach (var margin in new[] { 0, 6, 12, 18, 24 })
+        int[][] budgets = [DailyBudget, [18, 25, 65, 95, 15], [18, 30, 55, 95, 20], [16, 25, 62, 95, 20], [18, 25, 58, 95, 22], [22, 35, 48, 95, 18], [18, 25, 45, 95, 35], [18, 35, 72, 75, 18]];
+        (BitmapSource, OcrTable)? found = null;
+        foreach (var budget in budgets)
         {
-            foreach (var right in new[] { 642, 610, 580, 670, 700 })
-            {
-                var area = PixelRect.FromEdges(80 - margin, 334 - margin / 3, right + margin, 614 + margin);
-                var image = Crop(page, new Int32Rect(area.X, area.Y, area.Width, area.Height));
-                var table = Task.Run(() => TextRecognition.RecognizeTableAsync(image, OcrLanguage.Portuguese)).GetAwaiter().GetResult();
-                var whole = table.Rows.Count == 7 && table.Columns == 3 && table.Rows.All(row => row.All(cell => cell.Length > 0));
-                Console.WriteLine($"Tabela em {area}: {(whole ? "completa" : "incompleta")}\n{table.ToText()}");
-                if (whole)
-                    return (area, table);
-            }
+            var page = Page(budget);
+            var image = Crop(page, new Int32Rect(area.X, area.Y, area.Width, area.Height));
+            var table = Task.Run(() => TextRecognition.RecognizeTableAsync(image, OcrLanguage.Portuguese)).GetAwaiter().GetResult();
+            var expected = BudgetRows(budget);
+            var whole = table.Rows.Count == expected.Length && table.Rows.Zip(expected).All(pair => pair.First.SequenceEqual(pair.Second));
+            Console.WriteLine($"Tabela {string.Join(", ", budget)}: {(whole ? "completa" : "incompleta")}\n{table.ToText()}");
+            if (whole)
+                found ??= (page, table);
         }
-        return null;
+        return found;
     }
 
     /// <summary>Uma planilha de exemplo, com o que foi colado a partir da B2.</summary>
