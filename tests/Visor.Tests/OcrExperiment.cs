@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.IO;
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -116,87 +117,111 @@ public class OcrExperiment
         return right <= left ? Rect.Empty : new Rect(area.X + left, area.Y + top, right - left, bottom - top);
     }
 
+    /// <summary>Pedaços postos numa linha só, com um espaço de <paramref name="gap"/> entre eles; o último é a célula.</summary>
+    private static (BitmapSource Image, Rect Last) Line(BitmapSource image, List<Rect> parts, Color back, double gap, double margin, bool invert)
+    {
+        var top = parts.Min(p => p.Y);
+        var bottom = parts.Max(p => p.Bottom);
+        var visual = new DrawingVisual();
+        var width = (int)(margin * 2 + parts.Sum(p => p.Width) + gap * (parts.Count - 1));
+        var height = (int)(margin * 2 + bottom - top);
+        var last = Rect.Empty;
+        using (var dc = visual.RenderOpen())
+        {
+            dc.DrawRectangle(new SolidColorBrush(back), null, new Rect(0, 0, width, height));
+            var x = margin;
+            foreach (var part in parts)
+            {
+                last = new Rect(x, 0, part.Width, height);
+                dc.DrawImage(new CroppedBitmap(image, new Int32Rect((int)part.X, (int)part.Y, (int)part.Width, (int)part.Height)), new Rect(x, margin + part.Y - top, part.Width, part.Height));
+                x += Math.Round(part.Width + gap);
+            }
+        }
+        var target = new RenderTargetBitmap(width, height, 96, 96, PixelFormats.Pbgra32);
+        target.Render(visual);
+        target.Freeze();
+        if (!invert)
+            return (target, last);
+        var pixels = new byte[width * height * 4];
+        target.CopyPixels(pixels, width * 4, 0);
+        for (var i = 0; i < pixels.Length; i++)
+            if (i % 4 != 3)
+                pixels[i] = (byte)(255 - pixels[i]);
+        var inverted = BitmapSource.Create(width, height, 96, 96, PixelFormats.Bgra32, null, pixels, width * 4);
+        inverted.Freeze();
+        return (inverted, last);
+    }
+
     [Fact]
     public void Compare() => Sta.Run(() =>
     {
+        Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "ocr"));
         foreach (var language in OcrEngine.AvailableRecognizerLanguages)
         {
             var engine = OcrEngine.TryCreateFromLanguage(language);
             var random = new Random(42);
-            var score = new SortedDictionary<string, (int Right, int Wrong, int Empty)>();
-            int total = 0, right = 0, wrong = 0, missed = 0;
-            List<string> examples = [];
+            using var output = new StreamWriter(Path.Combine(Path.GetTempPath(), "ocr", language.LanguageTag + ".jsonl"));
             for (var t = 0; t < 150; t++)
             {
                 var sample = Make(random, t);
                 var words = Read(engine, sample.Image, 2);
                 Dictionary<double, List<(string, Rect)>> full = [];
+                Rect Area(int r, int c)
+                {
+                    var area = new Rect(sample.Columns[c] - 10, r * sample.RowHeight, sample.Columns[c + 1] - sample.Columns[c], sample.RowHeight);
+                    if (area.Right > 600)
+                        area.Width = 600 - area.X;
+                    return area;
+                }
+                var read = sample.Cells.Select((row, r) => row.Select((_, c) => In(words, Area(r, c))).ToArray()).ToArray();
+                var cells = new List<object>();
                 for (var r = 0; r < sample.Cells.Length; r++)
                     for (var c = 0; c < 4; c++)
                     {
-                        var truth = sample.Cells[r][c];
-                        var area = new Rect(sample.Columns[c] - 10, r * sample.RowHeight, sample.Columns[c + 1] - sample.Columns[c] - (c == 3 ? 0 : 0), sample.RowHeight);
-                        if (area.Right > 600)
-                            area.Width = 600 - area.X;
-                        var read = In(words, area);
-                        total++;
-                        if (read.Length > 0)
-                        {
-                            if (Plain(read) == Plain(truth)) right++;
-                            else { wrong++; if (examples.Count < 40) examples.Add($"trocou: {truth} -> {read} ({sample.Name})"); }
+                        if (read[r][c].Length > 0)
                             continue;
-                        }
-                        missed++;
-                        var report = new List<string>();
-                        void Try(string name, string got)
-                        {
-                            var s = score.GetValueOrDefault(name);
-                            var ok = Plain(got) == Plain(truth);
-                            score[name] = got.Length == 0 ? (s.Right, s.Wrong, s.Empty + 1) : ok ? (s.Right + 1, s.Wrong, s.Empty) : (s.Right, s.Wrong + 1, s.Empty);
-                            if (got.Length > 0 && !ok)
-                                report.Add($"{name}={got}");
-                        }
-                        foreach (var scale in new[] { 1, 1.5, 2.5, 3, 4 })
+                        var area = Area(r, c);
+                        var got = new Dictionary<string, string>();
+                        foreach (var scale in new[] { 1, 1.25, 1.5, 1.75, 2.25, 3 })
                         {
                             if (!full.TryGetValue(scale, out var again))
                                 full[scale] = again = Read(engine, sample.Image, scale);
-                            Try($"inteira x{scale}", In(again, area));
+                            got[$"inteira x{scale}"] = In(again, area);
                         }
-                        var ink = Ink(sample.Image, area, sample.Back);
+                        Rect Tight(int column)
+                        {
+                            var ink = Ink(sample.Image, Area(r, column), sample.Back);
+                            if (ink.IsEmpty)
+                                return ink;
+                            ink.Inflate(1, 1);
+                            ink.Intersect(new Rect(0, 0, 600, sample.Image.PixelHeight));
+                            return ink;
+                        }
+                        var ink = Tight(c);
                         if (ink.IsEmpty)
                             continue;
-                        ink.Inflate(1, 1);
-                        ink.Intersect(new Rect(0, 0, sample.Image.PixelWidth, sample.Image.PixelHeight));
-                        foreach (var scale in new[] { 2, 3, 4, 6 })
+                        var word = Math.Round(ink.Height * 0.7);
+                        var margin = Math.Round(ink.Height);
+                        var lines = new Dictionary<string, List<Rect>>
                         {
-                            foreach (var times in new[] { 1, 3 })
-                            {
-                                var margin = Math.Round(ink.Height);
-                                var gap = Math.Round(ink.Height * 2.5);
-                                var tile = Tile(sample.Image, ink, sample.Back, times, margin, gap);
-                                var got = Read(engine, tile, scale);
-                                for (var i = 0; i < times; i++)
+                            ["linha junta"] = [.. Enumerable.Range(0, 4).Where(k => k != c).Append(c).Select(Tight).Where(k => !k.IsEmpty)],
+                            ["item e celula"] = [Tight(0), ink],
+                            ["item item celula"] = [Tight(0), Tight(0), ink],
+                            ["seis vezes"] = [ink, ink, ink, ink, ink, ink],
+                        };
+                        foreach (var (name, parts) in lines)
+                            foreach (var invert in new[] { false, true })
+                                foreach (var scale in new[] { 1, 1.5, 2, 3 })
                                 {
-                                    var text = In(got, new Rect(margin + i * (ink.Width + gap) - gap / 2, 0, ink.Width + gap, tile.PixelHeight));
-                                    if (text.Length > 0 || i == times - 1)
-                                    {
-                                        Try($"tinta {times} vezes x{scale}", text);
-                                        break;
-                                    }
+                                    var (image, last) = Line(sample.Image, parts, sample.Back, word, margin, invert);
+                                    var again = Read(engine, image, scale);
+                                    last.Inflate(word / 2, 0);
+                                    got[$"{name}{(invert ? " invertida" : "")} x{scale}"] = In(again, last);
                                 }
-                            }
-                            var row = new Rect(0, area.Y, 600, area.Height);
-                            Try($"linha x{scale}", In(Read(engine, Tile(sample.Image, row, sample.Back, 1, 10, 0), scale), new Rect(area.X + 10, 0, area.Width, 999)));
-                        }
-                        if (examples.Count < 90)
-                            examples.Add($"faltou: {truth} ({sample.Name}) {string.Join("; ", report)}");
+                        cells.Add(new { r, c, truth = sample.Cells[r][c], got });
                     }
+                output.WriteLine(System.Text.Json.JsonSerializer.Serialize(new { sample.Name, sample.Cells, read, missed = cells }));
             }
-            Console.WriteLine($"=== {language.LanguageTag}: {total} celulas, {right} certas, {wrong} trocadas, {missed} vazias");
-            foreach (var (name, s) in score)
-                Console.WriteLine($"  {name,-20} certas {s.Right,4}  trocadas {s.Wrong,4}  vazias {s.Empty,4}");
-            foreach (var example in examples)
-                Console.WriteLine("  " + example);
         }
     });
 
