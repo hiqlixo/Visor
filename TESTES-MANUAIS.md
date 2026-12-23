@@ -8,7 +8,17 @@ Lembrete: se outro programa já usa o PrtSc, os atalhos do Visor são Ctrl+Shift
 
 ---
 
-## ⭐ Novidades de 22/12: vídeo com som (versão 2.11.0; teste estas primeiro)
+## ⭐ Novidades de 23/12: visual novo (versão 2.14.0; teste estas primeiro)
+
+Só a aparência mudou: tudo deve estar no mesmo lugar e responder às mesmas teclas.
+
+- [ ] **Configurações:** as seções ficam na lateral. Clique em cada uma, mude uma opção e feche: ao reabrir, ela continua como você deixou.
+- [ ] **Capturas recentes:** miniaturas até a borda do cartão, com o começo do texto à vista. Diminua a janela: a lateral rola e as Configurações ficam embaixo, separadas por uma linha.
+- [ ] **Editor e quadro:** passe o mouse e clique em alguns botões: dá para ver qual ferramenta está escolhida e qual botão está apertado. Só "Salvar e fechar" fica na cor cheia.
+- [ ] **Teclado:** nas configurações, ande com Tab: o contorno mostra onde você está. Com o mouse, ele não aparece.
+- [ ] **Menu da bandeja, miniatura e painel da gravação:** os textos e os ícones ficam legíveis sobre o fundo novo.
+
+## ⭐ Novidades de 22/12: vídeo com som (versão 2.11.0)
 
 - [ ] Abra um jogo ou um vídeo com som e grave com **Shift+PrtSc**. O painel tem o botão do **alto-falante**, e o MP4 sai com o som, junto com a imagem (repare em falas e tiros).
 - [ ] No meio da gravação, clique no **alto-falante**: dali em diante fica sem som; clique de novo e ele volta.

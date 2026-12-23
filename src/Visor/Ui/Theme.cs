@@ -396,7 +396,7 @@ internal static class Theme
                             <Grid x:Name="Root">
                                 <Border Background="{TemplateBinding Background}" CornerRadius="7" />
                                 <Border x:Name="Veil" Background="White" CornerRadius="7" Opacity="0" />
-                                <Border BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" CornerRadius="7" Padding="13,6">
+                                <Border BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" CornerRadius="7" Padding="12,6">
                                     <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
                                 </Border>
                             </Grid>

@@ -130,7 +130,7 @@ internal sealed class BatchWindow : DarkDialog
         _toolbar = new WrapPanel { Margin = new Thickness(0, 10, 0, 0) };
         foreach (var button in new[] { add, remove, up, down })
             AddSpaced(_toolbar, button);
-        _toolbar.Children.Add(new TextBlock { Text = "Ordenar:", Foreground = Dim, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 6, 0) });
+        _toolbar.Children.Add(new TextBlock { Text = "Ordenar:", Foreground = Dim, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(4, 0, 6, 6) });
         foreach (var button in new[] { byName, byDate, clear })
             AddSpaced(_toolbar, button);
         _summary = new TextBlock { Foreground = Dim, FontSize = 11.5, Margin = new Thickness(2, 0, 0, 8) };
