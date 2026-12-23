@@ -3,6 +3,7 @@ using System.Drawing.Drawing2D;
 using System.Windows.Forms;
 using Visor.Output;
 using Visor.Settings;
+using Visor.Ui;
 
 namespace Visor.Tray;
 
@@ -117,14 +118,17 @@ internal sealed class TrayIcon : IDisposable
             items[command.Command].Text = MenuCommands.DelayedLabel(command, settings.DelaySeconds);
     }
 
-    /// <summary>Um ícone da fonte Segoe Fluent Icons desenhado em branco.</summary>
+    /// <summary>As cores do app para o menu, que é do Windows Forms.</summary>
+    private static Color Of(System.Windows.Media.Color color) => Color.FromArgb(color.R, color.G, color.B);
+
+    /// <summary>Um ícone da fonte Segoe Fluent Icons, num tom claro da cor do app.</summary>
     private static Bitmap Glyph(char glyph, int size)
     {
         var bitmap = new Bitmap(size, size);
         using var g = Graphics.FromImage(bitmap);
         g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
         using var font = new Font("Segoe Fluent Icons", size * 0.75f, GraphicsUnit.Pixel);
-        using var brush = new SolidBrush(Color.FromArgb(235, 255, 255, 255));
+        using var brush = new SolidBrush(Color.FromArgb(0xC2, 0xC9, 0xFF));
         using var format = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
         g.DrawString(glyph.ToString(), font, brush, new RectangleF(0, 0, size, size), format);
         return bitmap;
@@ -148,10 +152,10 @@ internal sealed class TrayIcon : IDisposable
     /// <summary>Menu escuro com a linha sob o mouse arredondada, como no Windows 11.</summary>
     private sealed class DarkRenderer() : ToolStripProfessionalRenderer(new DarkColors())
     {
-        private static readonly Color Background = Color.FromArgb(0x2B, 0x2B, 0x2B);
-        private static readonly Color Hover = Color.FromArgb(0x3D, 0x3D, 0x3D);
-        private static readonly Color Line = Color.FromArgb(0x40, 0x40, 0x40);
-        private static readonly Color Dim = Color.FromArgb(0x9A, 0x9A, 0x9A);
+        private static readonly Color Background = Of(Palette.Popup);
+        private static readonly Color Hover = Of(Palette.ControlHover);
+        private static readonly Color Line = Of(Palette.LineStrong);
+        private static readonly Color Dim = Of(Palette.TextFaint);
 
         protected override void OnRenderToolStripBackground(ToolStripRenderEventArgs e)
         {
@@ -174,7 +178,7 @@ internal sealed class TrayIcon : IDisposable
             if (!e.Item.Selected || !e.Item.Enabled)
                 return;
             e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
-            using var path = Rounded(new Rectangle(2, 0, e.Item.Width - 5, e.Item.Height - 1), 5);
+            using var path = Rounded(new Rectangle(2, 0, e.Item.Width - 5, e.Item.Height - 1), 6);
             using var brush = new SolidBrush(Hover);
             e.Graphics.FillPath(brush, path);
         }
@@ -228,7 +232,7 @@ internal sealed class TrayIcon : IDisposable
 
     private sealed class DarkColors : ProfessionalColorTable
     {
-        private static readonly Color Background = Color.FromArgb(0x2B, 0x2B, 0x2B);
+        private static readonly Color Background = Of(Palette.Popup);
 
         public override Color ToolStripDropDownBackground => Background;
 
@@ -238,10 +242,10 @@ internal sealed class TrayIcon : IDisposable
 
         public override Color ImageMarginGradientEnd => Background;
 
-        public override Color MenuBorder => Color.FromArgb(0x40, 0x40, 0x40);
+        public override Color MenuBorder => Of(Palette.LineStrong);
 
         public override Color MenuItemBorder => Color.Transparent;
 
-        public override Color MenuItemSelected => Color.FromArgb(0x3D, 0x3D, 0x3D);
+        public override Color MenuItemSelected => Of(Palette.ControlHover);
     }
 }

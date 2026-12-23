@@ -14,9 +14,6 @@ namespace Visor.Settings;
 /// </summary>
 internal sealed class HotkeyBox : Border
 {
-    private static readonly Brush Idle = Frozen(Color.FromRgb(0x4A, 0x4A, 0x4A));
-    private static readonly Brush Field = Frozen(Color.FromRgb(0x1E, 0x1E, 0x1E));
-
     private readonly TextBlock _text = new() { VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
     private bool _recording;
     private bool _refused;
@@ -33,10 +30,10 @@ internal sealed class HotkeyBox : Border
         FocusVisualStyle = null;
         Cursor = Cursors.Hand;
         Height = 30;
-        CornerRadius = new CornerRadius(5);
+        CornerRadius = new CornerRadius(7);
         BorderThickness = new Thickness(1);
         Padding = new Thickness(10, 0, 10, 0);
-        Background = Field;
+        Background = Theme.Sunken;
         Child = _text;
         Refresh();
     }
@@ -73,6 +70,18 @@ internal sealed class HotkeyBox : Border
     {
         Value = value;
         Refused = false;
+    }
+
+    protected override void OnMouseEnter(MouseEventArgs e)
+    {
+        base.OnMouseEnter(e);
+        Refresh();
+    }
+
+    protected override void OnMouseLeave(MouseEventArgs e)
+    {
+        base.OnMouseLeave(e);
+        Refresh();
     }
 
     protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e)
@@ -240,7 +249,7 @@ internal sealed class HotkeyBox : Border
         }
         _text.Text = Value is null ? "Nenhum" : Display(Value);
         _text.Foreground = Value is null ? Theme.Faint : Brushes.White;
-        BorderBrush = _refused ? Theme.Warning : Idle;
+        BorderBrush = _refused ? Theme.Warning : IsMouseOver ? Theme.Faint : Theme.LineStrong;
         ToolTip = _refused ? "Outro programa já usa este atalho: escolha outro" : SingleKey ? "Clique e aperte uma letra ou um número" : "Clique e aperte a combinação";
     }
 
@@ -262,11 +271,4 @@ internal sealed class HotkeyBox : Border
 
     private static bool IsModifier(Key key) =>
         key is Key.LeftCtrl or Key.RightCtrl or Key.LeftAlt or Key.RightAlt or Key.LeftShift or Key.RightShift or Key.LWin or Key.RWin;
-
-    private static SolidColorBrush Frozen(Color color)
-    {
-        var brush = new SolidColorBrush(color);
-        brush.Freeze();
-        return brush;
-    }
 }

@@ -34,37 +34,9 @@ internal sealed class RecentWindow : DarkDialog
     private const double TileWidth = 176;
     private const double SidebarWidth = 300;
     private static readonly CultureInfo Portuguese = CultureInfo.GetCultureInfo("pt-BR");
-    private static readonly Brush TileBrush = Frozen(Color.FromRgb(0x2B, 0x2B, 0x2B));
-    private static readonly Brush TileHover = Frozen(Color.FromRgb(0x35, 0x35, 0x35));
-    private static readonly Brush PictureBrush = Frozen(Color.FromRgb(0x1B, 0x1B, 0x1B));
-    private static readonly Brush BadgeBrush = Frozen(Color.FromArgb(0xCC, 0x10, 0x10, 0x10));
-    private static readonly Brush SidebarBrush = Frozen(Color.FromRgb(0x1C, 0x1C, 0x1C));
-    private static readonly Brush SidebarLine = Frozen(Color.FromRgb(0x2E, 0x2E, 0x2E));
+    private const double PictureHeight = 118;
+    private static readonly Brush BadgeBrush = Frozen(Color.FromArgb(0xD9, Palette.Well.R, Palette.Well.G, Palette.Well.B));
     private static readonly FontFamily IconFont = new("Segoe Fluent Icons");
-
-    // Um por thread: o modelo pertence à thread que o criou (os testes abrem janelas em várias).
-    [ThreadStatic]
-    private static ControlTemplate? _sideTemplate;
-
-    /// <summary>Botão da lateral: sem fundo, com a linha clareando sob o mouse (como os menus do Windows 11).</summary>
-    private static ControlTemplate SideTemplate => _sideTemplate ??= Theme.Parse<ControlTemplate>("""
-        <ControlTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" TargetType="Button">
-            <Border Name="Box" Background="Transparent" CornerRadius="5" Padding="{TemplateBinding Padding}">
-                <ContentPresenter HorizontalAlignment="Stretch" VerticalAlignment="Center" />
-            </Border>
-            <ControlTemplate.Triggers>
-                <Trigger Property="IsMouseOver" Value="True">
-                    <Setter TargetName="Box" Property="Background" Value="#1FFFFFFF" />
-                </Trigger>
-                <Trigger Property="IsKeyboardFocused" Value="True">
-                    <Setter TargetName="Box" Property="Background" Value="#1FFFFFFF" />
-                </Trigger>
-                <Trigger Property="IsPressed" Value="True">
-                    <Setter TargetName="Box" Property="Background" Value="#14FFFFFF" />
-                </Trigger>
-            </ControlTemplate.Triggers>
-        </ControlTemplate>
-        """);
 
     private static RecentWindow? _open;
 
@@ -76,6 +48,8 @@ internal sealed class RecentWindow : DarkDialog
     private readonly TextBlock _summary;
     private readonly TextBlock _note;
     private readonly TextBlock _empty;
+    private readonly TextBlock _emptyIcon;
+    private readonly StackPanel _emptyPanel;
     private readonly ContextMenu _menu;
     private readonly FileSystemWatcher? _watcher;
     private readonly DispatcherTimer _refresh = new() { Interval = TimeSpan.FromMilliseconds(400) };
@@ -108,10 +82,9 @@ internal sealed class RecentWindow : DarkDialog
         Height = 640; // a lateral inteira cabe sem rolar
         MinWidth = SidebarWidth + 3 * (TileWidth + 10) + 60;
         MinHeight = 320;
-        Background = Theme.Window;
         Icon = Theme.AppIcon();
 
-        var header = new DockPanel { Margin = new Thickness(20, 12, 20, 6) };
+        var header = new DockPanel { Margin = new Thickness(24, 14, 24, 10) };
         var folderButton = MakeButton("Abrir a pasta", () => CaptureOutput.OpenFolder(_folder), accent: false);
         folderButton.VerticalAlignment = VerticalAlignment.Center;
         DockPanel.SetDock(folderButton, Dock.Right);
@@ -124,11 +97,23 @@ internal sealed class RecentWindow : DarkDialog
         DockPanel.SetDock(clearButton, Dock.Right);
         header.Children.Add(clearButton);
         // A lista de uma busca não é "a lista": limpar ou mandar tudo para a Lixeira no meio dela enganaria.
-        _search = new TextBox { Style = Theme.Field, Width = 190, ToolTip = "Procura na pasta inteira, pelo nome, pela data (21/12, dezembro) e pelo texto das imagens, se a opção estiver ligada (Ctrl+F)" };
-        _searchPrompt = new TextBlock { Text = "Procurar", Foreground = Theme.Dim, FontSize = 12.5, IsHitTestVisible = false, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(9, 0, 0, 0) };
+        // O campo aplica a folga duas vezes (o modelo e o próprio TextBox): 14 deixa o texto digitado onde estava o "Procurar".
+        _search = new TextBox { Style = Theme.Field, Width = 210, Padding = new Thickness(14, 3, 5, 3), ToolTip = "Procura na pasta inteira, pelo nome, pela data (21/12, dezembro) e pelo texto das imagens, se a opção estiver ligada (Ctrl+F)" };
+        _searchPrompt = new TextBlock { Text = "Procurar", Foreground = Theme.Dim, FontSize = 12.5, IsHitTestVisible = false, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(31, 0, 0, 0) };
         var searchBox = new Grid { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) };
         searchBox.Children.Add(_search);
         searchBox.Children.Add(_searchPrompt);
+        searchBox.Children.Add(new TextBlock
+        {
+            Text = "\uE721",
+            FontFamily = IconFont,
+            FontSize = 13,
+            Foreground = Theme.Faint,
+            IsHitTestVisible = false,
+            HorizontalAlignment = HorizontalAlignment.Left,
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(10, 0, 0, 0),
+        });
         DockPanel.SetDock(searchBox, Dock.Right);
         header.Children.Add(searchBox);
         _searchTimer.Tick += (_, _) => Search();
@@ -140,23 +125,28 @@ internal sealed class RecentWindow : DarkDialog
             _searchTimer.Start();
         };
         var titles = new StackPanel();
-        titles.Children.Add(new TextBlock { Text = "Capturas recentes", FontSize = 18, FontWeight = FontWeights.SemiBold });
+        titles.Children.Add(new TextBlock { Text = "Capturas recentes", FontSize = 20, FontWeight = FontWeights.SemiBold });
         _summary = new TextBlock { Foreground = Theme.Dim, FontSize = 12, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, 2, 12, 0) };
         titles.Children.Add(_summary);
         header.Children.Add(titles);
 
-        _note = new TextBlock { Foreground = Theme.Dim, FontSize = 12, Margin = new Thickness(20, 4, 20, 10), TextTrimming = TextTrimming.CharacterEllipsis };
+        _note = new TextBlock { Foreground = Theme.Faint, FontSize = 12, Margin = new Thickness(24, 8, 24, 12), TextTrimming = TextTrimming.CharacterEllipsis };
         _empty = new TextBlock
         {
             Text = "Nenhuma captura ainda. Ctrl+Shift+2 captura uma área; ela aparece aqui.",
             Foreground = Theme.Dim,
-            FontSize = 13,
+            FontSize = 13.5,
+            LineHeight = 20,
             TextWrapping = TextWrapping.Wrap,
-            Margin = new Thickness(2, 24, 0, 0),
-            Visibility = Visibility.Collapsed,
+            TextAlignment = TextAlignment.Center,
+            MaxWidth = 460,
         };
-        var body = new StackPanel { Margin = new Thickness(20, 0, 10, 8) };
-        body.Children.Add(_empty);
+        _emptyIcon = new TextBlock { FontFamily = IconFont, FontSize = 34, Foreground = Theme.Faint, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 0, 0, 14) };
+        _emptyPanel = new StackPanel { Margin = new Thickness(0, 120, 10, 0), Visibility = Visibility.Collapsed };
+        _emptyPanel.Children.Add(_emptyIcon);
+        _emptyPanel.Children.Add(_empty);
+        var body = new StackPanel { Margin = new Thickness(24, 0, 14, 8) };
+        body.Children.Add(_emptyPanel);
         body.Children.Add(_days);
 
         var dock = new DockPanel();
@@ -413,9 +403,10 @@ internal sealed class RecentWindow : DarkDialog
         void Heading(string text) => list.Children.Add(new TextBlock
         {
             Text = text,
-            Foreground = Theme.Dim,
+            Foreground = Theme.Faint,
             FontSize = 12,
-            Margin = new Thickness(10, list.Children.Count == 0 ? 6 : 14, 0, 4),
+            FontWeight = FontWeights.SemiBold,
+            Margin = new Thickness(10, list.Children.Count == 0 ? 6 : 16, 0, 5),
         });
         Heading("Capturar");
         foreach (var command in MenuCommands.Captures)
@@ -430,16 +421,18 @@ internal sealed class RecentWindow : DarkDialog
             list.Children.Add(SideButton(command, command.Label, command.Glyph));
 
         var settings = SideButton(MenuCommands.Settings, MenuCommands.Settings.Label, MenuCommands.Settings.Glyph);
-        settings.Margin = new Thickness(10, 4, 10, 10);
+        settings.Margin = new Thickness(10, 6, 10, 8);
+        // A linha separa as Configurações da lista que rola por trás dela numa janela baixa.
+        var footer = new Border { BorderBrush = Theme.Line, BorderThickness = new Thickness(0, 1, 0, 0), Child = settings };
         var panel = new DockPanel();
-        DockPanel.SetDock(settings, Dock.Bottom);
-        panel.Children.Add(settings);
+        DockPanel.SetDock(footer, Dock.Bottom);
+        panel.Children.Add(footer);
         panel.Children.Add(new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = false, Content = list });
         return new Border
         {
             Width = SidebarWidth,
-            Background = SidebarBrush,
-            BorderBrush = SidebarLine,
+            Background = Theme.Sidebar,
+            BorderBrush = Theme.Line,
             BorderThickness = new Thickness(0, 0, 1, 0),
             Child = panel,
         };
@@ -449,12 +442,12 @@ internal sealed class RecentWindow : DarkDialog
     private Button SideButton(MenuCommand command, string label, char glyph)
     {
         var row = new DockPanel();
-        var icon = new TextBlock { Text = glyph.ToString(), FontFamily = IconFont, FontSize = 15, Width = 28, VerticalAlignment = VerticalAlignment.Center };
+        var icon = new TextBlock { Text = glyph.ToString(), FontFamily = IconFont, FontSize = 15, Width = 28, Foreground = Theme.AccentText, VerticalAlignment = VerticalAlignment.Center };
         DockPanel.SetDock(icon, Dock.Left);
         row.Children.Add(icon);
         if (Shortcut(command.Command) is { } keys)
         {
-            var shortcut = new TextBlock { Text = keys, Foreground = Theme.Dim, FontSize = 11.5, Margin = new Thickness(10, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+            var shortcut = new TextBlock { Text = keys, Foreground = Theme.Faint, FontSize = 11.5, Margin = new Thickness(10, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
             DockPanel.SetDock(shortcut, Dock.Right);
             row.Children.Add(shortcut);
         }
@@ -462,11 +455,8 @@ internal sealed class RecentWindow : DarkDialog
         var button = new Button
         {
             Content = row,
-            Template = SideTemplate,
-            Foreground = Brushes.White,
+            Style = Theme.NavItem,
             Padding = new Thickness(10, 5, 10, 5),
-            HorizontalContentAlignment = HorizontalAlignment.Stretch,
-            Cursor = Cursors.Hand,
             Tag = command.Command,
         };
         button.Click += (_, _) => RunFromSidebar(command);
@@ -578,7 +568,8 @@ internal sealed class RecentWindow : DarkDialog
             _thumbs.Remove(gone);
         _tiles.Clear();
         _days.Children.Clear();
-        _empty.Visibility = files.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+        _emptyPanel.Visibility = files.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+        _emptyIcon.Text = searching ? "\uE721" : "\uE91B";
         _empty.Text = searching
             ? $"Nada com \u201C{_search.Text.Trim()}\u201D " + (index is null
                 ? "no nome nem na data. Para achar também pelo que está escrito nas imagens, ligue \u201CProcurar pelo texto das capturas\u201D nas configurações."
@@ -609,7 +600,7 @@ internal sealed class RecentWindow : DarkDialog
                     Text = DayTitle(day.Value),
                     FontSize = 13.5,
                     FontWeight = FontWeights.SemiBold,
-                    Margin = new Thickness(2, _days.Children.Count == 0 ? 6 : 14, 0, 8),
+                    Margin = new Thickness(0, _days.Children.Count == 0 ? 6 : 16, 0, 10),
                 });
                 row = new WrapPanel();
                 _days.Children.Add(row);
@@ -635,9 +626,9 @@ internal sealed class RecentWindow : DarkDialog
     private Border Tile(FileInfo file, string? excerpt)
     {
         var path = file.FullName;
-        var picture = new Image { Stretch = Stretch.Uniform, Margin = new Thickness(6) };
+        var picture = new Image { HorizontalAlignment = HorizontalAlignment.Center };
         RenderOptions.SetBitmapScalingMode(picture, BitmapScalingMode.HighQuality);
-        var size = new TextBlock { Foreground = Theme.Dim, FontSize = 11.5, VerticalAlignment = VerticalAlignment.Center };
+        var size = new TextBlock { Foreground = Theme.Faint, FontSize = 11.5, VerticalAlignment = VerticalAlignment.Center };
         // O selo de GIF ou vídeo aparece já pela extensão; a duração chega com a miniatura.
         var badgeText = new TextBlock { Foreground = Brushes.White, FontSize = 11, FontWeight = FontWeights.SemiBold };
         var badge = new Border
@@ -645,7 +636,7 @@ internal sealed class RecentWindow : DarkDialog
             Background = BadgeBrush,
             CornerRadius = new CornerRadius(4),
             Padding = new Thickness(6, 1, 6, 2),
-            Margin = new Thickness(12, 0, 0, 6),
+            Margin = new Thickness(8, 0, 0, 8),
             HorizontalAlignment = HorizontalAlignment.Left,
             VerticalAlignment = VerticalAlignment.Bottom,
             IsHitTestVisible = false,
@@ -655,21 +646,27 @@ internal sealed class RecentWindow : DarkDialog
         badge.Visibility = kind == MediaKind.Still ? Visibility.Collapsed : Visibility.Visible;
         if (_thumbs.TryGetValue(path, out var cached))
         {
-            picture.Source = cached.Info.Thumb;
+            ShowPicture(picture, cached.Info.Thumb);
             size.Text = cached.Info.Width > 0 ? $"{cached.Info.Width} × {cached.Info.Height}" : "";
         }
         ShowBadge(badgeText, kind, cached.Info?.Length);
         _tiles[path] = (picture, size, badgeText);
 
-        var caption = new DockPanel { Margin = new Thickness(10, 0, 10, 0), Height = 26 };
+        var caption = new DockPanel { Margin = new Thickness(10, 0, 10, 1), Height = 30 };
         DockPanel.SetDock(size, Dock.Right);
         caption.Children.Add(size);
-        caption.Children.Add(new TextBlock { Text = file.LastWriteTime.ToString("HH:mm", Portuguese), FontSize = 12.5, VerticalAlignment = VerticalAlignment.Center });
+        caption.Children.Add(new TextBlock { Text = file.LastWriteTime.ToString("HH:mm", Portuguese), FontSize = 12.5, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center });
 
         var grid = new Grid();
-        grid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(112) });
+        grid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(PictureHeight) });
         grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        grid.Children.Add(new Border { Background = PictureBrush, CornerRadius = new CornerRadius(6), Margin = new Thickness(6, 6, 6, 0), Child = picture });
+        // A imagem vai até a borda do cartão, com os dois cantos de cima arredondados junto com ele.
+        grid.Children.Add(new Grid
+        {
+            Background = Theme.Well,
+            Clip = new RectangleGeometry(new Rect(0, 0, TileWidth - 2, PictureHeight + 20), 9, 9),
+            Children = { picture },
+        });
         grid.Children.Add(badge);
         Grid.SetRow(caption, 1);
         grid.Children.Add(caption);
@@ -677,8 +674,10 @@ internal sealed class RecentWindow : DarkDialog
         var tile = new Border
         {
             Width = TileWidth,
-            Background = TileBrush,
-            CornerRadius = new CornerRadius(8),
+            Background = Theme.Card,
+            BorderBrush = Theme.Line,
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(10),
             Margin = new Thickness(0, 0, 10, 10),
             Cursor = Cursors.Hand,
             Child = grid,
@@ -688,12 +687,14 @@ internal sealed class RecentWindow : DarkDialog
         };
         tile.MouseEnter += (_, _) =>
         {
-            tile.Background = TileHover;
+            tile.Background = Theme.Control;
+            tile.BorderBrush = Theme.AccentText;
             _hoverPath = path;
         };
         tile.MouseLeave += (_, _) =>
         {
-            tile.Background = TileBrush;
+            tile.Background = Theme.Card;
+            tile.BorderBrush = Theme.Line;
             if (_hoverPath == path)
                 _hoverPath = null;
         };
@@ -733,6 +734,25 @@ internal sealed class RecentWindow : DarkDialog
             _menu.IsOpen = true;
         };
         return tile;
+    }
+
+    /// <summary>
+    /// Põe a imagem na miniatura. As de proporção parecida com a do quadro o enchem (perdem um pouco das beiradas);
+    /// as muito largas, muito altas ou menores que ele aparecem inteiras, com o fundo em volta.
+    /// </summary>
+    private static void ShowPicture(Image picture, BitmapSource? thumb)
+    {
+        picture.Source = thumb;
+        if (thumb is null)
+            return;
+        var ratio = (double)thumb.PixelWidth / thumb.PixelHeight;
+        var fills = ratio is > 1.15 and < 2 && thumb.PixelWidth >= TileWidth && thumb.PixelHeight >= PictureHeight;
+        picture.Stretch = fills ? Stretch.UniformToFill : Stretch.Uniform;
+        picture.StretchDirection = fills ? StretchDirection.Both : StretchDirection.DownOnly;
+        // O que sobra sai da direita e de baixo: o começo das linhas e o título da janela ficam à vista.
+        picture.HorizontalAlignment = fills ? HorizontalAlignment.Left : HorizontalAlignment.Center;
+        picture.VerticalAlignment = fills ? VerticalAlignment.Top : VerticalAlignment.Center;
+        picture.Margin = new Thickness(fills ? 0 : 8);
     }
 
     /// <summary>
@@ -784,7 +804,7 @@ internal sealed class RecentWindow : DarkDialog
                     _thumbs[path] = (modified, info);
                     if (_tiles.TryGetValue(path, out var tile))
                     {
-                        tile.Picture.Source = info.Thumb;
+                        ShowPicture(tile.Picture, info.Thumb);
                         tile.Size.Text = info.Width > 0 ? $"{info.Width} × {info.Height}" : "";
                         ShowBadge(tile.Badge, KindOf(path), info.Length);
                     }

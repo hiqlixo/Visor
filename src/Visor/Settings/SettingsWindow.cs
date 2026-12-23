@@ -24,8 +24,8 @@ internal sealed record SettingsHost(
     Action<string> OpenFolder);
 
 /// <summary>
-/// Configurações (bandeja → Configurações…), no estilo do Windows 11: cada mudança vale na hora,
-/// sem botão de salvar. O settings.json continua existindo para quem quiser editar à mão.
+/// Configurações (bandeja → Configurações…), no estilo do Windows 11: as seções na lateral e, em cada uma, os
+/// grupos de opções em cartões. Cada mudança vale na hora, sem botão de salvar. O settings.json continua existindo para quem quiser editar à mão.
 /// </summary>
 internal sealed class SettingsWindow : DarkDialog
 {
@@ -92,6 +92,11 @@ internal sealed class SettingsWindow : DarkDialog
     private readonly AppSettings _settings;
     private readonly SettingsHost _host;
     private readonly List<(string Action, HotkeyBox Box)> _boxes = [];
+    private readonly StackPanel _nav = new();
+    private readonly Grid _pages = new();
+    private readonly ScrollViewer _scroller = new() { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = false };
+    private StackPanel _page = null!;  // a seção que está sendo montada
+    private StackPanel _group = null!; // o cartão em que as próximas linhas entram
     private readonly TextBlock _folder;
     private readonly TextBlock _hotkeyNote;
     private readonly TextBlock _toolNote;
@@ -114,24 +119,22 @@ internal sealed class SettingsWindow : DarkDialog
         ResizeMode = ResizeMode.CanResize;
         ShowInTaskbar = true;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
-        Width = 720;
-        Height = Math.Min(820, SystemParameters.WorkArea.Height * 0.9);
-        MinWidth = 600;
-        MinHeight = 420;
-        Background = Theme.Window;
+        Width = 980;
+        Height = Math.Min(780, SystemParameters.WorkArea.Height * 0.9);
+        MinWidth = 800;
+        MinHeight = 460;
         Icon = Theme.AppIcon();
 
-        var page = new StackPanel { Margin = new Thickness(28, 4, 28, 28), MaxWidth = 820 };
-
-        page.Children.Add(Section("Depois de capturar"));
-        page.Children.Add(Row("Copiar para a área de transferência", "A imagem fica pronta para colar com Ctrl+V.",
+        AddPage("Captura", '\uE722');
+        AddGroup("Arquivo");
+        AddRow(Row("Copiar para a área de transferência", "A imagem fica pronta para colar com Ctrl+V.",
             Switch(settings.CopyToClipboard, on => Change(s => s.CopyToClipboard = on))));
-        page.Children.Add(Row("Salvar cada captura em arquivo", "Na pasta abaixo, com o nome do modelo mais abaixo.",
+        AddRow(Row("Salvar cada captura em arquivo", "Na pasta abaixo, com o nome do modelo mais abaixo.",
             Switch(settings.SaveToFile, on => Change(s => s.SaveToFile = on))));
         _folder = new TextBlock { Text = settings.SaveFolder, Foreground = Theme.Dim, FontSize = 12, TextTrimming = TextTrimming.CharacterEllipsis, ToolTip = settings.SaveFolder };
-        page.Children.Add(Row("Pasta das capturas", _folder,
+        AddRow(Row("Pasta das capturas", _folder,
             Buttons(("Mudar…", ChangeFolder), ("Abrir", () => host.OpenFolder(_settings.SaveFolder)))));
-        page.Children.Add(Row("Separar em pastas por mês e ano",
+        AddRow(Row("Separar em pastas por mês e ano",
             $"Dentro da pasta das capturas, uma pasta para cada mês, como {CaptureFolders.For("", DateTime.Now, monthly: true)}. "
             + "As capturas que já estão soltas na pasta continuam onde estão, e as capturas recentes mostram todas.",
             Switch(settings.MonthFolders, on => Change(s => s.MonthFolders = on))));
@@ -147,8 +150,8 @@ internal sealed class SettingsWindow : DarkDialog
         };
         _fileName.LostKeyboardFocus += (_, _) => ApplyFileName();
         UpdateFileNamePreview();
-        page.Children.Add(Row("Nome do arquivo", _fileNamePreview, _fileName));
-        page.Children.Add(Row("Formato do arquivo",
+        AddRow(Row("Nome do arquivo", _fileNamePreview, _fileName));
+        AddRow(Row("Formato do arquivo",
             "PNG deixa letras e linhas nítidas. JPEG fica bem menor, bom para fotos, jogos e vídeos, mas borra um pouco o texto. Copiar sempre leva a imagem sem perda.",
             MakeChoice([.. FileFormats.Select(f => f.Label)], Math.Max(0, Array.FindIndex(FileFormats, f => f.Value == settings.CaptureFormat)),
                 i =>
@@ -160,8 +163,9 @@ internal sealed class SettingsWindow : DarkDialog
         _qualityRow = Row("Qualidade do JPEG", "Mais alta deixa a imagem mais nítida e o arquivo maior. 90 é um bom equilíbrio.",
             MakeChoice([.. JpegQualities.Select(q => $"{q}")], Nearest(JpegQualities, settings.JpegQuality),
                 i => Change(s => s.JpegQuality = JpegQualities[i])));
-        page.Children.Add(_qualityRow);
-        page.Children.Add(Row("Depois de cada captura", "A miniatura no canto da tela, o editor direto ou nada.",
+        AddRow(_qualityRow);
+        AddGroup("Depois da captura");
+        AddRow(Row("Mostrar", "A miniatura no canto da tela, o editor direto ou nada.",
             MakeChoice(["Miniatura", "Editor", "Nada"], AfterCapture(), SetAfterCapture)));
         // A última opção ("Até usar") não some sozinha: fica até ser arrastada, aberta ou fechada.
         _thumbnailRow = Row("Tempo da miniatura na tela", "Com o mouse em cima, ela espera. \"Até usar\": só sai quando você arrasta, abre ou fecha.",
@@ -175,124 +179,145 @@ internal sealed class SettingsWindow : DarkDialog
                         s.ThumbnailSeconds = _lastThumbnail;
                     }
                 })));
-        page.Children.Add(_thumbnailRow);
-        page.Children.Add(Row("Espera da captura com atraso", "Dá tempo de abrir um menu antes do print.",
+        AddRow(_thumbnailRow);
+        AddGroup("Na hora de capturar");
+        AddRow(Row("Espera da captura com atraso", "Dá tempo de abrir um menu antes do print.",
             MakeChoice([.. DelaySeconds.Select(s => $"{s} s")], Nearest(DelaySeconds, settings.DelaySeconds),
                 i => Change(s => s.DelaySeconds = DelaySeconds[i]))));
-        page.Children.Add(Row("Tela inteira com mais de um monitor",
+        AddRow(Row("Tela inteira com mais de um monitor",
             "Só o monitor onde está o mouse, ou todos juntos numa imagem só. Na seleção de área, Enter também pega o monitor do mouse.",
             MakeChoice(["Monitor do mouse", "Todos os monitores"], settings.FullScreenAllMonitors ? 1 : 0,
                 i => Change(s => s.FullScreenAllMonitors = i == 1))));
-        page.Children.Add(Row("Pôr o ponteiro do mouse nas capturas",
+        AddRow(Row("Pôr o ponteiro do mouse nas capturas",
             "O ponteiro como estava na hora do atalho. Ligado ou não, a posição fica gravada: no editor, Ctrl+M (ou o botão da seta na barra de baixo) mostra e esconde, e ele move e muda de tamanho como as anotações.",
             Switch(settings.CapturePointer, on => Change(s => s.CapturePointer = on))));
-        page.Children.Add(Row("Reconhecer áreas na seleção",
+        AddRow(Row("Reconhecer áreas na seleção",
             "Com o mouse parado, a seleção marca a caixa em volta dele (um botão, um campo, um cartão): o clique pega essa área, e a roda do mouse passa para as maiores, a janela e a tela. Desligado, o clique pega a janela.",
             Switch(settings.SmartSelection, on => Change(s => s.SmartSelection = on))));
         UpdateThumbnailRow();
         UpdateQualityRow();
 
-        page.Children.Add(Section("Editor e texto"));
+        AddPage("Editor e texto", '\uE70F');
+        AddGroup("Editor");
         var close = Array.FindIndex(CloseChoices, c => c.Value == settings.EditorClose);
-        page.Children.Add(Row("Ao fechar o editor de uma captura",
+        AddRow(Row("Ao fechar o editor de uma captura",
             "Com \"Copiar e salvar\", o arquivo da captura fica como você editou, com o que você escondeu. Com \"Copiar\", o arquivo continua com a captura original, "
             + "e é ela que sai ao arrastar ou copiar pelas capturas recentes. Imagens abertas do PC sempre perguntam.",
             MakeChoice([.. CloseChoices.Select(c => c.Label)], Math.Max(0, close), i => Change(s => s.EditorClose = CloseChoices[i].Value))));
-        page.Children.Add(Row("Reabrir capturas com as anotações editáveis",
+        AddRow(Row("Reabrir capturas com as anotações editáveis",
             $"Ao fechar o editor, o {AppInfo.Name} guarda a imagem e as anotações das últimas {EditSessions.Keep} capturas editadas. "
             + "Abrir o arquivo de novo (capturas recentes, Ctrl+Shift+9, Explorer) traz tudo editável. Desligar apaga as guardadas.",
             Switch(settings.KeepEdits, on => Change(s => s.KeepEdits = on))));
-        page.Children.Add(Row("Suavizar o traço da caneta",
+        AddRow(Row("Suavizar o traço da caneta",
             "Tira o tremido da mão nos riscos à mão livre. Mais forte deixa o traço mais liso, mas ele segue o mouse com um pequeno atraso.",
             MakeChoice(["Desligada", "Leve", "Média", "Forte"], settings.PenSmoothing, i => Change(s => s.PenSmoothing = i))));
-        page.Children.Add(Row("Juntar as linhas do texto copiado (OCR)",
+        AddGroup("Texto das imagens (OCR)");
+        AddRow(Row("Juntar as linhas do texto copiado",
             "Parágrafos de PDF e slides saem corridos, e palavras partidas no fim da linha voltam inteiras. Listas e linhas curtas ficam como estão.",
             Switch(settings.OcrJoinLines, on => Change(s => s.OcrJoinLines = on))));
-        page.Children.Add(Row("Idioma do texto (OCR)",
+        AddRow(Row("Idioma do texto",
             "Automático lê em português e, quando o texto é inglês, lê de novo com o dicionário do inglês. Escolha um idioma se um trecho curto sair trocado.",
             MakeChoice([.. OcrLanguages.Select(l => l.Label)], Math.Max(0, Array.FindIndex(OcrLanguages, l => l.Value == settings.OcrLanguage)),
                 i => Change(s => s.OcrLanguage = OcrLanguages[i].Value))));
 
-        page.Children.Add(Row("Procurar pelo texto das capturas",
+        AddRow(Row("Procurar pelo texto das capturas",
             $"A busca das capturas recentes (Ctrl+F) acha também o que está escrito nas imagens. O {AppInfo.Name} lê as capturas da pasta em segundo plano, "
             + "com o OCR do Windows, e guarda o texto só neste PC, sem criptografia. Desligar apaga o texto guardado. Pelo nome e pela data, a busca funciona sempre.",
             Switch(settings.SearchCaptureText, on => Change(s => s.SearchCaptureText = on))));
 
-        page.Children.Add(Section("Gravar a tela"));
-        page.Children.Add(Row("Quadros por segundo do GIF",
+        AddPage("Gravar a tela", '\uE714');
+        AddGroup("Imagem");
+        AddRow(Row("Quadros por segundo do GIF",
             "Mais quadros deixam o movimento mais liso e o arquivo maior. 15 serve para mostrar cliques e menus.",
             MakeChoice([.. GifRates.Select(r => $"{r}")], Nearest(GifRates, settings.RecordGifFps), i => Change(s => s.RecordGifFps = GifRates[i]))));
-        page.Children.Add(Row("Quadros por segundo do vídeo",
+        AddRow(Row("Quadros por segundo do vídeo",
             "O vídeo sai em MP4 (H.264) e abre em qualquer celular ou navegador. 60 é para jogos e animações.",
             MakeChoice([.. VideoRates.Select(r => $"{r}")], Nearest(VideoRates, settings.RecordVideoFps), i => Change(s => s.RecordVideoFps = VideoRates[i]))));
-        page.Children.Add(Row("Gravar o som do computador", "Só no vídeo: o que sai na caixa de som ou no fone (jogo, vídeo, chamada). No painel da gravação, o botão do alto-falante tira e devolve o som.",
+        AddGroup("Som e ponteiro");
+        AddRow(Row("Gravar o som do computador", "Só no vídeo: o que sai na caixa de som ou no fone (jogo, vídeo, chamada). No painel da gravação, o botão do alto-falante tira e devolve o som.",
             Switch(settings.RecordSound, on => Change(s => s.RecordSound = on))));
-        page.Children.Add(Row("Gravar o microfone", "Só no vídeo: a sua voz junto com o som do computador. Usa o microfone padrão do Windows, e só durante a gravação. Um fone Bluetooth perde qualidade enquanto o microfone dele está ligado.",
+        AddRow(Row("Gravar o microfone", "Só no vídeo: a sua voz junto com o som do computador. Usa o microfone padrão do Windows, e só durante a gravação. Um fone Bluetooth perde qualidade enquanto o microfone dele está ligado.",
             Switch(settings.RecordMicrophone, on => Change(s => s.RecordMicrophone = on))));
-        page.Children.Add(Row("Mostrar o ponteiro do mouse na gravação", "Desligado, só o que está na tela, sem o ponteiro.",
+        AddRow(Row("Mostrar o ponteiro do mouse na gravação", "Desligado, só o que está na tela, sem o ponteiro.",
             Switch(settings.RecordCursor, on => Change(s => s.RecordCursor = on))));
 
-        page.Children.Add(Section("Desenhar na tela"));
-        page.Children.Add(Row("Cor do desenho",
+        AddPage("Desenhar na tela", '\uEE56');
+        AddGroup(null);
+        AddRow(Row("Cor do desenho",
             "O atalho \"Desenhar na tela\" (Ctrl+Shift+0) liga o modo: arraste para riscar por cima de qualquer programa. O mesmo atalho "
             + "ou o clique direito desligam, e o desenho fica na tela enquanto você usa o PC. No modo, Esc apaga tudo (de novo, sai), Ctrl+Z "
             + "desfaz o último risco e 1 a 6 trocam a cor. Aparece nos prints, nas gravações e no compartilhamento de tela.",
-            MakeChoice(["Vermelho", "Amarelo", "Verde", "Azul", "Preto", "Branco"], settings.LiveDrawColor, i => Change(s => s.LiveDrawColor = i))));
-        page.Children.Add(Row("Espessura do desenho", "No modo, a roda do mouse troca. A suavização do traço é a da caneta do editor.",
+            ColorChoice(["Vermelho", "Amarelo", "Verde", "Azul", "Preto", "Branco"], settings.LiveDrawColor, i => Change(s => s.LiveDrawColor = i))));
+        AddRow(Row("Espessura do desenho", "No modo, a roda do mouse troca. A suavização do traço é a da caneta do editor.",
             MakeChoice([.. Ink.ScreenInk.Widths.Select(w => $"{w}")], settings.LiveDrawSize, i => Change(s => s.LiveDrawSize = i))));
-        page.Children.Add(Row("Apagar sozinho (caneta laser)", "Cada risco some alguns segundos depois de pronto, como a caneta laser do PowerPoint. Bom para apresentar.",
+        AddRow(Row("Apagar sozinho (caneta laser)", "Cada risco some alguns segundos depois de pronto, como a caneta laser do PowerPoint. Bom para apresentar.",
             MakeChoice([.. FadeSeconds.Select(f => f == 0 ? "Não" : $"{f} s")], Nearest(FadeSeconds, settings.LiveDrawFade),
                 i => Change(s => s.LiveDrawFade = FadeSeconds[i]))));
 
-        page.Children.Add(Section("Atalhos"));
-        page.Children.Add(BuildHotkeys());
+        AddPage("Atalhos", '\uEDA7');
+        _page.Children.Add(BuildHotkeys());
         _hotkeyNote = new TextBlock
         {
             Text = DefaultNote,
             Foreground = Theme.Faint,
             FontSize = 12,
             TextWrapping = TextWrapping.Wrap,
-            Margin = new Thickness(2, 8, 0, 0),
+            Margin = new Thickness(2, 12, 0, 0),
         };
-        page.Children.Add(_hotkeyNote);
+        _page.Children.Add(_hotkeyNote);
 
-        page.Children.Add(Section("Teclas das ferramentas do editor"));
-        page.Children.Add(BuildToolKeys());
+        AddPage("Teclas do editor", '\uE92E');
+        _page.Children.Add(BuildToolKeys());
         _toolNote = new TextBlock
         {
             Text = ToolNote,
             Foreground = Theme.Faint,
             FontSize = 12,
             TextWrapping = TextWrapping.Wrap,
-            Margin = new Thickness(2, 8, 0, 0),
+            Margin = new Thickness(2, 12, 0, 0),
         };
-        page.Children.Add(_toolNote);
-        page.Children.Add(Buttons(("Voltar às teclas de fábrica", ResetToolKeys)));
+        _page.Children.Add(_toolNote);
+        var reset = Buttons(("Voltar às teclas de fábrica", ResetToolKeys));
+        reset.Margin = new Thickness(-6, 14, 0, 0);
+        _page.Children.Add(reset);
 
-        page.Children.Add(Section("Sistema"));
-        page.Children.Add(Row("Espaço pré-visualiza no Explorer",
+        AddPage("Sistema", '\uE770');
+        AddGroup(null);
+        AddRow(Row("Espaço pré-visualiza no Explorer",
             "Com um arquivo selecionado no Explorer ou na área de trabalho, Espaço mostra a imagem, o PDF ou o texto sem abrir nenhum programa; "
             + "Espaço ou Esc fecha, e as setas passam para o próximo. Renomear e digitar na busca continuam normais. "
             + "Nas capturas recentes e no converter/PDF, o Espaço vale sempre.",
             Switch(settings.ExplorerPreview, on => Change(s => s.ExplorerPreview = on))));
         var autostart = Switch(settings.StartWithWindows, on => Change(s => s.StartWithWindows = on));
         autostart.IsEnabled = host.CanStartWithWindows;
-        page.Children.Add(Row("Iniciar com o Windows",
+        AddRow(Row("Iniciar com o Windows",
             host.CanStartWithWindows ? $"O {AppInfo.Name} já fica na bandeja quando você entra no Windows." : "Só na versão instalada (tools\\publicar.ps1).",
             autostart));
-        page.Children.Add(Row("Arquivos do app", "As configurações em texto, para editar à mão, e o registro do que o app fez.",
+        AddRow(Row("Arquivos do app", "As configurações em texto, para editar à mão, e o registro do que o app fez.",
             Buttons(("Configurações (JSON)", EditJson), ("Log", () => host.OpenFile(AppPaths.LogFile)))));
         var version = typeof(SettingsWindow).Assembly.GetName().Version?.ToString(3);
-        page.Children.Add(new TextBlock
+        _page.Children.Add(new TextBlock
         {
-            Text = $"{AppInfo.Name} {version}  ·  dados em {AppPaths.DataDir}",
+            Text = $"Dados em {AppPaths.DataDir}",
             Foreground = Theme.Faint,
-            FontSize = 11.5,
-            Margin = new Thickness(2, 18, 0, 0),
+            FontSize = 12,
+            Margin = new Thickness(2, 12, 0, 0),
             TextTrimming = TextTrimming.CharacterEllipsis,
         });
 
-        Content = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = false, Content = page };
+        _scroller.Content = _pages;
+        var about = new TextBlock { Text = $"{AppInfo.Name} {version}", Foreground = Theme.Faint, FontSize = 12, Margin = new Thickness(12, 0, 0, 4) };
+        var sidebar = new DockPanel { Margin = new Thickness(12, 10, 12, 12) };
+        DockPanel.SetDock(about, Dock.Bottom);
+        sidebar.Children.Add(about);
+        sidebar.Children.Add(_nav);
+        var side = new Border { Width = 214, Background = Theme.Sidebar, BorderBrush = Theme.Line, BorderThickness = new Thickness(0, 0, 1, 0), Child = sidebar };
+        var layout = new DockPanel();
+        DockPanel.SetDock(side, Dock.Left);
+        layout.Children.Add(side);
+        layout.Children.Add(_scroller);
+        Content = layout;
+        ShowPage(0);
         Loaded += (_, _) => ShowRefused(_host.Apply(_settings));
         Closed += (_, _) =>
         {
@@ -410,7 +435,7 @@ internal sealed class SettingsWindow : DarkDialog
         {
             var (action, label) = Actions[i];
             var keys = _settings.Hotkeys.TryGetValue(action, out var found) ? found : [];
-            var grid = new Grid { Margin = new Thickness(16, 7, 12, 7) };
+            var grid = new Grid { Margin = new Thickness(18, 7, 14, 7) };
             grid.ColumnDefinitions.Add(new ColumnDefinition());
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(170) });
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(170) });
@@ -426,10 +451,10 @@ internal sealed class SettingsWindow : DarkDialog
                 _boxes.Add((action, box));
             }
             if (i > 0)
-                list.Children.Add(new Border { Height = 1, Background = Theme.Line, Margin = new Thickness(16, 0, 16, 0) });
+                list.Children.Add(Divider());
             list.Children.Add(grid);
         }
-        return Card(list, new Thickness(0, 0, 0, 0));
+        return Card(list);
     }
 
     private void OnRecorded(HotkeyBox recorded)
@@ -475,7 +500,7 @@ internal sealed class SettingsWindow : DarkDialog
         {
             var (id, label, _) = EditorShortcuts.Tools[i];
             var keys = _settings.ToolKeys.GetValueOrDefault(id) ?? [];
-            var grid = new Grid { Margin = new Thickness(16, 7, 12, 7) };
+            var grid = new Grid { Margin = new Thickness(18, 7, 14, 7) };
             grid.ColumnDefinitions.Add(new ColumnDefinition());
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(120) });
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(120) });
@@ -489,10 +514,10 @@ internal sealed class SettingsWindow : DarkDialog
                 _toolBoxes.Add((id, box));
             }
             if (i > 0)
-                list.Children.Add(new Border { Height = 1, Background = Theme.Line, Margin = new Thickness(16, 0, 16, 0) });
+                list.Children.Add(Divider());
             list.Children.Add(grid);
         }
-        return Card(list, new Thickness(0, 0, 0, 0));
+        return Card(list);
     }
 
     /// <summary>As caixas das teclas das ferramentas (para os testes).</summary>
@@ -572,41 +597,119 @@ internal sealed class SettingsWindow : DarkDialog
 
     // Peças da página
 
-    private static TextBlock Section(string title) => new()
+    /// <summary>Uma seção: o item na lateral e a página dela, com o título. As linhas seguintes entram nela.</summary>
+    private void AddPage(string title, char glyph)
     {
-        Text = title,
-        FontSize = 14,
-        FontWeight = FontWeights.SemiBold,
-        Margin = new Thickness(2, 22, 0, 8),
-    };
+        var index = _pages.Children.Count;
+        _page = new StackPanel { Margin = new Thickness(32, 14, 32, 32), MaxWidth = 820, Visibility = Visibility.Collapsed };
+        _page.Children.Add(new TextBlock { Text = title, FontSize = 22, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 14) });
+        _pages.Children.Add(_page);
 
-    private static Border Card(UIElement child, Thickness padding) => new()
+        var row = new StackPanel { Orientation = Orientation.Horizontal };
+        row.Children.Add(new TextBlock
+        {
+            Text = glyph.ToString(),
+            FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"),
+            FontSize = 15,
+            Width = 28,
+            Foreground = Theme.AccentText,
+            VerticalAlignment = VerticalAlignment.Center,
+        });
+        row.Children.Add(new TextBlock { Text = title, VerticalAlignment = VerticalAlignment.Center });
+        var item = new RadioButton { Content = row, Style = Theme.NavChoice, Margin = new Thickness(0, 0, 0, 2) };
+        System.Windows.Automation.AutomationProperties.SetName(item, title);
+        item.Checked += (_, _) => ShowPage(index);
+        _nav.Children.Add(item);
+    }
+
+    /// <summary>Mostra uma seção, do começo dela.</summary>
+    internal void ShowPage(int index)
+    {
+        for (var i = 0; i < _pages.Children.Count; i++)
+            _pages.Children[i].Visibility = i == index ? Visibility.Visible : Visibility.Collapsed;
+        ((RadioButton)_nav.Children[index]).IsChecked = true;
+        _scroller.ScrollToTop();
+    }
+
+    internal int PageCount => _pages.Children.Count;
+
+    /// <summary>Só para os testes: quantas seções estão à mostra (sempre uma).</summary>
+    internal int VisiblePages => _pages.Children.OfType<UIElement>().Count(p => p.IsVisible);
+
+    /// <summary>Um cartão novo na seção, com um título em cima (ou sem, se a seção só tem um).</summary>
+    private void AddGroup(string? title)
+    {
+        if (title is not null)
+        {
+            _page.Children.Add(new TextBlock
+            {
+                Text = title,
+                FontSize = 13.5,
+                FontWeight = FontWeights.SemiBold,
+                Margin = new Thickness(0, _page.Children.Count == 1 ? 0 : 24, 0, 8),
+            });
+        }
+        _group = new StackPanel();
+        _page.Children.Add(Card(_group));
+    }
+
+    /// <summary>Mais uma linha no cartão, separada da anterior por um traço.</summary>
+    private void AddRow(FrameworkElement row)
+    {
+        if (_group.Children.Count > 0)
+            _group.Children.Add(Divider());
+        _group.Children.Add(row);
+    }
+
+    private static Border Divider() => new() { Height = 1, Background = Theme.Line, Margin = new Thickness(18, 0, 18, 0) };
+
+    private static Border Card(UIElement child) => new()
     {
         Background = Theme.Card,
         BorderBrush = Theme.Line,
         BorderThickness = new Thickness(1),
-        CornerRadius = new CornerRadius(8),
-        Padding = padding,
-        Margin = new Thickness(0, 0, 0, 4),
+        CornerRadius = new CornerRadius(10),
         Child = child,
     };
 
-    private static Border Row(string title, string description, FrameworkElement control) =>
+    private static FrameworkElement Row(string title, string description, FrameworkElement control) =>
         Row(title, new TextBlock { Text = description, Foreground = Theme.Dim, FontSize = 12, TextWrapping = TextWrapping.Wrap }, control);
 
-    private static Border Row(string title, TextBlock description, FrameworkElement control)
+    private static FrameworkElement Row(string title, TextBlock description, FrameworkElement control)
     {
         control.VerticalAlignment = VerticalAlignment.Center;
-        control.Margin = new Thickness(16, 0, 0, 0);
+        control.Margin = new Thickness(24, 0, 0, 0);
         var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
         text.Children.Add(new TextBlock { Text = title, FontSize = 13.5 });
-        description.Margin = new Thickness(0, 2, 0, 0);
+        description.Margin = new Thickness(0, 3, 0, 0);
+        description.LineHeight = 17;
         text.Children.Add(description);
-        var dock = new DockPanel();
+        var dock = new DockPanel { Margin = new Thickness(18, 13, 18, 14) };
         DockPanel.SetDock(control, Dock.Right);
         dock.Children.Add(control);
         dock.Children.Add(text);
-        return Card(dock, new Thickness(16, 12, 16, 12));
+        return dock;
+    }
+
+    /// <summary>Opções de cor: a bolinha no lugar do nome, que fica na dica (e para o leitor de tela).</summary>
+    private static ChoicePanel ColorChoice(string[] names, int selected, Action<int> changed)
+    {
+        var panel = MakeChoice(names, selected, changed, names);
+        for (var i = 0; i < names.Length; i++)
+        {
+            var option = (RadioButton)panel.Children[i];
+            option.Content = new System.Windows.Shapes.Ellipse
+            {
+                Width = 16,
+                Height = 16,
+                Margin = new Thickness(0, 2, 0, 1),
+                Fill = new SolidColorBrush(EditorPalette.Swatches[i]),
+                Stroke = Theme.Faint,
+                StrokeThickness = 1,
+            };
+            System.Windows.Automation.AutomationProperties.SetName(option, names[i]);
+        }
+        return panel;
     }
 
     private static ToggleButton Switch(bool on, Action<bool> changed)

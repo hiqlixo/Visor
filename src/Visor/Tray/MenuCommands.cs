@@ -48,7 +48,7 @@ internal static class MenuCommands
         new("open", "Abrir imagem…", ''),
         new("paste", "Abrir imagem copiada", ''),
         new("editLast", "Editar última captura", ''),
-        new("board", "Quadro branco", '\uE70F'),
+        new("board", "Quadro branco", '\uE70B'),
         new("batch", "Converter ou juntar em PDF…", ''),
     ];
 

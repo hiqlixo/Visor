@@ -21,10 +21,12 @@ internal sealed class BoardCanvas : FrameworkElement
     private static readonly Brush Paper = Frozen(new SolidColorBrush(PaperColor));
     private static readonly Brush Dot = Frozen(new SolidColorBrush(Color.FromRgb(0xC9, 0xCD, 0xD3)));
     private static readonly Pen SelectionPen = FrozenPen(Ui.Theme.AccentColor, 1.5);
-    private static readonly Pen GroupPen = FrozenPen(Color.FromArgb(0x90, 0x3B, 0x82, 0xF6), 1, dashed: true);
+    private static Color Accent(byte alpha) => Color.FromArgb(alpha, Ui.Palette.Accent.R, Ui.Palette.Accent.G, Ui.Palette.Accent.B);
+
+    private static readonly Pen GroupPen = FrozenPen(Accent(0x90), 1, dashed: true);
     private static readonly Pen HandlePen = FrozenPen(Ui.Theme.AccentColor, 1.5);
-    private static readonly Brush MarqueeFill = Frozen(new SolidColorBrush(Color.FromArgb(0x22, 0x3B, 0x82, 0xF6)));
-    private static readonly Pen MarqueePen = FrozenPen(Color.FromArgb(0xB0, 0x3B, 0x82, 0xF6), 1);
+    private static readonly Brush MarqueeFill = Frozen(new SolidColorBrush(Accent(0x22)));
+    private static readonly Pen MarqueePen = FrozenPen(Accent(0xB0), 1);
 
     /// <summary>Uma imagem vazia para o <see cref="Annotation.Render"/>: as anotações do quadro não leem a imagem de baixo.</summary>
     private static readonly ImagePixels Blank = ImagePixels.FromBgra(new byte[4], 1, 1, hasAlpha: true);

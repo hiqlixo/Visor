@@ -22,7 +22,7 @@ internal sealed class OpacityOptions
         panel.Children.Add(new TextBlock
         {
             Text = "Opacidade",
-            Foreground = new SolidColorBrush(Color.FromArgb(0xB3, 0xFF, 0xFF, 0xFF)),
+            Foreground = Ui.Theme.Dim,
             VerticalAlignment = VerticalAlignment.Center,
             Margin = new Thickness(2, 0, 4, 0),
         });

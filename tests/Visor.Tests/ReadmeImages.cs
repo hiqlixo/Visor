@@ -32,8 +32,8 @@ public class ReadmeImages
     private static readonly Typeface Regular = new("Segoe UI");
     private static readonly Typeface Semibold = new(new FontFamily("Segoe UI"), FontStyles.Normal, FontWeights.SemiBold, FontStretches.Normal);
     private static readonly Typeface Bold = new(new FontFamily("Segoe UI"), FontStyles.Normal, FontWeights.Bold, FontStretches.Normal);
-    private static readonly Color EditorCaption = Color.FromRgb(0x25, 0x25, 0x26);
-    private static readonly Color DialogCaption = Color.FromRgb(0x20, 0x20, 0x20);
+    private static readonly Color EditorCaption = Ui.Palette.Bar;
+    private static readonly Color DialogCaption = Ui.Palette.Window;
 
     private static string Output = "";
 
@@ -362,7 +362,7 @@ public class ReadmeImages
             window.Board.ClearSelection();
             window.FitToContent();
             EditorWindowTests.Pump();
-            SavePng(Framed(Render(window), "Viagem a Lisboa – Quadro – Visor", DialogCaption), "quadro.png");
+            SavePng(Framed(Render(window), "Viagem a Lisboa – Quadro – Visor", EditorCaption), "quadro.png");
         }
         finally
         {
@@ -386,7 +386,7 @@ public class ReadmeImages
         var host = new SettingsHost(_ => [], () => { }, true, _ => { }, _ => { });
         var settings = new AppSettings { SaveFolder = Path.Combine(DemoFolder, "Capturas") };
         var window = SettingsWindow.CreateForTest(settings, host);
-        Offscreen(window, 720, 990);
+        Offscreen(window, 980, 760);
         try
         {
             EditorWindowTests.Pump();

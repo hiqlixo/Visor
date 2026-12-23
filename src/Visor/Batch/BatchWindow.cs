@@ -28,9 +28,9 @@ internal sealed class BatchWindow : DarkDialog
     private static readonly int[] Sides = [0, 3840, 2560, 1920, 1280];
     private static readonly string[] SideLabels = ["Não", "3840", "2560", "1920", "1280"];
     private static readonly CultureInfo Portuguese = CultureInfo.GetCultureInfo("pt-BR");
-    private static readonly Brush ListBackground = (Brush)new SolidColorBrush(Color.FromRgb(0x1B, 0x1B, 0x1B)).GetAsFrozen();
-    private static readonly Brush PanelBackground = (Brush)new SolidColorBrush(Color.FromRgb(0x2B, 0x2B, 0x2C)).GetAsFrozen();
-    private static readonly Brush Line = (Brush)new SolidColorBrush(Color.FromRgb(0x3A, 0x3A, 0x3A)).GetAsFrozen();
+    private static readonly Brush ListBackground = Ui.Theme.Sidebar;
+    private static readonly Brush PanelBackground = Ui.Theme.Card;
+    private static readonly Brush Line = Ui.Theme.Line;
 
     // Um por thread, como o dos botões: os testes abrem janelas em várias.
     [ThreadStatic]
@@ -73,7 +73,7 @@ internal sealed class BatchWindow : DarkDialog
         ResizeMode = ResizeMode.CanResize;
         ShowInTaskbar = true;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
-        Width = 920;
+        Width = 940;
         Height = 640;
         MinWidth = 780;
         MinHeight = 520;
@@ -83,9 +83,8 @@ internal sealed class BatchWindow : DarkDialog
         _list = new ListBox
         {
             SelectionMode = SelectionMode.Extended,
-            Background = ListBackground,
-            BorderBrush = Line,
-            BorderThickness = new Thickness(1),
+            Background = Brushes.Transparent,
+            BorderThickness = new Thickness(0),
             Foreground = Brushes.White,
             Padding = new Thickness(4),
         };
@@ -106,7 +105,14 @@ internal sealed class BatchWindow : DarkDialog
             VerticalAlignment = VerticalAlignment.Center,
             IsHitTestVisible = false,
         };
-        var listArea = new Grid { Children = { _list, _empty } };
+        var listArea = new Border
+        {
+            Background = ListBackground,
+            BorderBrush = Line,
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(9),
+            Child = new Grid { Children = { _list, _empty } },
+        };
 
         var add = MakeButton("Adicionar…", AskFiles, accent: false);
         var remove = MakeButton("Remover", RemoveSelected, accent: false);
@@ -124,7 +130,7 @@ internal sealed class BatchWindow : DarkDialog
         _toolbar = new WrapPanel { Margin = new Thickness(0, 10, 0, 0) };
         foreach (var button in new[] { add, remove, up, down })
             AddSpaced(_toolbar, button);
-        _toolbar.Children.Add(new TextBlock { Text = "Ordenar:", Foreground = Dim, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 6, 0) });
+        _toolbar.Children.Add(new TextBlock { Text = "Ordenar:", Foreground = Dim, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(4, 0, 6, 6) });
         foreach (var button in new[] { byName, byDate, clear })
             AddSpaced(_toolbar, button);
         _summary = new TextBlock { Foreground = Dim, FontSize = 11.5, Margin = new Thickness(2, 0, 0, 8) };
@@ -142,6 +148,7 @@ internal sealed class BatchWindow : DarkDialog
         _convertQuality = MakeQuality(85, out var convertQualityRow);
         _removeLocation = MakeToggle("Remover localização", "As cópias em JPEG saem sem o lugar onde a foto foi tirada", () => { });
         _removeLocation.IsChecked = true;
+        _removeLocation.Margin = new Thickness(0, 14, 0, 0);
         _folderText = new TextBlock { Foreground = Brushes.White, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
         var changeFolder = MakeButton("Mudar…", AskFolder, accent: false);
         changeFolder.Margin = new Thickness(8, 0, 0, 0);
@@ -162,7 +169,7 @@ internal sealed class BatchWindow : DarkDialog
                 Header("Reduzir (lado maior, em pixels)"),
                 MakeChoice(SideLabels, 0, i => _convertSide = Sides[i]),
                 convertQualityRow,
-                Spaced(_removeLocation, 14),
+                _removeLocation,
                 Header("Salvar em"),
                 folderRow,
                 Note("As originais não mudam. Se já houver um arquivo com o mesmo nome, a cópia ganha (2), (3)…"),
@@ -173,9 +180,8 @@ internal sealed class BatchWindow : DarkDialog
         _margin = MakeToggle("Margem branca", "1 cm de margem em volta da imagem", () => { });
         _margin.IsChecked = true;
         _document = MakeToggle("Documento", "Foto de papel, receita ou anotação: fundo branco, texto escuro e sem sombra", () => { });
-        var toggles = new WrapPanel { Margin = new Thickness(0, 14, 0, 0) };
-        AddSpaced(toggles, _margin);
-        AddSpaced(toggles, _document);
+        _document.Margin = new Thickness(0, 10, 0, 0);
+        var toggles = new StackPanel { Margin = new Thickness(0, 14, 0, 0), Children = { _margin, _document } };
         _pdfOptions = new StackPanel
         {
             Visibility = Visibility.Collapsed,
@@ -202,7 +208,9 @@ internal sealed class BatchWindow : DarkDialog
             Margin = new Thickness(16, 0, 0, 0),
             Padding = new Thickness(16, 14, 16, 14),
             Background = PanelBackground,
-            CornerRadius = new CornerRadius(8),
+            BorderBrush = Line,
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(10),
             Child = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = false, Content = _options },
         };
 
@@ -347,7 +355,7 @@ internal sealed class BatchWindow : DarkDialog
         {
             Width = 48,
             Height = 48,
-            CornerRadius = new CornerRadius(4),
+            CornerRadius = new CornerRadius(5),
             Background = Line,
             Margin = new Thickness(0, 0, 12, 0),
             Child = entry.Thumb,
@@ -365,15 +373,15 @@ internal sealed class BatchWindow : DarkDialog
 
     private static ControlTemplate ItemTemplate => _itemTemplate ??= Ui.Theme.Parse<ControlTemplate>("""
         <ControlTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" TargetType="ListBoxItem">
-            <Border Name="Box" Background="Transparent" CornerRadius="5" Padding="4,4,8,4" Margin="0,1">
+            <Border Name="Box" Background="Transparent" CornerRadius="7" Padding="4,4,8,4" Margin="0,1">
                 <ContentPresenter />
             </Border>
             <ControlTemplate.Triggers>
                 <Trigger Property="IsMouseOver" Value="True">
-                    <Setter TargetName="Box" Property="Background" Value="#1FFFFFFF" />
+                    <Setter TargetName="Box" Property="Background" Value="@Hover@" />
                 </Trigger>
                 <Trigger Property="IsSelected" Value="True">
-                    <Setter TargetName="Box" Property="Background" Value="#663B82F6" />
+                    <Setter TargetName="Box" Property="Background" Value="@AccentSoft@" />
                 </Trigger>
             </ControlTemplate.Triggers>
         </ControlTemplate>
@@ -918,13 +926,6 @@ internal sealed class BatchWindow : DarkDialog
 
     private static TextBlock Note(string text) =>
         new() { Text = text, Foreground = Dim, FontSize = 11.5, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 14, 0, 0) };
-
-    private static FrameworkElement Spaced(FrameworkElement element, double top)
-    {
-        element.Margin = new Thickness(0, top, 0, 0);
-        element.HorizontalAlignment = HorizontalAlignment.Left;
-        return element;
-    }
 
     private static void AddSpaced(Panel panel, FrameworkElement element)
     {

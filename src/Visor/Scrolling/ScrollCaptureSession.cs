@@ -46,7 +46,7 @@ internal sealed class ScrollCaptureSession
         _stitcher = new ScrollStitcher(region.Width, region.Height, Grab(region));
         _timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(TickMilliseconds) };
         _timer.Tick += (_, _) => OnTick();
-        _frame = Output.RegionFrame.Create(region, monitor, Color.FromRgb(0x3B, 0x82, 0xF6));
+        _frame = Output.RegionFrame.Create(region, monitor, Ui.Palette.Accent);
         _panel = new ScrollPanel();
         _panel.FinishRequested += Finish;
         _panel.CancelRequested += Cancel;
@@ -246,8 +246,8 @@ internal sealed record ScrollResult(BitmapSource Image, int Left);
 /// <summary>Painel flutuante da captura com rolagem: altura até agora, dica e botões.</summary>
 internal sealed class ScrollPanel : Window
 {
-    private static readonly Brush ButtonBackground = Frozen(Color.FromArgb(0x33, 0xFF, 0xFF, 0xFF));
-    private static readonly Brush Accent = Frozen(Color.FromRgb(0x3B, 0x82, 0xF6));
+    private static readonly Brush ButtonBackground = Ui.Theme.Control;
+    private static readonly Brush Accent = Ui.Theme.Accent;
     private readonly TextBlock _height;
     private readonly TextBlock _status;
     private readonly TextBlock _autoLabel;
@@ -268,7 +268,7 @@ internal sealed class ScrollPanel : Window
         FontSize = 12;
 
         _height = new TextBlock { Foreground = Brushes.White, FontSize = 18, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center };
-        _status = new TextBlock { Foreground = new SolidColorBrush(Color.FromArgb(0xC0, 0xFF, 0xFF, 0xFF)), Width = 270, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 12, 0) };
+        _status = new TextBlock { Foreground = Ui.Theme.Dim, Width = 270, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 12, 0) };
         _autoLabel = new TextBlock { Text = "Rolar sozinho", Foreground = Brushes.White };
         var autoButton = MakeButton(_autoLabel, () => AutoRequested?.Invoke());
         var finishButton = MakeButton(new TextBlock { Text = "Concluir (Enter)", Foreground = Brushes.White, FontWeight = FontWeights.SemiBold }, () => FinishRequested?.Invoke());
@@ -285,9 +285,9 @@ internal sealed class ScrollPanel : Window
         {
             Margin = new Thickness(10),
             Padding = new Thickness(14, 8, 8, 8),
-            CornerRadius = new CornerRadius(10),
-            Background = new SolidColorBrush(Color.FromArgb(0xF0, 0x1F, 0x1F, 0x1F)),
-            BorderBrush = new SolidColorBrush(Color.FromArgb(0x40, 0xFF, 0xFF, 0xFF)),
+            CornerRadius = new CornerRadius(12),
+            Background = Ui.Theme.Floating,
+            BorderBrush = Ui.Theme.LineStrong,
             BorderThickness = new Thickness(1),
             Effect = new System.Windows.Media.Effects.DropShadowEffect { BlurRadius = 14, ShadowDepth = 2, Direction = 270, Opacity = 0.5 },
             Child = row,
@@ -318,7 +318,7 @@ internal sealed class ScrollPanel : Window
         var button = new Border
         {
             Background = ButtonBackground,
-            CornerRadius = new CornerRadius(6),
+            CornerRadius = new CornerRadius(7),
             Padding = new Thickness(10, 6, 10, 6),
             Margin = new Thickness(4, 0, 0, 0),
             Cursor = System.Windows.Input.Cursors.Hand,

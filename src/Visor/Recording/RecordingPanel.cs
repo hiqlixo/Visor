@@ -11,7 +11,7 @@ namespace Visor.Recording;
 /// <summary>Painel flutuante da gravação: ponto vermelho, tempo, tamanho do arquivo e os botões (o do som só no vídeo com som). Fica fora da gravação.</summary>
 internal sealed class RecordingPanel : Window
 {
-    private static readonly Brush ButtonBackground = Frozen(Color.FromArgb(0x33, 0xFF, 0xFF, 0xFF));
+    private static readonly Brush ButtonBackground = Ui.Theme.Control;
     private static readonly Brush Red = Frozen(Color.FromRgb(0xEF, 0x44, 0x44));
     private static readonly Brush Amber = Frozen(Color.FromRgb(0xF5, 0x9E, 0x0B));
     private readonly Border _dot;
@@ -42,7 +42,7 @@ internal sealed class RecordingPanel : Window
         _dot = new Border { Width = 10, Height = 10, CornerRadius = new CornerRadius(5), Background = Red, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) };
         _dot.BeginAnimation(OpacityProperty, new DoubleAnimation(1, 0.25, TimeSpan.FromMilliseconds(700)) { AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever });
         _time = new TextBlock { Text = "0:00", Foreground = Brushes.White, FontSize = 18, FontWeight = FontWeights.SemiBold, MinWidth = 48, VerticalAlignment = VerticalAlignment.Center };
-        _size = new TextBlock { Text = format, Foreground = new SolidColorBrush(Color.FromArgb(0xC0, 0xFF, 0xFF, 0xFF)), MinWidth = 96, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 10, 0) };
+        _size = new TextBlock { Text = format, Foreground = Ui.Theme.Dim, MinWidth = 96, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 10, 0) };
         _pauseLabel = new TextBlock { Text = "Pausar", Foreground = Brushes.White };
         var stop = MakeButton(new TextBlock { Text = "Parar", Foreground = Brushes.White, FontWeight = FontWeights.SemiBold }, () => StopRequested?.Invoke());
         stop.Background = Red;
@@ -66,9 +66,9 @@ internal sealed class RecordingPanel : Window
         {
             Margin = new Thickness(10),
             Padding = new Thickness(14, 8, 8, 8),
-            CornerRadius = new CornerRadius(10),
-            Background = new SolidColorBrush(Color.FromArgb(0xF0, 0x1F, 0x1F, 0x1F)),
-            BorderBrush = new SolidColorBrush(Color.FromArgb(0x40, 0xFF, 0xFF, 0xFF)),
+            CornerRadius = new CornerRadius(12),
+            Background = Ui.Theme.Floating,
+            BorderBrush = Ui.Theme.LineStrong,
             BorderThickness = new Thickness(1),
             Effect = new System.Windows.Media.Effects.DropShadowEffect { BlurRadius = 14, ShadowDepth = 2, Direction = 270, Opacity = 0.5 },
             Child = row,
@@ -129,7 +129,7 @@ internal sealed class RecordingPanel : Window
         var button = new Border
         {
             Background = ButtonBackground,
-            CornerRadius = new CornerRadius(6),
+            CornerRadius = new CornerRadius(7),
             Padding = new Thickness(10, 6, 10, 6),
             Margin = new Thickness(4, 0, 0, 0),
             Cursor = System.Windows.Input.Cursors.Hand,

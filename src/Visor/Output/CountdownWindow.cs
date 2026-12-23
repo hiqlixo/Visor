@@ -34,7 +34,7 @@ internal sealed class CountdownWindow : Window
         };
         Content = new Border
         {
-            Background = new SolidColorBrush(Color.FromArgb(0xE6, 0x1F, 0x1F, 0x1F)),
+            Background = Ui.Theme.Floating,
             CornerRadius = new CornerRadius(14),
             Padding = new Thickness(18, 2, 18, 6),
             Child = _text,
