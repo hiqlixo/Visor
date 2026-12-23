@@ -1,172 +1,174 @@
+<div align="center">
+
+<img src="docs/imagens/logo.png" alt="" width="96">
+
 # Visor
 
-Captura de tela, editor e visualizador de imagens para o Windows 11, inspirado no Shottr do macOS. Fica na bandeja perto do relógio: um atalho tira o print, você anota em segundos e arrasta para o WhatsApp, o e-mail ou onde quiser. Grátis, sem conta, sem propaganda e **sem internet**: o Visor não faz nenhuma conexão, nem para procurar versão nova.
+**Capture a tela, anote e esconda dados em segundos, no Windows 11.**<br>
+Grátis, de código aberto, sem conta e sem nenhuma conexão com a internet.
 
-![O editor do Visor com um print anotado: seta curva, retângulo, etiqueta, contadores e os dados da reserva desfocados](docs/imagens/editor.png)
+[![Versão](https://img.shields.io/github/v/release/hiqlixo/visor?label=vers%C3%A3o&color=5465F0)](https://github.com/hiqlixo/visor/releases/latest)
+[![Testes no Windows](https://github.com/hiqlixo/visor/actions/workflows/testes.yml/badge.svg?branch=main)](https://github.com/hiqlixo/visor/actions/workflows/testes.yml)
+![Windows 11, 64 bits](https://img.shields.io/badge/Windows%2011-64%20bits-5465F0)
+[![Licença MIT](https://img.shields.io/badge/licen%C3%A7a-MIT-5465F0)](LICENSE)
 
-## Baixar e instalar
+### [⬇ Baixar para Windows](https://github.com/hiqlixo/visor/releases/latest)
 
-1. Baixe o **`Visor-<versão>-instalador.exe`** na [página da versão mais recente](https://github.com/hiqlixo/visor/releases/latest) (em "Assets").
-2. Abra o arquivo. Como o Visor não tem assinatura digital paga, o Windows avisa "O Windows protegeu o computador": clique em **Mais informações → Executar assim mesmo**.
-3. Avance o instalador. Não pede senha de administrador nem precisa instalar mais nada (o .NET vai junto). Se quiser, deixe marcado "Iniciar o Visor com o Windows".
-4. Pronto: o ícone do Visor aparece perto do relógio (se não aparecer, está na setinha ^ da bandeja; dá para arrastá-lo para fora).
+[Recursos](#recursos) · [Instalar](#instalar) · [Atalhos](#atalhos) · [Privacidade](#privacidade) · [Guia completo](docs/guia.md)
 
-Feito para o Windows 11 de 64 bits (o instalador aceita o Windows 10, mas o Visor não é testado nele). O Visor não avisa quando sai versão nova: confira nesta página quando quiser e rode o instalador novo por cima (as configurações ficam). As versões 2.8.0 a 2.12.0 consultavam o GitHub uma vez por dia; desde a 2.13.0 isso não existe mais. Para desinstalar: Configurações do Windows → Aplicativos → Visor → Desinstalar (as capturas ficam na pasta Imagens).
+<img src="docs/imagens/visor.gif" alt="Uma captura do começo ao fim: a seleção da área, a miniatura no canto, o editor com seta, texto e tarja, e a imagem colada numa conversa" width="840">
 
-**Se o antivírus reclamar:** um programa novo, sem assinatura, que tira prints da tela, registra atalhos de teclado e usa a área de transferência pode ser confundido com um programa espião pela heurística de alguns antivírus (em 30/11/2026 o Kaspersky apagou o Visor como `VHO:Trojan.Win32.Sdum.gen`). É um falso positivo, e o código está todo aqui para conferir. Restaure o arquivo da quarentena, crie uma exclusão para a pasta `%LOCALAPPDATA%\Programs\Visor` e, se puder, mande o arquivo ao fabricante como falso positivo (no Kaspersky: [opentip.kaspersky.com](https://opentip.kaspersky.com/) → "Submit to reanalyze"). Com o Controle Inteligente de Aplicativos do Windows ligado, o Windows bloqueia o instalador sem dar opção.
+</div>
 
-### Primeiros passos
+O Visor fica na bandeja, perto do relógio. Um atalho congela a tela, você escolhe a área, e a imagem já está copiada e salva. Se quiser anotar, a miniatura no canto abre o editor. Foi inspirado no [Shottr](https://shottr.cc/), do macOS.
 
-| Atalho | O que faz |
-| --- | --- |
-| **Ctrl+Shift+2** (ou PrtSc) | Seleciona uma área da tela e tira o print |
-| **Ctrl+Shift+1** | Tela inteira (do monitor onde está o mouse) |
-| **Ctrl+Shift+4** | Copia o texto de um pedaço da tela (OCR) ou lê um QR code |
-| **Ctrl+Shift+7** | Print com rolagem (a página inteira) |
-| **Shift+PrtSc** / **Ctrl+Shift+PrtSc** | Grava a tela em vídeo MP4 / em GIF (o atalho de novo para) |
-| **Ctrl+Shift+0** | Liga e desliga o desenho na tela |
+## Recursos
 
-- O print vai direto para a área de transferência (é só colar com Ctrl+V) e é salvo em **Imagens\Capturas**. Uma miniatura aparece no canto: clique para abrir o editor ou arraste para outro programa.
-- Para usar o PrtSc no Visor, desligue o da Ferramenta de Captura: Configurações do Windows → Acessibilidade → Teclado → "Usar a tecla Print Screen para abrir a captura de tela". Se outro programa estiver com um atalho, o Visor avisa perto do relógio, e dá para trocar qualquer atalho nas Configurações do Visor.
-- Clique esquerdo no ícone da bandeja abre as capturas recentes; o direito abre o menu, com as **Configurações** (atalhos, pasta, formato, o que acontece depois do print).
-- No editor, as letras escolhem a ferramenta (A seta, R retângulo, T texto, H marca-texto, P esconder dados, C recortar, N contador) e os números de 2 a 6, a cor. Fechar o editor copia a imagem anotada e grava ela no arquivo da captura.
+### Seleção que acerta o pixel
 
-## Capturar
+O Visor reconhece cartões, botões e campos em volta do mouse: um clique captura a caixa marcada, e a roda passa para a maior. Para o ajuste fino, há lupa, zoom de 10×, setas de 1 px e ponteiro lento.
 
-![Seleção de área sobre a tela congelada, com o tamanho e a lupa](docs/imagens/selecao.png)
+![Seleção: o cartão reconhecido, a roda que aumenta a área, o zoom de 10 vezes e o arrasto com a lupa](docs/imagens/selecao.gif)
 
-- Área (Ctrl+Shift+2, ou PrtSc se estiver livre), sobre a tela congelada, com lupa (L esconde) e tamanho em pixels. A seleção reconhece as caixas em volta do mouse (um botão, um campo, um cartão): um clique pega a área marcada, e a roda do mouse passa para as maiores, a janela inteira e a tela. Para acertar a borda: setas ou WASD andam 1 px, Z segurado amplia a tela 10× e Ctrl segurado deixa o ponteiro 4× mais lento.
-- Tela inteira (Ctrl+Shift+1) do monitor onde está o mouse (ou de todos juntos, nas configurações), repetir a última área (Ctrl+Shift+3), a janela da frente e com atraso.
-- Captura com rolagem (Ctrl+Shift+7): você rola ou ela rola sozinha, e costura a página inteira.
-- Gravar a tela em GIF (Ctrl+Shift+PrtSc) ou em vídeo MP4 (Shift+PrtSc): seleciona a área, grava com o ponteiro do mouse, pausa e para pelo painel (ou o atalho de novo). O arquivo vai para a pasta das capturas (na do mês) e para a área de transferência, pronto para colar num chat. O vídeo leva o som do computador (jogo, vídeo, chamada) e, se você ligar nas configurações, o microfone; o botão do alto-falante no painel tira e devolve o som. O GIF não tem som. O GIF é feito pelo próprio Visor e o MP4 pelo codificador do Windows, sem ffmpeg.
-- Desenhar na tela ao vivo (Ctrl+Shift+0 liga e desliga o modo): arraste para riscar por cima de qualquer programa, e o risco fica enquanto você usa o PC. No modo, Esc apaga tudo, Ctrl+Z desfaz, 1 a 6 trocam a cor e a roda do mouse, a espessura; nas configurações, o risco pode sumir sozinho, como uma caneta laser. Aparece nos prints, nas gravações e no compartilhamento de tela.
-- Texto da tela por OCR, em português e inglês, e QR codes (Ctrl+Shift+4). Com **T** na seleção, copia uma **tabela** com as colunas separadas, para colar no Excel ou no Word (no editor, Ctrl+Shift+T).
-- Conta-gotas (Ctrl+Shift+5), régua (Ctrl+Shift+6) e fixar uma área na tela.
-- Com jogo em tela cheia, captura a tela inteira em silêncio.
+### Editor rápido, com tarja de verdade
 
-## Depois de capturar
+Seta que entorta, formas, texto, caneta, marca-texto, contador, holofote e lupa, cada um numa tecla. A tarja cobre os dados com uma cor só, e nada do original fica na imagem salva. Reabra a captura depois e as anotações continuam editáveis.
 
-![Capturas recentes, separadas por dia, com as funções do menu ao lado](docs/imagens/recentes.png)
+![Editor: seta curva, retângulo, etiqueta, contadores numerados e tarja nos dados da reserva](docs/imagens/anotar.gif)
 
-- Miniatura no canto: arraste para o WhatsApp ou o Chrome, clique para abrir no editor, fixe na tela ou salve onde quiser.
-- **Capturas recentes:** clique esquerdo no ícone da bandeja (o direito abre o menu). Os GIFs e vídeos gravados aparecem junto, com um selo e a duração. Clique abre no editor, arrastar solta em outro app, e o botão Limpar esvazia a lista sem apagar nada. Ao lado ficam as funções do menu, como no ShareX: escolher uma captura tira a janela da frente, e ela volta quando a captura termina. A busca (Ctrl+F) olha a pasta inteira, pelo nome e pela data; com **Procurar pelo texto das capturas** ligado nas configurações, acha também o que está escrito nas imagens. O texto é lido e guardado só no seu PC, e desligar apaga.
-- Ctrl+Shift+8 abre a imagem copiada no editor; Ctrl+Shift+9, a última captura.
+### A página inteira numa imagem
 
-## Editor
+Marque a área e role, ou deixe rolar sozinho. O Visor costura a página inteira, sem repetir cabeçalho nem barra de rolagem.
 
-![Anotando: seta que entorta, retângulo, etiqueta, contadores e desfoque só das letras](docs/imagens/anotar.gif)
+![Captura com rolagem: a página rola à esquerda e a imagem costurada cresce à direita](docs/imagens/rolagem.gif)
 
-- Seta (reta, curva ou de duas pontas), linha, retângulo e elipse (contorno, cheio ou translúcido), caneta, texto com estilos e fontes, marca-texto, contador, holofote e lupa (um círculo que amplia o que está embaixo, 1,5× a 3×).
-- Ponteiro do mouse: a posição e a imagem do ponteiro ficam gravadas em cada captura, e Ctrl+M (ou o botão da seta na barra de baixo) mostra ou esconde ele no lugar em que estava; depois ele move e muda de tamanho como as anotações. Nas configurações, "Pôr o ponteiro do mouse nas capturas" já entrega a captura com ele. A ferramenta do ponteiro (U) põe uma seta desenhada onde você clicar: branca, preta, colorida ou com o anel do clique.
-- Esconder dados: tarja de uma cor só (o padrão, e a forma segura), pixelizar ou desfocar, também só as letras (o fundo continua nítido); borracha inteligente. Pixelizar e desfocar são efeitos visuais: um texto curto pode ser recuperado.
-- Imprimir a imagem editada (Ctrl+P ou o botão da impressora), centralizada numa página.
-- Várias anotações de uma vez: Shift + clique soma, Ctrl+A pega todas, e mover, recolorir, mudar o tamanho, apagar e duplicar valem para todas; as setas do teclado as movem 1 px.
-- Copiar, colar e duplicar anotações (Ctrl+C/Ctrl+V, Ctrl+D, Alt + arrastar), também entre o editor e o quadro branco; cores próprias e conta-gotas (Tab); desfazer sem limite.
-- Ctrl+B leva a imagem para o quadro branco, com as anotações soltas por cima, ainda editáveis.
-- Ctrl + clique com o retângulo, o marca-texto, o esconder, o holofote, o recorte ou a seleção pega sozinho a área de uma cor em volta do clique (um botão, um campo, um cartão).
-- Desenhe para fora da imagem (seta, texto, contador): a tela cresce até o desenho, com a cor da borda da imagem. Ctrl+Shift+E achata as anotações na imagem.
-- Tamanho da letra na barra do texto: digite o número, escolha na lista ou use − e + (Ctrl+Shift+< e Ctrl+Shift+>, como no Word), também no quadro branco.
-- Imagens coladas por cima de outras com opacidade de 75%, 50% ou 25%, para comparar duas capturas. Shift+Tab copia o código da cor sob o mouse e Ctrl+2 amplia no trecho marcado.
-- Com a ferramenta de texto, arrastar um texto move e clicar edita; puxar os lados da caixa muda a largura e as linhas quebram sozinhas, como no PowerPoint, e puxar os cantos muda o tamanho da letra; a caixa de digitação tem as mesmas alças e uma para mover, sem confirmar.
-- Teclas das ferramentas nas configurações (de fábrica, as letras do Shottr e o 1 na seleção). "Salvar e fechar" grava, copia a imagem editada e fecha; Ctrl+S só grava.
-- Fechar o editor de uma captura copia a imagem editada e salva no arquivo dela (dá para trocar nas configurações).
-- Reabrir uma captura (pelas recentes ou Ctrl+Shift+9) traz as anotações de volta, ainda editáveis: dá para corrigir um erro de digitação numa etiqueta sem refazer o print. Ficam guardadas as 30 capturas editadas mais recentes.
+### Texto e tabelas de qualquer coisa na tela
 
-**Trecho e texto:** com a seleção (V), arraste sobre uma parte da imagem. Ctrl+C copia só ela, Enter recorta e Ctrl+Shift+C lê o texto dela, com as linhas quebradas no meio da frase já juntas.
+O OCR do Windows lê português e inglês, no próprio PC. Com **T**, uma tabela vai para o Excel ou o Word com as colunas no lugar. O mesmo atalho lê QR code.
 
-![Marcando um trecho e copiando o texto dele](docs/imagens/trecho.gif)
+![Uma tabela da tela, selecionada e colada numa planilha](docs/imagens/tabela.gif)
 
-**Moldura:** fundo em degradê (ou a própria imagem desfocada), cantos arredondados, sombra e proporção, para mandar ou pôr numa aula.
+### GIF e vídeo, com som
 
-![Um recorte da tabela com moldura em degradê](docs/imagens/moldura.png)
+Grave um pedaço da tela em GIF ou em MP4 com o som do computador e, se quiser, o microfone. No editor, dá para apagar, duplicar e mudar o tempo de cada quadro do GIF.
 
-## Quadro branco
+![Gravação de uma área da tela em GIF, com o painel de tempo e tamanho](docs/imagens/gravar.gif)
 
-Um quadro sem bordas para organizar ideias em volta das capturas, no espírito do tldraw (bandeja → "Quadro branco" ou `Visor.exe board`).
+### Desenhar ao vivo na tela
 
-![O quadro branco com capturas, notas adesivas, seta, texto e caneta](docs/imagens/quadro.png)
+Risque por cima de qualquer programa numa aula ou reunião. O desenho aparece no compartilhamento de tela e, se você quiser, some sozinho, como uma caneta laser.
 
-- Caneta, marca-texto, borracha, seta (com uma, duas ou nenhuma ponta), retângulo, elipse (contorno, translúcido ou cheio), texto com os mesmos estilos do editor e nota adesiva, nas cores e espessuras da barra. As teclas são as mesmas do editor.
-- Cole uma captura com Ctrl+V ou arraste imagens (e a miniatura da captura) para dentro; clique direito numa imagem abre ela no editor.
-- Roda rola, Shift+roda vai para o lado, Ctrl+roda dá zoom; Espaço + arrastar, o botão do meio ou a mão (H) movem o quadro. Ctrl+0 mostra tudo.
-- Seleção por área, Shift+clique, Alt + arrastar duplica, alças para mudar o tamanho, ] e [ trazem para a frente e mandam para trás, desfazer sem limite.
-- Grava sozinho num arquivo .quadro (na pasta Quadros, dentro da pasta das capturas), com as imagens dentro dele. "Novo quadro" começa outro sem perder o anterior; "Copiar" e "Exportar" tiram uma imagem PNG do quadro ou da seleção.
+![Riscos coloridos por cima de uma página, apagados com Esc](docs/imagens/desenhar.gif)
 
-## Visualizador
+### Quadro branco
 
-![Uma foto aberta no visualizador, com o painel de informações](docs/imagens/visualizador.png)
+Um quadro sem bordas para juntar capturas, notas, setas e rabiscos, com as mesmas ferramentas do editor. Grava sozinho.
 
-- Abre qualquer imagem do PC (PNG, JPEG, GIF animado, WebP, HEIC, AVIF, JPEG XL) e percorre a pasta com ← e →.
-- GIF animado continua tocando enquanto você edita: a barra de quadros embaixo apaga, duplica, inverte e muda o tempo de cada quadro, e cada anotação pode aparecer em todos os quadros ou só em alguns. Salvar como .gif grava todos.
-- Gira JPEG sem perder qualidade; ajustes (automático, brilho, contraste, modo Documento); informações da foto e remover a localização.
-- Cada formato tem o próprio ícone, que o Windows mostra nos arquivos dos tipos em que o Visor é o app padrão (Configurações → Aplicativos → Aplicativos padrão → Visor):
+![Quadro branco: uma captura colada, uma seta, uma nota adesiva e um traço de caneta](docs/imagens/quadro.gif)
 
-![Os ícones de PNG, JPG, GIF, WebP, HEIC, HEIF, AVIF, JPEG XL, BMP, TIFF e ICO](docs/imagens/icones.png)
+### Moldura para publicar
 
-- **Espaço pré-visualiza**, como o Quick Look do Mac: com um arquivo selecionado no Explorer ou na área de trabalho, Espaço mostra a imagem (GIF animado também), o vídeo (toca ali mesmo), o PDF ou o texto sem abrir nenhum programa, e as setas passam para o próximo; Espaço ou Esc fecha, Enter abre. Outros arquivos mostram a miniatura do Windows, o tipo e o tamanho. Vale também nas capturas recentes (a que está sob o mouse) e no converter/PDF. No Explorer vem desligado: ligue em Configurações → Sistema.
-- Converte várias imagens de uma vez e junta em PDF (também pelo "Enviar para" do Explorer):
+Um **F** põe fundo, sombra, cantos arredondados e a proporção que a publicação pede.
 
-![Converter ou juntar várias imagens em PDF](docs/imagens/lote.png)
+![A mesma captura com seis fundos de moldura](docs/imagens/moldura.gif)
 
-## Bandeja e configurações
+### E mais
+
+- **Capturas recentes:** clique no ícone da bandeja para ver, buscar, arrastar e reabrir tudo.
+- **Visualizador:** abre PNG, JPEG, GIF, WebP, HEIC, AVIF e JPEG XL, gira JPEG sem perder qualidade e remove a localização das fotos.
+- **Converter e juntar em PDF:** várias imagens de uma vez, também pelo "Enviar para" do Explorer.
+- **Pré-visualização com Espaço** no Explorer, como o Quick Look do Mac (desligada de fábrica).
+- **Conta-gotas, régua** e fixar um pedaço da tela por cima das janelas.
 
 <table>
   <tr>
-    <td valign="top"><img src="docs/imagens/bandeja.png" alt="Menu da bandeja com os atalhos" width="300"></td>
-    <td valign="top"><img src="docs/imagens/configuracoes.png" alt="Janela de configurações" width="480"></td>
+    <td width="50%"><img src="docs/imagens/recentes.png" alt="Capturas recentes, separadas por dia"></td>
+    <td width="50%"><img src="docs/imagens/visualizador.png" alt="Uma foto no visualizador, com o painel de informações"></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/imagens/lote.png" alt="Converter ou juntar várias imagens em PDF"></td>
+    <td width="50%"><img src="docs/imagens/configuracoes.png" alt="Janela de configurações"></td>
   </tr>
 </table>
 
-Tudo muda na hora, sem botão de salvar: o que acontece depois de cada captura, a pasta (com uma subpasta por mês, como `2026-12`, que dá para desligar), o nome do arquivo (com a data, a hora e o programa que estava na frente) e o formato (PNG, o padrão, ou JPEG, bem menor, com a qualidade escolhida), pôr o ponteiro do mouse nas capturas, os atalhos (gravados apertando a combinação) e as teclas das ferramentas do editor, o que fechar o editor faz, a suavização da caneta, o idioma do OCR, a busca pelo texto das capturas, os quadros por segundo e o som das gravações, a cor, a espessura e a caneta laser do desenho na tela, o Espaço no Explorer e iniciar com o Windows.
+O [guia completo](docs/guia.md) explica cada função.
+
+## Instalar
+
+1. Baixe o **`Visor-<versão>-instalador.exe`** na [versão mais recente](https://github.com/hiqlixo/visor/releases/latest), em "Assets".
+2. Abra o arquivo. O Windows avisa "O Windows protegeu o computador", porque o Visor não tem assinatura digital paga: clique em **Mais informações → Executar assim mesmo**.
+3. Avance o instalador. Ele não pede senha de administrador, e o .NET já vai junto.
+4. O ícone do Visor aparece perto do relógio (ou na setinha **^** da bandeja).
+
+**Requisito:** Windows 11 de 64 bits. O instalador aceita o Windows 10, mas o Visor não é testado nele.
+
+<details>
+<summary><b>O antivírus reclamou</b></summary>
+<br>
+
+Um programa novo, sem assinatura, que tira prints, registra atalhos e usa a área de transferência pode ser confundido com um programa espião pela heurística de alguns antivírus. Em 30/11/2026, o Kaspersky apagou o Visor como `VHO:Trojan.Win32.Sdum.gen`. É um falso positivo, e o código está todo aqui para conferir.
+
+- Restaure o arquivo da quarentena e crie uma exclusão para a pasta `%LOCALAPPDATA%\Programs\Visor`.
+- Se puder, mande o arquivo ao fabricante como falso positivo (no Kaspersky: [opentip.kaspersky.com](https://opentip.kaspersky.com/) → "Submit to reanalyze").
+- O SHA-256 do instalador está nas notas de cada versão.
+
+Com o Controle Inteligente de Aplicativos do Windows ligado, o Windows bloqueia o instalador sem dar opção.
+
+</details>
+
+<details>
+<summary><b>Atualizar</b></summary>
+<br>
+
+O Visor não usa a internet, então não avisa quando sai versão nova. Confira nas [Releases](https://github.com/hiqlixo/visor/releases) quando quiser e rode o instalador novo por cima: as configurações ficam.
+
+</details>
+
+<details>
+<summary><b>Desinstalar</b></summary>
+<br>
+
+Configurações do Windows → Aplicativos → Visor → Desinstalar. As capturas continuam na pasta Imagens.
+
+</details>
+
+## Atalhos
+
+| Atalho | O que faz |
+| --- | --- |
+| <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>2</kbd> ou <kbd>PrtSc</kbd> | Capturar uma área |
+| <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>1</kbd> | Tela inteira |
+| <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>3</kbd> | Repetir a última área |
+| <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>4</kbd> | Copiar texto, tabela ou QR code da tela |
+| <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>5</kbd> / <kbd>6</kbd> | Conta-gotas / régua |
+| <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>7</kbd> | Captura com rolagem |
+| <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>8</kbd> / <kbd>9</kbd> | Abrir a imagem copiada / a última captura |
+| <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>0</kbd> | Desenhar na tela |
+| <kbd>Shift</kbd> <kbd>PrtSc</kbd> | Gravar vídeo (de novo, para) |
+| <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>PrtSc</kbd> | Gravar GIF (de novo, para) |
+
+Todos mudam nas Configurações. Se outro programa já usa um deles, o Visor avisa. Para liberar o <kbd>PrtSc</kbd>, desligue "Usar a tecla Print Screen para abrir a captura de tela" em Configurações do Windows → Acessibilidade → Teclado.
+
+## Privacidade
+
+- **Nenhuma conexão.** O Visor não envia nada, não procura atualizações e não tem telemetria nem conta. Um [teste automático](tests/Visor.Tests/NoNetworkTests.cs) reprova qualquer código de rede.
+- **Tudo no seu PC.** As capturas ficam em Imagens\Capturas; as configurações, na pasta do programa.
+- **Tarja que não volta.** A tarja apaga os pixels de baixo no arquivo salvo. Pixelizar e desfocar também existem, mas são efeitos visuais: um texto curto pode ser recuperado.
+- **Cuidado ao apagar.** Para as anotações continuarem editáveis, a captura original fica guardada na pasta do programa, só no seu PC, nas 30 edições mais recentes. Dá para desligar em Configurações.
 
 ## Desenvolver
 
-Precisa do SDK do .NET 10.
+C# e WPF no .NET 10, sem DLL nativa de terceiros.
 
-- Compilar: `dotnet build Visor.slnx`
-- Testes: `dotnet test Visor.slnx` (xUnit; as janelas abrem fora da tela e nada mexe no mouse nem no teclado de quem usa o PC)
-- Refazer as imagens deste README (as janelas de verdade, desenhadas fora da tela):
+```powershell
+dotnet build Visor.slnx
+dotnet test Visor.slnx
+```
 
-  ```powershell
-  $env:VISOR_README_IMAGES = "1"; dotnet test Visor.slnx --filter ReadmeImages
-  ```
-
-  Ou no GitHub: Actions → "Imagens do README" (roda sozinho quando o gerador muda e grava as imagens na branch).
-
-- Instalar a versão compilada no próprio PC: `powershell -ExecutionPolicy Bypass -File tools\publicar.ps1`. Compila, pede para o Visor aberto fechar (nunca mata o processo), instala em `%LOCALAPPDATA%\Programs\Visor` (a mesma pasta do instalador, com o .NET junto), cria os atalhos no Menu Iniciar e no "Enviar para" e abre o app.
-- Gerar o instalador (também precisa do Inno Setup 6: `winget install --id JRSoftware.InnoSetup -e --scope user`): `powershell -ExecutionPolicy Bypass -File tools\gerar-instalador.ps1`. Ele sai em `dist\`, fora do git.
-- Publicar uma versão: em Actions → "Gerar o instalador" → Run workflow. O GitHub compila o instalador da versão do `Visor.csproj` e cria a versão (tag `v<versão>`) com ele em Releases.
-- As configurações ficam em `%LOCALAPPDATA%\Programs\Visor\dados\settings.json` (a janela de Configurações grava ali).
-- Decisões, comandos e o histórico de cada fase: [CLAUDE.md](CLAUDE.md)
-- Roteiro de testes à mão: [TESTES-MANUAIS.md](TESTES-MANUAIS.md)
-
-Até a versão 1.9.4 o projeto se chamava **Captura** por dentro (`Captura.exe`, `Programs\Captura`, namespace e registro). Desde a 2.0.0 é Visor em tudo; o instalador e o `publicar.ps1` levam as configurações da pasta antiga para a nova e desfazem os registros da versão anterior.
-
-## Estrutura
-
-| Pasta | O que tem |
-| --- | --- |
-| `src/Visor/Capture`, `Selection` | Captura da tela e a seleção de área sobre a tela congelada |
-| `src/Visor/Scrolling` | Captura com rolagem: costura dos quadros e a rolagem automática |
-| `src/Visor/Recording` | Gravar a tela: GIF escrito à mão, MP4 pelo Media Foundation do Windows |
-| `src/Visor/Ink` | Desenhar ao vivo na tela (o modo do Ctrl+Shift+0) |
-| `src/Visor/Editor` | Editor e visualizador: anotações, moldura, ajustes, arquivos |
-| `src/Visor/Annotating` | O que o editor e o quadro dividem: copiar e colar anotações, a caixa de texto, a barra de estilo |
-| `src/Visor/Board` | Quadro branco e o arquivo .quadro |
-| `src/Visor/Recognition` | OCR do Windows e leitura de QR codes |
-| `src/Visor/Output` | Miniatura, janela fixada, capturas recentes, área de transferência |
-| `src/Visor/Batch` | Converter imagens e juntar em PDF |
-| `src/Visor/Preview` | Pré-visualização com Espaço (no Explorer e nas listas do app) |
-| `src/Visor/Settings`, `Tray`, `Ui` | Configurações, bandeja e o tema escuro |
-| `src/Visor/Infrastructure`, `Hotkeys`, `Native` | Instância única, atalhos globais, início com o Windows, "Abrir com" e as chamadas ao Windows |
-| `tests/Visor.Tests` | Testes automáticos (e o gerador das imagens deste README) |
-| `tools` | Publicar, gerar o instalador e o ícone |
-| `docs/imagens` | As imagens deste README |
-
-O roteiro, a reserva e as fotos das imagens são de exemplo, desenhados pelo próprio gerador.
+A [página de desenvolvimento](docs/desenvolvimento.md) tem a estrutura do código, o instalador e como refazer estas imagens. As animações daqui são as telas de verdade do Visor, gravadas pelo codificador de GIF dele.
 
 ## Licença
 
-MIT ([LICENSE](LICENSE)): pode usar, copiar e modificar, mantendo o aviso de copyright. O Visor vem como está, sem garantia nem suporte.
+[MIT](LICENSE): use, copie e modifique, mantendo o aviso de copyright. O Visor vem como está, sem garantia nem suporte.
 
 Feito com o Claude Code.
