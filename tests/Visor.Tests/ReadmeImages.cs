@@ -128,7 +128,7 @@ public partial class ReadmeImages
 
     /// <summary>O nome do hóspede e o código da reserva em <see cref="Page"/>: o que as imagens cobrem com a tarja.</summary>
     private static readonly (Point From, Point To)[] HotelSecrets =
-        [(new Point(847, 245), new Point(990, 270)), (new Point(913, 277), new Point(990, 302))];
+        [(new Point(847, 245), new Point(990, 270)), (new Point(908, 277), new Point(990, 302))];
 
     // A imagem final com moldura (o que vai para o grupo da viagem)
 
@@ -446,7 +446,7 @@ public partial class ReadmeImages
         }
 
         // 10/03/2027 é uma quarta-feira: cinco noites, de quarta a segunda de manhã.
-        // O cartão e o botão destoam do fundo o bastante para a seleção reconhecer os dois (SmartArea.Tolerance).
+        // O cartão destoa do fundo o bastante para a seleção reconhecê-lo (SmartArea.Tolerance).
         dc.DrawRoundedRectangle(Fill(0xE8, 0xED, 0xFB), null, new Rect(760, 188, 440, 210), 12, 12);
         dc.DrawRoundedRectangle(Fill(0x1E, 0x3A, 0x8A), null, new Rect(1084, 204, 96, 34), 8, 8);
         Text(dc, "Alterar", 14, Semibold, Brushes.White, 1108, 211);

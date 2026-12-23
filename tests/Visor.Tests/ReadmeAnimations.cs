@@ -401,9 +401,9 @@ public partial class ReadmeImages
             Refresh();
         }
 
-        reel.Caption("Passe o mouse: o Visor reconhece botões, cartões e campos");
+        reel.Caption("Passe o mouse: o Visor reconhece cartões, botões e campos");
         reel.Frame(500);
-        reel.MoveTo(new Point(1164, 226), 760, Hover);
+        reel.MoveTo(new Point(1120, 300), 760, Hover);
         reel.Frame(900);
         reel.Caption("A roda do mouse passa para a área maior");
         reel.Frame(500);
