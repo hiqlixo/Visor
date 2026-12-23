@@ -17,6 +17,8 @@ on:
         type: boolean
         default: false
   push:
+    # Só branches: numa tag de versão não há onde gravar as imagens, e a execução falhava.
+    branches: ["**"]
     paths:
       - tests/Visor.Tests/ReadmeImages.cs
       - tests/Visor.Tests/ReadmeAnimations.cs

@@ -100,6 +100,9 @@ internal static class Theme
     /// <summary>Caixa de texto escura.</summary>
     public static Style Field => (Style)Resources["Field"];
 
+    /// <summary>No Tag de um campo (Field), deixa a borda vermelha, com ou sem o foco. A cor posta direto no BorderBrush some com o foco.</summary>
+    public const string FieldError = "erro";
+
     /// <summary>Põe os estilos escuros em <paramref name="element"/> e em tudo dentro dele.</summary>
     public static void Use(FrameworkElement element) => element.Resources.MergedDictionaries.Add(Resources);
 
@@ -625,6 +628,10 @@ internal static class Theme
                                 </Trigger>
                                 <Trigger Property="IsKeyboardFocused" Value="True">
                                     <Setter TargetName="Box" Property="BorderBrush" Value="@Accent@" />
+                                </Trigger>
+                                <!-- Depois do mouse e do foco, para valer sobre os dois. -->
+                                <Trigger Property="Tag" Value="erro">
+                                    <Setter TargetName="Box" Property="BorderBrush" Value="@Danger@" />
                                 </Trigger>
                                 <Trigger Property="IsEnabled" Value="False">
                                     <Setter Property="Opacity" Value="0.5" />

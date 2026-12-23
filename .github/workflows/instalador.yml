@@ -54,7 +54,7 @@ jobs:
           $notes = @"
           Visor $version para Windows 11 (64 bits). Instala só para o seu usuário, em %LOCALAPPDATA%\Programs\Visor, sem administrador e sem precisar instalar o .NET.
 
-          Como instalar e o que fazer se o Windows ou o antivírus reclamarem: veja "Baixar e instalar" no README.
+          Como instalar e o que fazer se o Windows ou o antivírus reclamarem: veja "Instalar" no README.
 
           O instalador não tem assinatura de código. O SmartScreen avisa ("Mais informações" → "Executar assim mesmo"), e com o Controle Inteligente de Aplicativos ligado o Windows bloqueia.
 
