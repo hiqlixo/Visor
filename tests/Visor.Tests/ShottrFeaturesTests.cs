@@ -1,4 +1,5 @@
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -390,6 +391,22 @@ public class ShottrFeaturesTests
                 var target = new RenderTargetBitmap((int)panel.ActualWidth + 20, (int)panel.ActualHeight + 20, 96, 96, PixelFormats.Pbgra32);
                 target.Render(panel);
                 SavePng(target, "editor-mais-cores.png");
+
+                // Um código que não existe não muda a cor e deixa o campo vermelho, mesmo com o foco nele; digitar tira o vermelho.
+                var field = window.HexBox;
+                var border = (Border)field.Template.FindName("Box", field);
+                field.Text = "azul";
+                Assert.NotEqual(Visor.Ui.Palette.Danger, ((SolidColorBrush)border.BorderBrush).Color);
+                window.UseTypedColor();
+                Assert.Equal(Visor.Ui.Palette.Danger, ((SolidColorBrush)border.BorderBrush).Color);
+                Assert.Equal(steelBlue, canvas.Color);
+                var borderTriggers = field.Template.Triggers.OfType<Trigger>()
+                    .Where(t => t.Setters.OfType<Setter>().Any(s => s.Property == Border.BorderBrushProperty));
+                Assert.Same(FrameworkElement.TagProperty, borderTriggers.Last().Property); // o último ganha do foco
+                field.Text = "#1E88E5";
+                Assert.NotEqual(Visor.Ui.Palette.Danger, ((SolidColorBrush)border.BorderBrush).Color);
+                window.UseTypedColor();
+                Assert.Equal(Color.FromRgb(0x1E, 0x88, 0xE5), canvas.Color);
             }
             finally
             {

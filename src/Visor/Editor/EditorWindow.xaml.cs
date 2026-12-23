@@ -1131,8 +1131,25 @@ internal partial class EditorWindow : Window
             return;
         _colorPanel ??= BuildColorPanel();
         _hexBox!.Text = Hex(CustomColor ?? _canvas.Color);
-        _hexBox.BorderBrush = Ui.Theme.LineStrong;
+        _hexBox.Tag = null;
         _colorPanel.IsOpen = true;
+    }
+
+    /// <summary>O campo do código da cor, para os testes.</summary>
+    internal TextBox HexBox => _hexBox!;
+
+    /// <summary>"Usar" ou Enter no código da cor. Código que não existe: o campo fica vermelho até a próxima letra.</summary>
+    internal void UseTypedColor()
+    {
+        if (ParseHex(_hexBox!.Text) is { } color)
+        {
+            _colorPanel!.IsOpen = false;
+            SetCustomColor(color);
+        }
+        else
+        {
+            _hexBox.Tag = Ui.Theme.FieldError;
+        }
     }
 
     internal bool ColorPanelOpen => _colorPanel?.IsOpen == true;
@@ -1200,25 +1217,14 @@ internal partial class EditorWindow : Window
         };
         row.Children.Add(_hexBox);
         content.Children.Add(row);
-        void Apply()
-        {
-            if (ParseHex(_hexBox.Text) is { } color)
-            {
-                popup.IsOpen = false;
-                SetCustomColor(color);
-            }
-            else
-            {
-                _hexBox.BorderBrush = Ui.Theme.Danger;
-            }
-        }
-        use.Click += (_, _) => Apply();
+        _hexBox.TextChanged += (_, _) => _hexBox.Tag = null;
+        use.Click += (_, _) => UseTypedColor();
         _hexBox.KeyDown += (_, e) =>
         {
             if (e.Key == Key.Enter)
             {
                 e.Handled = true;
-                Apply();
+                UseTypedColor();
             }
         };
 
