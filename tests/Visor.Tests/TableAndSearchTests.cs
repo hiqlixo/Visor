@@ -51,6 +51,22 @@ public class TableAndSearchTests
         Assert.Equal(["Madrid", "Royal Garden", "245"], table.Rows[2]);
     }
 
+    /// <summary>O OCR do Windows pula "€ 70", "€ 10" e "€ 5" sozinhos numa célula: ela é relida ao lado de uma palavra.</summary>
+    [Fact]
+    public async Task OcrReadsTheShortCellsItSkipped()
+    {
+        if (!TextRecognition.IsAvailable)
+            return;
+        string[][] rows = [["Item", "Per day", "Total"], ["Transport", "€ 70", "€ 350"], ["Museum", "€ 10", "€ 50"], ["Breakfast", "€ 5", "€ 25"], ["Souvenirs", "€ 60", "€ 300"], ["Hotel", "€ 80", "€ 400"]];
+        BitmapSource? image = null;
+        Sta.Run(() => image = TableImage(rows, [20, 220, 460]));
+        var table = await TextRecognition.RecognizeTableAsync(image!, OcrLanguage.English);
+        Assert.Equal((rows.Length, 3), (table.Rows.Count, table.Columns));
+        for (var r = 1; r < rows.Length; r++)
+            Assert.Equal(rows[r].Select(text => text.Replace(" ", "")), table.Rows[r].Select(text => text.Replace(" ", "")));
+        Assert.Equal(0, table.Unread);
+    }
+
     [Fact]
     public void TheEditorCopiesATable() => Sta.Run(() =>
     {

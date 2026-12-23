@@ -122,15 +122,20 @@ internal sealed class CellReader(byte[] bgra, int width, int height)
 
     /// <summary>
     /// Trocas comuns do OCR que duas leituras repetem: o "%" vira "96", o "€" some e o "0" vira "O". Numa coluna com um
-    /// desses símbolos o texto tem de trazer um, e numa coluna sem letra nenhuma ele não pode ter letras.
+    /// desses símbolos o texto tem de trazer um; numa em que outro número também termina em "96", nenhum dos dois
+    /// merece confiança; e numa sem letra nenhuma ele não pode ter letras.
     /// </summary>
     private static bool Fits(string text, IReadOnlyCollection<string> column)
     {
         var symbols = column.SelectMany(c => c).Where(Symbols.Contains).ToHashSet();
         if (symbols.Count > 0 && !text.Any(symbols.Contains))
             return false;
+        if (LikePercent(text) && column.Any(LikePercent))
+            return false;
         return column.Count == 0 || !text.Any(char.IsLetter) || column.Any(c => c.Any(char.IsLetter));
     }
+
+    private static bool LikePercent(string text) => text.Length > 2 && text.EndsWith("96", StringComparison.Ordinal) && text.All(char.IsDigit);
 
     private static string Plain(string text) => string.Concat(text.Where(c => !char.IsWhiteSpace(c)));
 
