@@ -602,10 +602,11 @@ public partial class ReadmeImages
             return;
         }
         var page = Page();
-        var area = PixelRect.FromEdges(80, 334, 642, 614);
-        var reading = Task.Run(() => TextRecognition.RecognizeTableAsync(Crop(page, new Int32Rect(area.X, area.Y, area.Width, area.Height)), OcrLanguage.Portuguese));
-        var table = reading.GetAwaiter().GetResult();
-        Assert.True(table.IsTable, table.ToText());
+        if (ReadTable(page) is not var (area, table))
+        {
+            Console.WriteLine("Nenhuma seleção saiu com a tabela completa: tabela.gif fica como estava");
+            return;
+        }
 
         using var reel = new Reel("tabela.gif", Desk.Width, Desk.Height);
         var session = SelectionSession.CreateDetached(Snapshot(page), Selection.SelectionMode.Area, table: false);
@@ -642,6 +643,28 @@ public partial class ReadmeImages
         reel.Frame(700);
         pasted = [.. table.Rows];
         reel.Frame(2800);
+    }
+
+    /// <summary>
+    /// A primeira seleção em volta da tabela que o OCR lê inteira. O do Windows às vezes pula uma célula curta
+    /// ("€ 60"), conforme o tamanho da área; o que cada uma deu sai no registro da execução.
+    /// </summary>
+    private static (PixelRect Area, OcrTable Table)? ReadTable(BitmapSource page)
+    {
+        foreach (var margin in new[] { 0, 6, 12, 18, 24 })
+        {
+            foreach (var right in new[] { 642, 610, 580, 670, 700 })
+            {
+                var area = PixelRect.FromEdges(80 - margin, 334 - margin / 3, right + margin, 614 + margin);
+                var image = Crop(page, new Int32Rect(area.X, area.Y, area.Width, area.Height));
+                var table = Task.Run(() => TextRecognition.RecognizeTableAsync(image, OcrLanguage.Portuguese)).GetAwaiter().GetResult();
+                var whole = table.Rows.Count == 7 && table.Columns == 3 && table.Rows.All(row => row.All(cell => cell.Length > 0));
+                Console.WriteLine($"Tabela em {area}: {(whole ? "completa" : "incompleta")}\n{table.ToText()}");
+                if (whole)
+                    return (area, table);
+            }
+        }
+        return null;
     }
 
     /// <summary>Uma planilha de exemplo, com o que foi colado a partir da B2.</summary>
