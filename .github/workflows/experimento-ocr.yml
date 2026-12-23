@@ -25,10 +25,3 @@ jobs:
           chcp 65001
           [Console]::OutputEncoding = [Text.Encoding]::UTF8
           dotnet test Visor.slnx --filter "FullyQualifiedName~OcrExperiment" --logger "console;verbosity=normal"
-          Copy-Item (Join-Path $env:TEMP 'ocr') ocr -Recurse
-      - uses: actions/upload-artifact@v6
-        if: always()
-        with:
-          name: ocr-${{ matrix.idioma }}
-          path: ocr
-          retention-days: 3

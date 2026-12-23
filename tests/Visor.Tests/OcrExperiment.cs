@@ -153,75 +153,45 @@ public class OcrExperiment
     }
 
     [Fact]
-    public void Compare() => Sta.Run(() =>
+    public void Product() => Sta.Run(() =>
     {
-        Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "ocr"));
-        foreach (var language in OcrEngine.AvailableRecognizerLanguages)
+        foreach (var language in new[] { Visor.Recognition.OcrLanguage.English, Visor.Recognition.OcrLanguage.Portuguese })
         {
-            var engine = OcrEngine.TryCreateFromLanguage(language);
-            var random = new Random(42);
-            using var output = new StreamWriter(Path.Combine(Path.GetTempPath(), "ocr", language.LanguageTag + ".jsonl"));
+            var random = new Random(4242);
+            int right = 0, wrong = 0, empty = 0, noted = 0, shape = 0, before = 0;
+            var clock = new System.Diagnostics.Stopwatch();
+            var examples = new List<string>();
+            var engine = OcrEngine.AvailableRecognizerLanguages.FirstOrDefault(l => l.LanguageTag.StartsWith(language == Visor.Recognition.OcrLanguage.English ? "en" : "pt", StringComparison.OrdinalIgnoreCase));
+            if (engine is null)
+                continue;
             for (var t = 0; t < 150; t++)
             {
                 var sample = Make(random, t);
-                var words = Read(engine, sample.Image, 2);
-                Dictionary<double, List<(string, Rect)>> full = [];
-                Rect Area(int r, int c)
+                var basic = Visor.Recognition.TableLayout.Build(Read(OcrEngine.TryCreateFromLanguage(engine), sample.Image, 2).Select(w => new Visor.Recognition.OcrWordBox(w.Text, w.Box)));
+                clock.Start();
+                var table = Task.Run(() => Visor.Recognition.TextRecognition.RecognizeTableAsync(sample.Image, language)).GetAwaiter().GetResult();
+                clock.Stop();
+                noted += table.Unread;
+                if (table.Rows.Count != sample.Cells.Length || table.Columns != 4 || basic.Rows.Count != table.Rows.Count || basic.Columns != 4)
                 {
-                    var area = new Rect(sample.Columns[c] - 10, r * sample.RowHeight, sample.Columns[c + 1] - sample.Columns[c], sample.RowHeight);
-                    if (area.Right > 600)
-                        area.Width = 600 - area.X;
-                    return area;
+                    shape++;
+                    continue;
                 }
-                var read = sample.Cells.Select((row, r) => row.Select((_, c) => In(words, Area(r, c))).ToArray()).ToArray();
-                var cells = new List<object>();
-                for (var r = 0; r < sample.Cells.Length; r++)
+                for (var r = 0; r < table.Rows.Count; r++)
                     for (var c = 0; c < 4; c++)
                     {
-                        if (read[r][c].Length > 0)
+                        if (basic.Rows[r][c].Length > 0)
                             continue;
-                        var area = Area(r, c);
-                        var got = new Dictionary<string, string>();
-                        foreach (var scale in new[] { 1, 1.25, 1.5, 1.75, 2.25, 3 })
-                        {
-                            if (!full.TryGetValue(scale, out var again))
-                                full[scale] = again = Read(engine, sample.Image, scale);
-                            got[$"inteira x{scale}"] = In(again, area);
-                        }
-                        Rect Tight(int column)
-                        {
-                            var ink = Ink(sample.Image, Area(r, column), sample.Back);
-                            if (ink.IsEmpty)
-                                return ink;
-                            ink.Inflate(1, 1);
-                            ink.Intersect(new Rect(0, 0, 600, sample.Image.PixelHeight));
-                            return ink;
-                        }
-                        var ink = Tight(c);
-                        if (ink.IsEmpty)
-                            continue;
-                        var word = Math.Round(ink.Height * 0.7);
-                        var margin = Math.Round(ink.Height);
-                        var lines = new Dictionary<string, List<Rect>>
-                        {
-                            ["linha junta"] = [.. Enumerable.Range(0, 4).Where(k => k != c).Append(c).Select(Tight).Where(k => !k.IsEmpty)],
-                            ["item e celula"] = [Tight(0), ink],
-                            ["item item celula"] = [Tight(0), Tight(0), ink],
-                            ["seis vezes"] = [ink, ink, ink, ink, ink, ink],
-                        };
-                        foreach (var (name, parts) in lines)
-                            foreach (var invert in new[] { false, true })
-                                foreach (var scale in new[] { 1, 1.5, 2, 3 })
-                                {
-                                    var (image, last) = Line(sample.Image, parts, sample.Back, word, margin, invert);
-                                    var again = Read(engine, image, scale);
-                                    last.Inflate(word / 2, 0);
-                                    got[$"{name}{(invert ? " invertida" : "")} x{scale}"] = In(again, last);
-                                }
-                        cells.Add(new { r, c, truth = sample.Cells[r][c], got });
+                        before++;
+                        var got = table.Rows[r][c];
+                        if (got.Length == 0) { empty++; examples.Add($"vazia: {sample.Cells[r][c]} ({sample.Name})"); }
+                        else if (Plain(got) == Plain(sample.Cells[r][c])) right++;
+                        else { wrong++; examples.Insert(0, $"trocada: {sample.Cells[r][c]} -> {got} ({sample.Name})"); }
                     }
-                output.WriteLine(System.Text.Json.JsonSerializer.Serialize(new { sample.Name, sample.Cells, read, missed = cells }));
             }
+            Console.WriteLine($"=== {language}: puladas {before}, recuperadas {right}, trocadas {wrong}, vazias {empty}, avisadas {noted}, tabelas de outro formato {shape}, {clock.ElapsedMilliseconds / 150} ms por tabela");
+            foreach (var example in examples.Take(40))
+                Console.WriteLine("  " + example);
         }
     });
 

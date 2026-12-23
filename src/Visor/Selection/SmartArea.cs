@@ -26,6 +26,7 @@ internal sealed class SmartArea
 
     private const int MinWidth = 16;  // menores que isso (um ícone de 12 px, uma letra) não valem a pena
     private const int MinHeight = 12;
+    private const int BoxSide = 28;   // o lado maior de uma caixa dentro de outra; o vão de um "O" de título não chega
     private const int PanelSide = 64; // daqui para cima, uma área vazada pode ser um painel; uma letra não chega
     private const int Neighborhood = 5; // raio do quadrado em volta do mouse que decide a cor de partida
     private const int Gap = 2;          // distância, por fora da caixa, onde se procura a cor da seguinte
@@ -120,6 +121,9 @@ internal sealed class SmartArea
     /// </summary>
     private bool LooksLikeBox(PixelRect rect, PixelRect within)
     {
+        if (Math.Max(rect.Width, rect.Height) < BoxSide)
+            return false;
+
         bool Filled(int x, int y) => _stamp[(y - within.Y) * within.Width + x - within.X] == _generation;
 
         int count = 0, top = 0, bottom = 0, left = 0, right = 0;

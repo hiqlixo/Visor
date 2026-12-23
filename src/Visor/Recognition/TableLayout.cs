@@ -12,6 +12,17 @@ internal readonly record struct OcrWordBox(string Text, Rect Box);
 /// </summary>
 internal sealed record OcrTable(IReadOnlyList<string[]> Rows)
 {
+    /// <summary>As células que têm alguma coisa desenhada e ficaram vazias, porque o OCR não leu com segurança.</summary>
+    public int Unread { get; init; }
+
+    /// <summary>O aviso para a pessoa conferir, ou null se todas foram lidas.</summary>
+    public string? UnreadNote => Unread switch
+    {
+        0 => null,
+        1 => "1 célula ficou vazia porque não deu para ler: confira.",
+        _ => $"{Unread} células ficaram vazias porque não deu para ler: confira.",
+    };
+
     public int Columns => Rows.Count == 0 ? 0 : Rows[0].Length;
 
     /// <summary>Com uma coluna ou uma linha só, não há o que alinhar: é texto comum.</summary>
@@ -51,6 +62,47 @@ internal sealed record OcrTable(IReadOnlyList<string[]> Rows)
     }
 }
 
+/// <summary>Uma célula vazia da tabela e a área em que o texto dela estaria.</summary>
+internal readonly record struct EmptyCell(int Row, int Column, Rect Area);
+
+/// <summary>
+/// A tabela e onde ficou o texto de cada célula (<see cref="Rect.Empty"/> nas vazias), a faixa de cada linha, as
+/// colunas e a altura da letra.
+/// </summary>
+internal sealed record TableGrid(OcrTable Table, IReadOnlyList<Rect[]> Boxes, IReadOnlyList<(double Top, double Bottom)> Lines, IReadOnlyList<(double Left, double Right)> Columns, double Letter)
+{
+    /// <summary>As células vazias, numa imagem de <paramref name="width"/> pixels de largura.</summary>
+    public IEnumerable<EmptyCell> Empty(double width)
+    {
+        for (var r = 0; r < Boxes.Count; r++)
+        {
+            // Um pouco acima e abaixo da linha (acentos, vírgulas), sem entrar nas vizinhas.
+            var top = Lines[r].Top - Letter * 0.35;
+            var bottom = Lines[r].Bottom + Letter * 0.35;
+            if (r > 0)
+                top = Math.Max(top, (Lines[r - 1].Bottom + Lines[r].Top) / 2);
+            if (r < Boxes.Count - 1)
+                bottom = Math.Min(bottom, (Lines[r].Bottom + Lines[r + 1].Top) / 2);
+            for (var c = 0; c < Columns.Count; c++)
+            {
+                if (!Boxes[r][c].IsEmpty)
+                    continue;
+                // Até o meio do caminho para as colunas ao lado, ou até o texto delas: um título passa por cima de várias.
+                var left = c == 0 ? 0 : (Columns[c - 1].Right + Columns[c].Left) / 2;
+                var right = c == Columns.Count - 1 ? width : (Columns[c].Right + Columns[c + 1].Left) / 2;
+                var before = Boxes[r].Take(c).Where(b => !b.IsEmpty).Select(b => b.Right + Letter * 0.3).ToList();
+                var after = Boxes[r].Skip(c + 1).Where(b => !b.IsEmpty).Select(b => b.Left - Letter * 0.3).ToList();
+                if (before.Count > 0)
+                    left = c > 0 && !Boxes[r][c - 1].IsEmpty ? before.Max() : Math.Max(left, before.Max());
+                if (after.Count > 0)
+                    right = c < Columns.Count - 1 && !Boxes[r][c + 1].IsEmpty ? after.Min() : Math.Min(right, after.Min());
+                if (right - left > 2 && bottom - top > 2)
+                    yield return new EmptyCell(r, c, new Rect(left, top, right - left, bottom - top));
+            }
+        }
+    }
+}
+
 /// <summary>
 /// Monta uma tabela com as palavras do OCR, só pela posição delas (as linhas desenhadas da grade não são lidas):
 /// palavras na mesma altura são uma linha, um espaço maior que a altura da letra separa duas células, e as células
@@ -60,39 +112,50 @@ internal static class TableLayout
 {
     private const double CellGap = 1.0; // em alturas de letra; o espaço entre palavras fica perto de 0,4
 
-    private sealed class Cell(double left, double right, string text)
+    private sealed class Cell(Rect box, string text)
     {
-        public double Left { get; } = left;
-        public double Right { get; set; } = right;
+        public Rect Box { get; set; } = box;
+        public double Left => Box.Left;
+        public double Right => Box.Right;
         public string Text { get; set; } = text;
 
         public double Overlap(double left, double right) => Math.Min(Right, right) - Math.Max(Left, left);
     }
 
-    public static OcrTable Build(IEnumerable<OcrWordBox> read)
+    public static OcrTable Build(IEnumerable<OcrWordBox> read) => Arrange(read).Table;
+
+    /// <summary>A tabela de <see cref="Build"/> e onde cada célula está na imagem.</summary>
+    public static TableGrid Arrange(IEnumerable<OcrWordBox> read)
     {
         // A grade às vezes é lida como uma barra solta.
         var words = read.Where(w => w.Box.Width > 0 && w.Box.Height > 0 && w.Text.Trim() is not ("" or "|" or "│" or "¦")).ToList();
         if (words.Count == 0)
-            return new OcrTable([]);
+            return new TableGrid(new OcrTable([]), [], [], [], 0);
         var heights = words.Select(w => w.Box.Height).Order().ToArray();
         var height = heights[heights.Length / 2];
-        var rows = Rows(words, height).Select(row => Cells(row, height)).ToList();
+        var lines = Rows(words, height);
+        var rows = lines.Select(row => Cells(row, height)).ToList();
         var columns = Columns(rows, height * 0.25);
 
         var table = new List<string[]>();
+        var boxes = new List<Rect[]>();
         foreach (var row in rows)
         {
+            var places = new Rect[columns.Count];
+            Array.Fill(places, Rect.Empty);
             var line = new string[columns.Count];
             Array.Fill(line, "");
             foreach (var cell in row)
             {
                 var column = ColumnOf(cell, columns);
                 line[column] = line[column].Length == 0 ? cell.Text : line[column] + " " + cell.Text;
+                places[column] = Rect.Union(places[column], cell.Box);
             }
             table.Add(line);
+            boxes.Add(places);
         }
-        return new OcrTable(table);
+        var bands = lines.Select(row => (row.Min(w => w.Box.Top), row.Max(w => w.Box.Bottom))).ToList();
+        return new TableGrid(new OcrTable(table), boxes, bands, columns, height);
     }
 
     /// <summary>As palavras de cada linha: o meio de uma palavra fica perto do meio das que já estão nela.</summary>
@@ -125,11 +188,11 @@ internal static class TableLayout
             if (cells.Count > 0 && word.Box.Left - cells[^1].Right < height * CellGap)
             {
                 cells[^1].Text += " " + word.Text.Trim();
-                cells[^1].Right = Math.Max(cells[^1].Right, word.Box.Right);
+                cells[^1].Box = Rect.Union(cells[^1].Box, word.Box);
             }
             else
             {
-                cells.Add(new Cell(word.Box.Left, word.Box.Right, word.Text.Trim()));
+                cells.Add(new Cell(word.Box, word.Text.Trim()));
             }
         }
         return cells;

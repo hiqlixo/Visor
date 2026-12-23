@@ -2959,7 +2959,7 @@ internal partial class EditorWindow : Window
             return;
         }
         ShowStatus("Tabela copiada para a área de transferência");
-        ShowHint($"Tabela copiada: {table.Rows.Count} linhas × {table.Columns} colunas  ·  cole no Excel, no Word ou no e-mail");
+        ShowHint($"Tabela copiada: {table.Rows.Count} linhas × {table.Columns} colunas  ·  {table.UnreadNote ?? "cole no Excel, no Word ou no e-mail"}");
     }
 
     /// <param name="hint">O aviso depois de copiar; sem ele, o começo do texto.</param>

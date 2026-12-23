@@ -375,7 +375,7 @@ internal sealed class CaptureController(AppSettings settings, AppState state, Tr
     private async Task CopyTableAsync(BitmapSource image, Stopwatch clock)
     {
         var table = await TextRecognition.RecognizeTableAsync(image, Settings.OcrDictionary());
-        Log.Info($"OCR em tabela de {image.PixelWidth}x{image.PixelHeight}: {table.Rows.Count} linhas × {table.Columns} colunas em {clock.ElapsedMilliseconds} ms");
+        Log.Info($"OCR em tabela de {image.PixelWidth}x{image.PixelHeight}: {table.Rows.Count} linhas × {table.Columns} colunas ({table.Unread} células sem leitura) em {clock.ElapsedMilliseconds} ms");
         if (table.Rows.Count == 0)
         {
             tray.ShowInfo("Nenhum texto encontrado", "Tente uma área maior ou com mais contraste.");
@@ -384,7 +384,7 @@ internal sealed class CaptureController(AppSettings settings, AppState state, Tr
         if (table.IsTable ? !ClipboardText.Copy(table) : !ClipboardText.Copy(table.ToText()))
             return;
         if (table.IsTable)
-            tray.ShowInfo("Tabela copiada", $"{table.Rows.Count} linhas × {table.Columns} colunas. Cole no Excel, no Word ou no e-mail.");
+            tray.ShowInfo("Tabela copiada", $"{table.Rows.Count} linhas × {table.Columns} colunas. {table.UnreadNote ?? "Cole no Excel, no Word ou no e-mail."}");
         else
             tray.ShowInfo("Copiado como texto", "Não achei colunas nessa área.");
     }
