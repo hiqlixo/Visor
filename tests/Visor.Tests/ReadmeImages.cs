@@ -446,7 +446,10 @@ public partial class ReadmeImages
         }
 
         // 10/03/2027 é uma quarta-feira: cinco noites, de quarta a segunda de manhã.
-        dc.DrawRoundedRectangle(Fill(0xF8, 0xFA, 0xFC), new Pen(Fill(0xE2, 0xE8, 0xF0), 1), new Rect(760, 188, 440, 210), 12, 12);
+        // O cartão e o botão destoam do fundo o bastante para a seleção reconhecer os dois (SmartArea.Tolerance).
+        dc.DrawRoundedRectangle(Fill(0xE8, 0xED, 0xFB), null, new Rect(760, 188, 440, 210), 12, 12);
+        dc.DrawRoundedRectangle(Fill(0x1E, 0x3A, 0x8A), null, new Rect(1084, 204, 96, 34), 8, 8);
+        Text(dc, "Alterar", 14, Semibold, Brushes.White, 1108, 211);
         Text(dc, "Reserva do hotel", 16, Semibold, Fill(0x11, 0x18, 0x27), 784, 206);
         Text(dc, "Hóspede: Marina Duarte Alves", 15, Regular, Fill(0x37, 0x41, 0x51), 784, 246);
         Text(dc, "Código da reserva: 4F7K-2291", 15, Regular, Fill(0x37, 0x41, 0x51), 784, 278);

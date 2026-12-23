@@ -241,10 +241,12 @@ public partial class ReadmeImages
         {
             reel.MoveTo(At(at), 400);
             window.Surface.PointerDown(at);
-            EditorWindowTests.Pump();
+            Refresh();
+            reel.MoveTo(At(at) + new Vector(-36, 30), 160); // o ponteiro sai de cima do texto
             for (var i = 1; i <= words.Length; i++)
             {
                 window.ActiveTextBox!.Text = words[..i];
+                window.ActiveTextBox.CaretIndex = i;
                 Refresh();
                 reel.Frame(60);
             }
@@ -328,7 +330,7 @@ public partial class ReadmeImages
             actor.Press(Key.A);
             reel.Caption("Seta", "A");
             reel.Frame(500);
-            actor.Drag(On(500, 670), On(420, 544), 440);
+            actor.Drag(On(500, 670), On(398, 520), 440); // a ponta nos € 95 da hospedagem
             reel.Caption("Texto", "T");
             actor.Press(Key.T);
             window.SetTextStyle(look: TextLook.Box);
@@ -399,20 +401,15 @@ public partial class ReadmeImages
             Refresh();
         }
 
-        reel.Caption("Passe o mouse: o Visor reconhece cartões, botões e campos");
+        reel.Caption("Passe o mouse: o Visor reconhece botões, cartões e campos");
         reel.Frame(500);
-        reel.MoveTo(new Point(1120, 226), 760, Hover);
-        reel.Frame(900);
-        reel.MoveTo(new Point(300, 354), 760, Hover);
+        reel.MoveTo(new Point(1164, 226), 760, Hover);
         reel.Frame(900);
         reel.Caption("A roda do mouse passa para a área maior");
         reel.Frame(500);
         overlay.ChangeLevel(1);
         Refresh();
-        reel.Frame(900);
-        overlay.ChangeLevel(-1);
-        Refresh();
-        reel.Frame(400);
+        reel.Frame(1200);
 
         reel.Caption("Segurado, amplia a tela 10× para acertar o pixel", "Z");
         reel.MoveTo(new Point(84, 338), 520, Hover);
@@ -883,6 +880,8 @@ public partial class ReadmeImages
                 Refresh();
                 reel.Frame();
             }
+            // Pela barra, como no clique: a bolinha escolhida aparece marcada.
+            void Pick(int color) => window.Swatches.Children.OfType<System.Windows.Controls.RadioButton>().ElementAt(color).IsChecked = true;
             static Func<double, Point> Line(Point from, Point to) => t => from + (to - from) * Reel.Ease(t);
 
             reel.Pointer = new Point(700, 480);
@@ -893,13 +892,14 @@ public partial class ReadmeImages
             reel.Frame(900);
             board.ClearSelection();
             window.SetTool(BoardTool.Arrow);
-            window.SetColor(BoardWindow.Palette[1]);
+            Pick(1);
             reel.Caption("As mesmas ferramentas do editor", "A");
             Refresh();
             Drag(Line(new Point(960, 560), new Point(1110, 430)), 12);
             reel.Caption("Notas para o que falta decidir", "N");
+            board.ClearSelection(); // a seta desenhada fica selecionada, e a cor seguinte valeria para ela
             window.SetTool(BoardTool.Note);
-            window.SetColor(BoardWindow.Palette[0]);
+            Pick(0); // com o preto de fábrica, a nota sai amarela
             Refresh();
             var note = new Point(840, 580);
             reel.MoveTo(note + offset, 440);
@@ -907,10 +907,12 @@ public partial class ReadmeImages
             board.PointerUp(note);
             Refresh();
             reel.Click();
+            reel.MoveTo(note + offset + new Vector(130, 112), 240);
             const string words = "Comprar a passagem em março";
             for (var i = 2; i <= words.Length + 1; i += 2)
             {
                 window.TypingBox!.Text = words[..Math.Min(i, words.Length)];
+                window.TypingBox.CaretIndex = window.TypingBox.Text.Length;
                 Refresh();
                 reel.Frame(60);
             }
@@ -919,7 +921,7 @@ public partial class ReadmeImages
             Refresh();
             reel.Caption("Caneta", "D");
             window.SetTool(BoardTool.Pen);
-            window.SetColor(BoardWindow.Palette[5]);
+            Pick(5);
             Refresh();
             Drag(t => new Point(62 + 330 * t, 108 + 5 * Math.Sin(t * 12)), 14);
             reel.Caption("Tudo se move, e o quadro grava sozinho", "V");
