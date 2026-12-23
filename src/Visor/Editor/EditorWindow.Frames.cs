@@ -115,7 +115,7 @@ internal partial class EditorWindow
         _spanOptions.Children.Add(Bar(new TextBlock { Text = "Até aqui" }, "Do primeiro quadro até este", () => SetAnnotationFrames(SpanChoice.UntilHere)));
         _onlyHere = new ToggleButton
         {
-            Content = new TextBlock { Text = "Novas só neste quadro", Margin = new Thickness(8, 0, 8, 0) },
+            Content = new TextBlock { Text = "Novas só neste quadro", Foreground = Brushes.White, Margin = new Thickness(8, 0, 8, 0) },
             Style = (Style)FindResource("ToggleTool"),
             Width = double.NaN,
             Height = 28,

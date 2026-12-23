@@ -254,7 +254,7 @@ internal sealed class SettingsWindow : DarkDialog
             MakeChoice([.. FadeSeconds.Select(f => f == 0 ? "Não" : $"{f} s")], Nearest(FadeSeconds, settings.LiveDrawFade),
                 i => Change(s => s.LiveDrawFade = FadeSeconds[i]))));
 
-        AddPage("Atalhos", '\uE765');
+        AddPage("Atalhos", '\uEDA7');
         _page.Children.Add(BuildHotkeys());
         _hotkeyNote = new TextBlock
         {
@@ -646,7 +646,7 @@ internal sealed class SettingsWindow : DarkDialog
                 Text = title,
                 FontSize = 13.5,
                 FontWeight = FontWeights.SemiBold,
-                Margin = new Thickness(2, _page.Children.Count == 1 ? 0 : 24, 0, 8),
+                Margin = new Thickness(0, _page.Children.Count == 1 ? 0 : 24, 0, 8),
             });
         }
         _group = new StackPanel();

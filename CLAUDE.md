@@ -257,5 +257,5 @@ Versão 2.14.0 desde 23/12/2026, com o visual novo (seção 42); 2.13.0 na mesma
    - Três jeitos de usar: `Theme.X` (pincel) no código; `{x:Static ui:Theme.X}` nos XAML compilados (editor, quadro, miniatura); `@Nome@` nos XAML lidos pelo `Theme.Parse`.
    - Peças comuns no `Theme`: `Button`, `Choice` (dentro do `Ui\ChoicePanel`, o trilho arredondado das opções lado a lado), `Switch` e `LabeledSwitch` (a bolinha desliza em 120 ms), `NavItem` e `NavChoice` (laterais), `Field`. O contorno de foco só aparece pelo Tab. `DarkDialog.MarkDestructive` deixa vermelho o botão que apaga ou substitui. `DarkDialog.CaptionColor` é a cor da barra de título: a do que vem logo embaixo dela.
    - Configurações: as seções ficam na lateral (`SettingsWindow.AddPage`, `AddGroup`, `AddRow`); todas as páginas existem o tempo todo e só uma aparece (`ShowPage`), então os testes acham os controles de qualquer uma.
-   - Capturas recentes: `ShowPicture` enche a miniatura com as imagens de proporção entre 1,15 e 2 (perdem um pouco das beiradas) e mostra inteiras as outras.
+   - Capturas recentes: `ShowPicture` enche a miniatura com as imagens de proporção entre 1,15 e 2 (o que sobra sai da direita e de baixo) e mostra inteiras as outras.
    - As medidas dos botões das barras do editor e do quadro não mudaram: a conta do que cabe (`UpdateCompactBar`) depende delas.

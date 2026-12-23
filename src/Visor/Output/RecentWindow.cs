@@ -97,7 +97,8 @@ internal sealed class RecentWindow : DarkDialog
         DockPanel.SetDock(clearButton, Dock.Right);
         header.Children.Add(clearButton);
         // A lista de uma busca não é "a lista": limpar ou mandar tudo para a Lixeira no meio dela enganaria.
-        _search = new TextBox { Style = Theme.Field, Width = 210, Padding = new Thickness(28, 5, 8, 5), ToolTip = "Procura na pasta inteira, pelo nome, pela data (21/12, dezembro) e pelo texto das imagens, se a opção estiver ligada (Ctrl+F)" };
+        // O campo aplica a folga duas vezes (o modelo e o próprio TextBox): 14 deixa o texto digitado onde estava o "Procurar".
+        _search = new TextBox { Style = Theme.Field, Width = 210, Padding = new Thickness(14, 3, 5, 3), ToolTip = "Procura na pasta inteira, pelo nome, pela data (21/12, dezembro) e pelo texto das imagens, se a opção estiver ligada (Ctrl+F)" };
         _searchPrompt = new TextBlock { Text = "Procurar", Foreground = Theme.Dim, FontSize = 12.5, IsHitTestVisible = false, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(31, 0, 0, 0) };
         var searchBox = new Grid { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) };
         searchBox.Children.Add(_search);
@@ -420,10 +421,12 @@ internal sealed class RecentWindow : DarkDialog
             list.Children.Add(SideButton(command, command.Label, command.Glyph));
 
         var settings = SideButton(MenuCommands.Settings, MenuCommands.Settings.Label, MenuCommands.Settings.Glyph);
-        settings.Margin = new Thickness(10, 4, 10, 10);
+        settings.Margin = new Thickness(10, 6, 10, 8);
+        // A linha separa as Configurações da lista que rola por trás dela numa janela baixa.
+        var footer = new Border { BorderBrush = Theme.Line, BorderThickness = new Thickness(0, 1, 0, 0), Child = settings };
         var panel = new DockPanel();
-        DockPanel.SetDock(settings, Dock.Bottom);
-        panel.Children.Add(settings);
+        DockPanel.SetDock(footer, Dock.Bottom);
+        panel.Children.Add(footer);
         panel.Children.Add(new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = false, Content = list });
         return new Border
         {
@@ -597,7 +600,7 @@ internal sealed class RecentWindow : DarkDialog
                     Text = DayTitle(day.Value),
                     FontSize = 13.5,
                     FontWeight = FontWeights.SemiBold,
-                    Margin = new Thickness(2, _days.Children.Count == 0 ? 6 : 16, 0, 10),
+                    Margin = new Thickness(0, _days.Children.Count == 0 ? 6 : 16, 0, 10),
                 });
                 row = new WrapPanel();
                 _days.Children.Add(row);
@@ -746,6 +749,8 @@ internal sealed class RecentWindow : DarkDialog
         var fills = ratio is > 1.15 and < 2 && thumb.PixelWidth >= TileWidth && thumb.PixelHeight >= PictureHeight;
         picture.Stretch = fills ? Stretch.UniformToFill : Stretch.Uniform;
         picture.StretchDirection = fills ? StretchDirection.Both : StretchDirection.DownOnly;
+        // O que sobra sai da direita e de baixo: o começo das linhas e o título da janela ficam à vista.
+        picture.HorizontalAlignment = fills ? HorizontalAlignment.Left : HorizontalAlignment.Center;
         picture.VerticalAlignment = fills ? VerticalAlignment.Top : VerticalAlignment.Center;
         picture.Margin = new Thickness(fills ? 0 : 8);
     }

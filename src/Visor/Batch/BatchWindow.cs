@@ -73,7 +73,7 @@ internal sealed class BatchWindow : DarkDialog
         ResizeMode = ResizeMode.CanResize;
         ShowInTaskbar = true;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
-        Width = 920;
+        Width = 940;
         Height = 640;
         MinWidth = 780;
         MinHeight = 520;
@@ -83,9 +83,8 @@ internal sealed class BatchWindow : DarkDialog
         _list = new ListBox
         {
             SelectionMode = SelectionMode.Extended,
-            Background = ListBackground,
-            BorderBrush = Line,
-            BorderThickness = new Thickness(1),
+            Background = Brushes.Transparent,
+            BorderThickness = new Thickness(0),
             Foreground = Brushes.White,
             Padding = new Thickness(4),
         };
@@ -106,7 +105,14 @@ internal sealed class BatchWindow : DarkDialog
             VerticalAlignment = VerticalAlignment.Center,
             IsHitTestVisible = false,
         };
-        var listArea = new Grid { Children = { _list, _empty } };
+        var listArea = new Border
+        {
+            Background = ListBackground,
+            BorderBrush = Line,
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(9),
+            Child = new Grid { Children = { _list, _empty } },
+        };
 
         var add = MakeButton("Adicionar…", AskFiles, accent: false);
         var remove = MakeButton("Remover", RemoveSelected, accent: false);
@@ -124,7 +130,7 @@ internal sealed class BatchWindow : DarkDialog
         _toolbar = new WrapPanel { Margin = new Thickness(0, 10, 0, 0) };
         foreach (var button in new[] { add, remove, up, down })
             AddSpaced(_toolbar, button);
-        _toolbar.Children.Add(new TextBlock { Text = "Ordenar:", Foreground = Dim, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 6, 0) });
+        _toolbar.Children.Add(new TextBlock { Text = "Ordenar:", Foreground = Dim, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 6, 0) });
         foreach (var button in new[] { byName, byDate, clear })
             AddSpaced(_toolbar, button);
         _summary = new TextBlock { Foreground = Dim, FontSize = 11.5, Margin = new Thickness(2, 0, 0, 8) };
@@ -142,6 +148,7 @@ internal sealed class BatchWindow : DarkDialog
         _convertQuality = MakeQuality(85, out var convertQualityRow);
         _removeLocation = MakeToggle("Remover localização", "As cópias em JPEG saem sem o lugar onde a foto foi tirada", () => { });
         _removeLocation.IsChecked = true;
+        _removeLocation.Margin = new Thickness(0, 14, 0, 0);
         _folderText = new TextBlock { Foreground = Brushes.White, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
         var changeFolder = MakeButton("Mudar…", AskFolder, accent: false);
         changeFolder.Margin = new Thickness(8, 0, 0, 0);
@@ -162,7 +169,7 @@ internal sealed class BatchWindow : DarkDialog
                 Header("Reduzir (lado maior, em pixels)"),
                 MakeChoice(SideLabels, 0, i => _convertSide = Sides[i]),
                 convertQualityRow,
-                Spaced(_removeLocation, 14),
+                _removeLocation,
                 Header("Salvar em"),
                 folderRow,
                 Note("As originais não mudam. Se já houver um arquivo com o mesmo nome, a cópia ganha (2), (3)…"),
@@ -919,13 +926,6 @@ internal sealed class BatchWindow : DarkDialog
 
     private static TextBlock Note(string text) =>
         new() { Text = text, Foreground = Dim, FontSize = 11.5, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 14, 0, 0) };
-
-    private static FrameworkElement Spaced(FrameworkElement element, double top)
-    {
-        element.Margin = new Thickness(0, top, 0, 0);
-        element.HorizontalAlignment = HorizontalAlignment.Left;
-        return element;
-    }
 
     private static void AddSpaced(Panel panel, FrameworkElement element)
     {

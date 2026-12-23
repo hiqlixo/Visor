@@ -30,7 +30,7 @@ internal partial class EditorWindow : Window
     private static Dictionary<string, string> _toolMap = EditorShortcuts.Map(_toolShortcuts);
 
     /// <summary>
-    /// As teclas das ferramentas (configurações → "Teclas das ferramentas do editor"); o App põe as do settings.json.
+    /// As teclas das ferramentas (configurações → "Teclas do editor"); o App põe as do settings.json.
     /// Valem para os editores abertos a partir da próxima tecla; as dicas dos botões, nos que abrirem depois.
     /// </summary>
     internal static Dictionary<string, string[]> ToolShortcuts
