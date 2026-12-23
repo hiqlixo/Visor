@@ -1,10 +1,17 @@
 # Gera o instalador numa máquina Windows do GitHub e publica a versão em Releases, com a tag v<versão>
 # tirada do <Version> do Visor.csproj. Rodar à mão (Actions → "Gerar o instalador" → Run workflow) depois
 # de subir a versão e mesclar na main. Se a versão já existe em Releases, só troca o instalador dela.
+# Com "rascunho" marcado, a versão nova fica em Releases sem publicar: só quem edita o repositório a vê, e a
+# tag só nasce quando alguém aperta "Publish release".
 name: Gerar o instalador
 
 on:
   workflow_dispatch:
+    inputs:
+      rascunho:
+        description: Deixar como rascunho, sem publicar
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -38,6 +45,7 @@ jobs:
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
+          RASCUNHO: ${{ inputs.rascunho }}
         run: |
           $version = (Select-Xml -Path src\Visor\Visor.csproj -XPath '//Version').Node.InnerText
           $tag = "v$version"
@@ -56,7 +64,8 @@ jobs:
           if ($LASTEXITCODE -eq 0) {
             gh release upload $tag $setup --clobber
           } else {
-            gh release create $tag $setup --target $env:GITHUB_SHA --title "Visor $version" --notes $notes
+            $draft = if ($env:RASCUNHO -eq "true") { @("--draft") } else { @() }
+            gh release create $tag $setup --target $env:GITHUB_SHA --title "Visor $version" --notes $notes @draft
           }
           if ($LASTEXITCODE -ne 0) { throw "gh falhou ($LASTEXITCODE)" }
-          Write-Host "Publicado: $tag ($hash)"
+          Write-Host "$(if ($env:RASCUNHO -eq 'true') { 'Rascunho' } else { 'Publicado' }): $tag ($hash)"
