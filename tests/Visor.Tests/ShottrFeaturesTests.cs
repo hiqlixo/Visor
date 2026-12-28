@@ -467,18 +467,35 @@ public class ShottrFeaturesTests
             var window = Offscreen(EditorWindow.Create(EditorWindowTests.SampleImage(), null));
             try
             {
-                // Meia tela (1280) e a largura mínima, com a ferramenta que mais põe opções na barra.
+                // Meia tela (1280) e a largura mínima: cabe tudo, com os nomes.
                 foreach (var width in new[] { 1280.0, window.MinWidth })
                 {
                     window.Width = width;
-                    window.HandleKeyPress(Key.R, ModifierKeys.None);
                     EditorWindowTests.Pump();
                     EditorWindowTests.Pump();
-                    var save = window.SaveButton.TranslatePoint(new Point(window.SaveButton.ActualWidth, 0), window.TopBar).X;
-                    Assert.True(save <= window.TopBar.ActualWidth - window.TopBar.Padding.Right + 0.5, $"com {width}: o Salvar termina em {save} de {window.TopBar.ActualWidth}");
-                    Assert.Equal(Visibility.Collapsed, window.CopyLabel.Visibility); // só o ícone
+                    AssertFits(width);
+                    Assert.Equal(Visibility.Visible, window.CopyLabel.Visibility);
+                    Assert.Equal(Visibility.Visible, window.PrintButton.Visibility);
+                    Assert.Equal(Visibility.Visible, window.TextButton.Visibility);
                 }
                 EditorWindowTests.SaveWindow(window, "editor-meia-tela.png");
+
+                // Uma tela menor que o mínimo (um notebook com o Windows ampliado): só os ícones, e nada fica de fora.
+                window.MinWidth = 0;
+                window.Width = 960;
+                EditorWindowTests.Pump();
+                EditorWindowTests.Pump();
+                AssertFits(960);
+                Assert.Equal(Visibility.Collapsed, window.CopyLabel.Visibility);
+
+                void AssertFits(double width)
+                {
+                    var save = window.SaveButton.TranslatePoint(new Point(window.SaveButton.ActualWidth, 0), window.TopBar).X;
+                    Assert.True(save <= window.TopBar.ActualWidth - window.TopBar.Padding.Right + 0.5, $"com {width}: o Salvar termina em {save} de {window.TopBar.ActualWidth}");
+                    var tools = window.Tools.TranslatePoint(new Point(window.Tools.ActualWidth, 0), window.TopBar).X;
+                    var undo = window.UndoButton.TranslatePoint(new Point(0, 0), window.TopBar).X;
+                    Assert.True(tools <= undo, $"com {width}: as ferramentas terminam em {tools} e o Desfazer começa em {undo}");
+                }
 
                 // Com espaço, os nomes voltam.
                 window.Width = 1700;

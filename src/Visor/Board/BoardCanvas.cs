@@ -48,8 +48,7 @@ internal sealed class BoardCanvas : FrameworkElement
     private IReadOnlyList<Annotation>? _base;
     private IReadOnlyList<Annotation>? _preview;
     private Annotation? _creating;
-    private List<Point>? _stroke;
-    private Point _penPoint; // caneta: o ponto suavizado do traço
+    private PenStroke? _stroke;
     private HashSet<int>? _erasing;
     private Handle _handle;
     private int _pressed = -1;
@@ -295,8 +294,7 @@ internal sealed class BoardCanvas : FrameworkElement
                 return;
             case BoardTool.Pen or BoardTool.Highlighter:
                 ClearSelection();
-                _stroke = [_downWorld];
-                _penPoint = _downWorld;
+                _stroke = new PenStroke(_downWorld);
                 _gesture = Gesture.Stroke;
                 InvalidateVisual();
                 return;
@@ -352,13 +350,9 @@ internal sealed class BoardCanvas : FrameworkElement
                 InvalidateVisual();
                 break;
             case Gesture.Stroke:
-                // O mesmo estabilizador da caneta do editor (configurações, "Suavizar o traço da caneta").
-                _penPoint += (world - _penPoint) * EditorCanvas.Follow(EditorCanvas.PenSmoothing);
-                if ((_penPoint - _stroke![^1]).Length * View.Zoom >= 1)
-                {
-                    _stroke.Add(_penPoint);
+                // O mesmo traço da caneta do editor: suavizado, e reto com Shift.
+                if (_stroke!.Move(world, shift, 1 / View.Zoom))
                     InvalidateVisual();
-                }
                 break;
             case Gesture.Erase:
                 EraseAlong(View.ToWorld(_lastScreen), world);
@@ -402,10 +396,7 @@ internal sealed class BoardCanvas : FrameworkElement
                 }
                 break;
             case Gesture.Stroke:
-                var end = View.ToWorld(screen);
-                if (_moved && end != _stroke![^1])
-                    _stroke.Add(end); // o traço suavizado vai até onde o mouse parou
-                var points = Geometry2D.Simplify(_stroke!, 0.5 / View.Zoom);
+                var points = _stroke!.Finish(1 / View.Zoom, 0.5 / View.Zoom); // vai até onde o mouse parou
                 _stroke = null;
                 var color = Tool == BoardTool.Highlighter ? Color.FromArgb(0x66, Color.R, Color.G, Color.B) : Color;
                 var width = Tool == BoardTool.Highlighter ? StrokeWidth * 4 : StrokeWidth;
@@ -595,10 +586,10 @@ internal sealed class BoardCanvas : FrameworkElement
         }
         if (_creating is not null)
             _creating.Render(dc, Blank);
-        if (_stroke is { Count: > 0 })
+        if (_stroke is not null)
         {
             var color = Tool == BoardTool.Highlighter ? Color.FromArgb(0x66, Color.R, Color.G, Color.B) : Color;
-            new FreehandAnnotation([.. _stroke], color, Tool == BoardTool.Highlighter ? StrokeWidth * 4 : StrokeWidth).Render(dc, Blank);
+            new FreehandAnnotation([.. _stroke.Points], color, Tool == BoardTool.Highlighter ? StrokeWidth * 4 : StrokeWidth).Render(dc, Blank);
         }
         dc.Pop();
 

@@ -74,13 +74,13 @@ internal sealed class InkWindow : Window
         _root.MouseMove += (_, e) =>
         {
             if (_root.IsMouseCaptured)
-                _owner.PointerMove(ToScreen(e.GetPosition(_root)));
+                _owner.PointerMove(ToScreen(e.GetPosition(_root)), Straight);
         };
         _root.MouseLeftButtonUp += (_, e) =>
         {
             if (_root.IsMouseCaptured && !_exitOnRelease)
             {
-                _owner.PointerMove(ToScreen(e.GetPosition(_root)));
+                _owner.PointerMove(ToScreen(e.GetPosition(_root)), Straight);
                 _root.ReleaseMouseCapture(); // termina o risco no LostMouseCapture
             }
             e.Handled = true;
@@ -120,6 +120,12 @@ internal sealed class InkWindow : Window
     public IntPtr Handle => new WindowInteropHelper(this).Handle;
 
     internal InkSurface Surface => _surface;
+
+    /// <summary>
+    /// Shift apertado (o risco sai reto). Só é lido durante um risco: a janela não tem o foco, mas o Windows põe em dia
+    /// as teclas da fila dela a cada mensagem do mouse.
+    /// </summary>
+    private static bool Straight => Keyboard.Modifiers.HasFlag(ModifierKeys.Shift);
 
     /// <summary>Pixels por DIP desta janela (a escala do monitor dela).</summary>
     private double Scale => PresentationSource.FromVisual(this) is not null ? VisualTreeHelper.GetDpi(this).DpiScaleX : Monitor.Scale;

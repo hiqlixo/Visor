@@ -32,7 +32,6 @@ internal sealed class EditorCanvas : FrameworkElement
     private int? _hiddenIndex;
     private Vector _move;
     private bool _moving;               // arrastando a anotação selecionada
-    private Point _penPoint, _penRaw; // caneta: o ponto suavizado do traço e o último do mouse
 
     /// <summary>
     /// Suavização do traço da caneta, de 0 (desligada) a 3 (forte); o App põe a das configurações
@@ -55,7 +54,7 @@ internal sealed class EditorCanvas : FrameworkElement
     private Annotation? _handleStart;   // a anotação como estava quando a alça foi pega
     private Annotation? _handlePreview; // e como fica com a alça onde está agora
     private BitmapSource? _liveFrame;
-    private List<Point>? _stroke;       // pontos da caneta enquanto desenha
+    private PenStroke? _stroke;         // o traço da caneta enquanto desenha
     private bool _duplicating;          // Alt + arrastar: move uma cópia, o original fica
     private Rect? _area;                // trecho marcado com a seleção: Ctrl+C copia só ele, Enter recorta
     private bool _marking;              // arrastando para marcar o trecho
@@ -533,8 +532,7 @@ internal sealed class EditorCanvas : FrameworkElement
             _preview = CreateShape(p, p, shift: false); // um clique já põe o ponteiro; arrastar leva ele até soltar
         if (_tool == EditorTool.Pen)
         {
-            _stroke = [p];
-            _penPoint = _penRaw = p;
+            _stroke = new PenStroke(p);
             _preview = new FreehandAnnotation([p], Color, EditorPalette.Stroke[SizeLevel]);
         }
         _dragging = true;
@@ -610,24 +608,17 @@ internal sealed class EditorCanvas : FrameworkElement
         else if (_tool == EditorTool.Crop)
             _cropPreview = CropArea(_start, p, shift);
         else if (_stroke is not null)
-            Draw(p);
+            Draw(p, shift);
         else
             _preview = CreateShape(_start, p, shift);
         InvalidateVisual();
     }
 
-    /// <summary>Caneta: mais um ponto do traço (os muito próximos do anterior não contam).</summary>
-    private void Draw(Point p)
+    /// <summary>Caneta: mais um ponto do traço (os muito próximos do anterior não contam); com Shift, uma reta.</summary>
+    private void Draw(Point p, bool straight)
     {
-        // Estabilizador: o traço anda só uma fração do caminho até o mouse a cada movimento (média exponencial),
-        // e o tremido da mão some; ao soltar, ele vai até onde o mouse parou.
-        _penRaw = p;
-        _penPoint += (p - _penPoint) * Follow(PenSmoothing);
-        p = _penPoint;
-        if ((p - _stroke![^1]).Length < 0.6 / DipsPerPixel)
-            return;
-        _stroke.Add(p);
-        _preview = new FreehandAnnotation([.. _stroke], Color, EditorPalette.Stroke[SizeLevel]);
+        if (_stroke!.Move(p, straight, 0.6 / DipsPerPixel))
+            _preview = new FreehandAnnotation([.. _stroke.Points], Color, EditorPalette.Stroke[SizeLevel]);
     }
 
     internal void PointerUp()
@@ -703,10 +694,9 @@ internal sealed class EditorCanvas : FrameworkElement
         }
         else if (_preview is FreehandAnnotation stroke)
         {
-            if ((_penRaw - _stroke![^1]).Length >= 0.6 / DipsPerPixel)
-                _stroke.Add(_penRaw); // o fim do traço é onde o mouse foi solto
-            // Menos pontos: some o tremido do mouse, e o desenho passa curvas suaves pelos que ficam.
-            _document.Add(stroke with { Points = Geometry2D.Simplify(_stroke!, 0.5 / DipsPerPixel) });
+            // O fim do traço é onde o mouse foi solto. Menos pontos: some o tremido do mouse, e o desenho passa
+            // curvas suaves pelos que ficam.
+            _document.Add(stroke with { Points = _stroke!.Finish(0.6 / DipsPerPixel, 0.5 / DipsPerPixel) });
             Select(_document.Annotations.Count - 1);
         }
         else if (_preview is not null && IsBigEnough(_preview))
