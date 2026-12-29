@@ -2,6 +2,7 @@ using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
+using Visor.Annotating;
 using Visor.Capture;
 using Visor.Editor;
 using Visor.Infrastructure;
@@ -57,9 +58,7 @@ internal sealed class ScreenInk : IDisposable
     private int _capturing;          // gravações em andamento
     private long _version;
     private bool _drawing;
-    private List<Point> _points = [];
-    private Point _pen;              // o ponto suavizado (segue o mouse só uma fração do caminho)
-    private Point _raw;              // onde o mouse está
+    private PenStroke? _stroke;      // o risco em andamento
     private double _thickness;
     private int _colorIndex;
     private int _size = DefaultSize;
@@ -324,22 +323,18 @@ internal sealed class ScreenInk : IDisposable
             return false;
         _drawing = true;
         _thickness = Widths[_size] * scale;
-        _raw = _pen = point;
-        _points = [point];
+        _stroke = new PenStroke(point);
         ShowLive();
         return true;
     }
 
-    internal void PointerMove(Point point)
+    /// <param name="straight">Shift apertado: o risco sai reto, como na caneta do editor.</param>
+    internal void PointerMove(Point point, bool straight = false)
     {
         if (!_drawing)
             return;
-        // O mesmo estabilizador da caneta do editor (Configurações → Suavizar o traço da caneta).
-        _raw = point;
-        _pen += (point - _pen) * EditorCanvas.Follow(EditorCanvas.PenSmoothing);
-        if ((_pen - _points[^1]).Length < 0.6)
+        if (!_stroke!.Move(point, straight, 0.6))
             return;
-        _points.Add(_pen);
         ShowLive();
         if (_capturing > 0 && !_livePublish.IsEnabled)
             _livePublish.Start();
@@ -350,12 +345,11 @@ internal sealed class ScreenInk : IDisposable
     {
         if (!_drawing)
             return;
-        if ((_raw - _points[^1]).Length >= 0.6)
-            _points.Add(_raw); // ao soltar, o traço vai até onde o mouse parou
-        var stroke = new Stroke(new FreehandAnnotation(Geometry2D.Simplify(_points, 0.5), Color, _thickness), Clock());
+        // Ao soltar, o traço vai até onde o mouse parou.
+        var stroke = new Stroke(new FreehandAnnotation(_stroke!.Finish(0.6, 0.5), Color, _thickness), Clock());
         _drawing = false;
         ShowLive(null);
-        _points = [];
+        _stroke = null;
         _livePublish.Stop();
         _liveLayer = null;
         _strokes.Add(stroke);
@@ -383,7 +377,7 @@ internal sealed class ScreenInk : IDisposable
         {
             _drawing = false;
             ShowLive(null);
-            _points = [];
+            _stroke = null;
             _livePublish.Stop();
             _liveLayer = null;
         }
@@ -454,7 +448,7 @@ internal sealed class ScreenInk : IDisposable
             window.SetOpacity(index, opacity);
     }
 
-    private FreehandAnnotation LiveStroke() => new([.. _points], Color, _thickness);
+    private FreehandAnnotation LiveStroke() => new([.. _stroke!.Points], Color, _thickness);
 
     private void ShowLive() => ShowLive(LiveStroke());
 

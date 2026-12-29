@@ -105,6 +105,7 @@ internal partial class EditorWindow : Window
         BuildSizes();
         BuildTextBar();
         BuildToolOptions();
+        LowerOptions(OptionsRow);
         foreach (var button in Tools.Children.OfType<RadioButton>())
         {
             // As dicas dizem as teclas escolhidas nas configurações: "[select]" vira "1 ou V".
@@ -206,6 +207,7 @@ internal partial class EditorWindow : Window
         SourceInitialized += (_, _) => UseDarkTitleBar();
         Loaded += (_, _) =>
         {
+            UpdateCompactBar();
             FitToWindow(maxZoom: 1);
             _canvas.Focus();
             if (_restoredHint)
@@ -487,14 +489,80 @@ internal partial class EditorWindow : Window
         button.IsChecked = true;
     }
 
-    /// <summary>Com o recorte, a barra mostra as proporções e o "Aparar bordas" no lugar das cores e espessuras.</summary>
+    /// <summary>
+    /// A linha das opções, para a ferramenta escolhida. As cores e as espessuras ficam sempre no mesmo lugar; só o
+    /// recorte põe as proporções e o "Aparar bordas" no lugar delas, e o texto, o estilo e a letra no lugar das espessuras.
+    /// </summary>
     private void ShowToolOptions()
     {
         var crop = _canvas.Tool == EditorTool.Crop;
-        Swatches.Visibility = SizesSeparator.Visibility = Sizes.Visibility = crop ? Visibility.Collapsed : Visibility.Visible;
+        Swatches.Visibility = SizesSeparator.Visibility = crop ? Visibility.Collapsed : Visibility.Visible;
         CropOptions.Visibility = crop ? Visibility.Visible : Visibility.Collapsed;
         UpdateTextBar();
         UpdateToolOptions();
+    }
+
+    /// <summary>Os botões de ferramenta e de ação da linha das opções são mais baixos que os da barra de cima.</summary>
+    private static void LowerOptions(Panel panel)
+    {
+        foreach (var child in panel.Children)
+        {
+            if (child is Panel inner)
+                LowerOptions(inner);
+            else if (child is System.Windows.Controls.Primitives.ButtonBase button)
+                button.Height = 28;
+        }
+    }
+
+    /// <summary>
+    /// As cores e as espessuras que a ferramenta (ou a selecionada) não usa ficam apagadas, sem sair do lugar: a tarja,
+    /// a borracha e o holofote não têm cor; o marca-texto, a borracha e a tarja não têm tamanho.
+    /// </summary>
+    private void UpdateColorsAndSizes()
+    {
+        var selected = _canvas.SelectedAnnotations;
+        var tool = _canvas.Tool;
+        var probe = Color.FromRgb(1, 2, 3);
+        var color = _typing is not null || (selected.Count > 0
+            ? selected.Any(a => !ReferenceEquals(a.WithColor(probe), a))
+            : tool is not (EditorTool.Pixelate or EditorTool.Erase or EditorTool.Spotlight));
+        var size = selected.Count > 0
+            ? selected.Any(a => !ReferenceEquals(a.WithSize(0), a))
+            : tool is not (EditorTool.Highlight or EditorTool.Erase) && (tool != EditorTool.Pixelate || _canvas.HideMode != HideMode.Solid);
+        static void Dim(Panel panel, bool on)
+        {
+            panel.IsEnabled = on;
+            panel.Opacity = on ? 1 : 0.3;
+        }
+        Dim(Swatches, color);
+        Dim(Sizes, size);
+    }
+
+    /// <summary>À direita da linha das opções: o nome da ferramenta e o que as teclas fazem com ela.</summary>
+    private void UpdateToolHint()
+    {
+        var tool = _canvas.Tool;
+        var tip = tool switch
+        {
+            EditorTool.Select when _canvas.Selection.Count > 0 => "Shift + clique soma outra  ·  Alt + arrastar duplica  ·  Delete apaga",
+            EditorTool.Select => "clique numa anotação, ou arraste no vazio para marcar um trecho",
+            EditorTool.Arrow => "Shift: ângulos de 45°",
+            EditorTool.Rectangle => "Shift: quadrado  ·  Ctrl + clique: em volta de um botão ou campo",
+            EditorTool.Ellipse => "Shift: círculo  ·  Ctrl + clique: em volta de um botão ou campo",
+            EditorTool.Pen => "Shift: traço reto",
+            EditorTool.Text => "Shift + Enter quebra a linha",
+            EditorTool.Highlight or EditorTool.Erase or EditorTool.Spotlight => "Ctrl + clique: a área de uma cor",
+            EditorTool.Pixelate => "Ctrl + clique: um campo inteiro",
+            EditorTool.Counter => "cada clique põe o próximo número",
+            EditorTool.Magnifier => "arraste sobre o que quer ampliar",
+            EditorTool.Pointer => "clique onde a ponta deve ficar",
+            EditorTool.Crop => "Shift: quadrado  ·  Ctrl + clique: a área de uma cor",
+            _ => "",
+        };
+        var name = tool == EditorTool.Arrow && _canvas.ArrowEnds == ArrowEnds.Line ? "Linha" : EditorShortcuts.Tools.First(t => t.Tool == tool).Label;
+        ToolHint.Inlines.Clear();
+        ToolHint.Inlines.Add(new System.Windows.Documents.Run(name) { Foreground = Foreground, FontWeight = FontWeights.SemiBold });
+        ToolHint.Inlines.Add(new System.Windows.Documents.Run("   " + tip));
     }
 
     // Opções de cada ferramenta: pontas da seta, preenchimento, pixelizar ou desfocar, número do contador
@@ -666,16 +734,17 @@ internal partial class EditorWindow : Window
         ToolOptions.Visibility = (arrow || fill || hide || counter || pointer || images) && tool != EditorTool.Crop ? Visibility.Visible : Visibility.Collapsed;
         if (counter && _counterNumber is not null)
             _counterNumber.Text = (selected is CounterAnnotation c ? c.Number : _canvas.NextCounterNumber).ToString(CultureInfo.InvariantCulture);
-        Dispatcher.InvokeAsync(UpdateCompactBar, DispatcherPriority.Loaded); // as opções mudam a largura da barra
+        UpdateColorsAndSizes();
+        UpdateToolHint();
     }
 
     private double _labelsWidth, _printWidth, _ocrWidth; // medidos enquanto apareciam
 
     /// <summary>
-    /// Janela estreita (meia tela de 2560 px, com o Windows encaixando lado a lado): primeiro "Copiar" e "Salvar"
-    /// ficam só com o ícone; se ainda falta espaço (as opções de uma ferramenta, como as quatro setas do ponteiro),
-    /// saem da barra o Imprimir (Ctrl+P e o clique direito continuam) e depois o Copiar texto (Ctrl+Shift+C). Com
-    /// espaço, tudo volta.
+    /// Tela estreita (um notebook com o Windows ampliado; na largura mínima de sempre cabe tudo): primeiro "Copiar" e
+    /// "Salvar" ficam só com o ícone; se ainda falta espaço, saem da barra o Imprimir (Ctrl+P e o clique direito
+    /// continuam) e depois o Copiar texto (Ctrl+Shift+C). Com espaço, tudo volta. As opções da ferramenta ficam na
+    /// linha de baixo desde a 2.15.0: trocar de ferramenta não mexe nesta barra.
     /// </summary>
     private void UpdateCompactBar()
     {
@@ -711,6 +780,7 @@ internal partial class EditorWindow : Window
         SyncOption(_arrowOptions, ends);
         // A selecionada troca de tipo: seta ↔ linha, uma ↔ duas pontas (a curva só existe na seta).
         ChangeSelected(a => AnnotationStyle.WithEnds(a, ends));
+        UpdateToolHint(); // "Seta" ou "Linha"
     }
 
     internal void SetFill(ShapeFill fill)
@@ -730,6 +800,7 @@ internal partial class EditorWindow : Window
         _canvas.HideMode = mode;
         SyncHideOptions();
         ChangeSelected(a => WithHideMode(a, mode));
+        UpdateColorsAndSizes(); // a tarja não tem intensidade
     }
 
     /// <summary>A anotação de esconder em outro modo, no mesmo lugar. A intensidade acompanha: o mesmo nível da barra.</summary>
@@ -926,16 +997,15 @@ internal partial class EditorWindow : Window
         (_textLook, _textFont, _textBold) = (text.Look, text.Font, text.Bold);
     }
 
-    /// <summary>A barra do texto aparece com a ferramenta de texto, digitando ou com um texto selecionado.</summary>
+    /// <summary>O estilo e a letra aparecem no lugar das espessuras com a ferramenta de texto, digitando ou com um texto selecionado.</summary>
     private void UpdateTextBar()
     {
         var texts = _canvas.SelectedAnnotations;
         var show = _canvas.Tool == EditorTool.Text || _typing is not null || (texts.Count > 0 && texts.All(a => a is TextAnnotation));
-        if (show == TextBar.IsVisible)
-            return;
-        TextBar.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
-        if (show)
-            TextBar.BeginAnimation(OpacityProperty, new System.Windows.Media.Animation.DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(140)));
+        var crop = _canvas.Tool == EditorTool.Crop;
+        TextBar.Visibility = show && !crop ? Visibility.Visible : Visibility.Collapsed;
+        Sizes.Visibility = show || crop ? Visibility.Collapsed : Visibility.Visible;
+        UpdateColorsAndSizes(); // digitando, a cor vale para o texto
     }
 
     /// <summary>"4:3" → 4/3; "" (livre) → null.</summary>
@@ -1892,14 +1962,14 @@ internal partial class EditorWindow : Window
             WindowStyle = before.Style;
             ResizeMode = before.Resize;
             WindowState = before.State;
-            TopBar.Visibility = BottomBar.Visibility = Visibility.Visible;
+            TopBar.Visibility = OptionsBar.Visibility = BottomBar.Visibility = Visibility.Visible;
             InfoPanel.Visibility = _infoOpen ? Visibility.Visible : Visibility.Collapsed;
             Stage.Margin = new Thickness(24);
         }
         else
         {
             _beforeFullScreen = (WindowState, WindowStyle, ResizeMode);
-            TopBar.Visibility = BottomBar.Visibility = InfoPanel.Visibility = Visibility.Collapsed;
+            TopBar.Visibility = OptionsBar.Visibility = BottomBar.Visibility = InfoPanel.Visibility = Visibility.Collapsed;
             Stage.Margin = new Thickness(0);
             // Normal antes de tirar a borda: maximizada já sem borda, a janela cobre a barra de tarefas.
             WindowState = WindowState.Normal;
@@ -3333,7 +3403,7 @@ internal partial class EditorWindow : Window
         // maximizada, e Copiar e Salvar ficavam de fora: o mínimo para na área de trabalho do monitor.
         MinWidth = Math.Min(MinWidth, monitor.WorkArea.Width / s);
         Width = Math.Clamp(_document.Pixels.Width / s + 70, MinWidth, Math.Max(MinWidth, monitor.WorkArea.Width / s * 0.9));
-        Height = Math.Clamp(_document.Pixels.Height / s + 150, MinHeight, Math.Max(MinHeight, monitor.WorkArea.Height / s * 0.9));
+        Height = Math.Clamp(_document.Pixels.Height / s + 187, MinHeight, Math.Max(MinHeight, monitor.WorkArea.Height / s * 0.9));
     }
 
     /// <summary>Barra de título escura e da cor da barra de ferramentas: as duas viram uma faixa só.</summary>
