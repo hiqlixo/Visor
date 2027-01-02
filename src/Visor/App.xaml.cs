@@ -378,7 +378,9 @@ public partial class App : Application
         switch (action)
         {
             case CaptureAction.Paste:
-                if (ImageFiles.FromClipboard() is { } image)
+                if (ImageFiles.GifFromClipboard() is { } gif)
+                    OpenEditor(gif); // com os quadros todos: a imagem seria só o primeiro
+                else if (ImageFiles.FromClipboard() is { } image)
                     EditorWindow.Open(image, null);
                 else
                     _tray!.ShowInfo("Nada para abrir", "A área de transferência não tem imagem.");

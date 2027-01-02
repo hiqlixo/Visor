@@ -280,6 +280,129 @@ internal sealed record ArrowAnnotation(Point From, Point To, Color Color, double
     }
 }
 
+/// <summary>
+/// A régua (2.16.0): a distância entre dois pontos, em pixels da imagem, com um tracinho em cada ponta e a medida no
+/// meio (numa diagonal, também a largura e a altura). Curta demais para a medida caber nela, a medida fica ao lado.
+/// O número sai dos pontos: puxar uma ponta ou redimensionar a imagem mede de novo.
+/// </summary>
+internal sealed record MeasureAnnotation(Point From, Point To, Color Color, double Thickness) : Annotation
+{
+    private static readonly Typeface Face = new(TextAnnotation.Family, FontStyles.Normal, FontWeights.SemiBold, FontStretches.Normal);
+
+    private double Line => Math.Max(1, Thickness * 0.5);
+
+    private double Tick => Math.Max(5, Thickness * 2);
+
+    private double FontSize => Thickness * 4;
+
+    /// <summary>A distância em pixels da imagem.</summary>
+    public double Length => (To - From).Length;
+
+    /// <summary>A direção dos tracinhos das pontas.</summary>
+    private Vector Across => new Vector(From.Y - To.Y, To.X - From.X) / Length;
+
+    /// <summary>"120 px" na horizontal ou na vertical; "150 px · 120 × 90" na diagonal.</summary>
+    public string Label
+    {
+        get
+        {
+            int width = (int)Math.Round(Math.Abs(To.X - From.X)), height = (int)Math.Round(Math.Abs(To.Y - From.Y));
+            var length = $"{Math.Round(Length).ToString("0", CultureInfo.InvariantCulture)} px";
+            return width == 0 || height == 0 ? length : $"{length} · {width} × {height}";
+        }
+    }
+
+    /// <summary>De <paramref name="from"/> a <paramref name="to"/>, nas bordas dos pixels (a medida sai inteira); Shift trava de 45 em 45°.</summary>
+    public static Point Snap(Point from, Point to, bool shift) => Whole(shift ? Geometry2D.SnapAngle(from, to) : to);
+
+    public static Point Whole(Point p) => new(Math.Round(p.X), Math.Round(p.Y));
+
+    public override Rect Bounds
+    {
+        get
+        {
+            var bounds = new Rect(From, To);
+            if (Length < 1)
+            {
+                bounds.Inflate(Tick, Tick);
+                return bounds;
+            }
+            // Os tracinhos só saem para os lados: medir a imagem de ponta a ponta não aumenta a tela.
+            var tick = Across * Tick;
+            foreach (var end in new[] { From - tick, From + tick, To - tick, To + tick })
+                bounds.Union(end);
+            bounds.Inflate(Line / 2 + 1, Line / 2 + 1);
+            bounds.Union(LabelBox(Format()));
+            return bounds;
+        }
+    }
+
+    public override Annotation Offset(Vector delta) => this with { From = From + delta, To = To + delta };
+
+    public override Annotation Map(Matrix m) => this with { From = m.Transform(From), To = m.Transform(To), Thickness = Thickness * Scale(m) };
+
+    public override Annotation WithColor(Color color) => this with { Color = color };
+
+    public override Annotation WithSize(int level) => this with { Thickness = EditorPalette.Stroke[level] };
+
+    public override bool HitTest(Point point, double tolerance)
+    {
+        if (Geometry2D.DistanceToSegment(point, From, To) <= Line / 2 + tolerance)
+            return true;
+        if (Length < 1)
+            return false;
+        var label = LabelBox(Format());
+        label.Inflate(tolerance, tolerance);
+        return label.Contains(point);
+    }
+
+    public override void Render(DrawingContext dc, ImagePixels image)
+    {
+        var contrast = TextAnnotation.ContrastOn(Color);
+        var halo = Stroke(Color.FromArgb(0xB0, contrast.R, contrast.G, contrast.B), Line + 2);
+        var pen = Stroke(Color, Line);
+        if (Length < 1)
+        {
+            // O primeiro clique: só a marca, à espera do segundo.
+            dc.DrawEllipse(null, halo, From, Tick / 2, Tick / 2);
+            dc.DrawEllipse(null, pen, From, Tick / 2, Tick / 2);
+            return;
+        }
+        var tick = Across * Tick;
+        foreach (var stroke in new[] { halo, pen })
+        {
+            dc.DrawLine(stroke, From, To);
+            dc.DrawLine(stroke, From - tick, From + tick);
+            dc.DrawLine(stroke, To - tick, To + tick);
+        }
+        var text = Format();
+        var box = LabelBox(text);
+        dc.DrawRoundedRectangle(Brush(Color), Stroke(Color.FromArgb(0xB0, contrast.R, contrast.G, contrast.B), 1), box, FontSize * 0.3, FontSize * 0.3);
+        text.SetForegroundBrush(Brush(contrast));
+        dc.DrawText(text, new Point(box.X + (box.Width - text.Width) / 2, box.Y + (box.Height - text.Height) / 2));
+    }
+
+    private FormattedText Format() =>
+        new(Label, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, Face, FontSize, Brushes.Black, 1.0);
+
+    /// <summary>A etiqueta no meio da linha, ou ao lado (em cima; numa vertical, à direita) se ela taparia a linha.</summary>
+    private Rect LabelBox(FormattedText text)
+    {
+        var size = new Size(text.Width + FontSize * 0.8, text.Height + FontSize * 0.2);
+        var middle = From + (To - From) / 2;
+        var along = To - From;
+        along.Normalize();
+        if (Length < Math.Abs(along.X) * size.Width + Math.Abs(along.Y) * size.Height + 4 * Tick)
+        {
+            var side = new Vector(along.Y, -along.X);
+            if (side.Y > 0.01 || (Math.Abs(side.Y) <= 0.01 && side.X < 0))
+                side = -side;
+            middle += side * ((Math.Abs(side.X) * size.Width + Math.Abs(side.Y) * size.Height) / 2 + Tick + 3);
+        }
+        return new Rect(new Point(middle.X - size.Width / 2, middle.Y - size.Height / 2), size);
+    }
+}
+
 internal sealed record LineAnnotation(Point From, Point To, Color Color, double Thickness) : Annotation
 {
     public override Rect Bounds
@@ -1111,6 +1234,20 @@ internal sealed record TextAnnotation(
 
     private Rect TextRect(FormattedText text) =>
         new(Position, new Size(Width ?? Math.Max(1, text.WidthIncludingTrailingWhitespace), text.Height));
+
+    /// <summary>A largura que o texto pede sem quebrar (a linha mais comprida), sem contar os espaços do fim.</summary>
+    public double NaturalWidth => (Width is null ? this : this with { Width = null }).Format().Width;
+
+    /// <summary>
+    /// Até onde vai a linha de um texto sem largura escolhida, em pixels da imagem (2.16.0): umas 45 letras, ou a borda
+    /// da imagem, se ela vem antes (<paramref name="room"/> é o que falta até ela). Encostado na borda, um mínimo que
+    /// ainda dá para ler: a tela cresce um pouco.
+    /// </summary>
+    public static double AutoWidth(double fontSize, double room = double.PositiveInfinity) =>
+        Math.Min(fontSize * 24, Math.Max(room - fontSize * 0.5, fontSize * 8)); // a folga é a do contorno e da etiqueta
+
+    /// <summary>O texto quebrado em <paramref name="limit"/>, se não tem largura e passa dele; senão, como está.</summary>
+    public TextAnnotation WrappedAt(double limit) => Width is null && NaturalWidth > limit ? this with { Width = limit } : this;
 
     private FormattedText Format()
     {

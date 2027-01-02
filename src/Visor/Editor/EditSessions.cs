@@ -333,6 +333,7 @@ internal static class EditSessions
             ["control"] = a.Control is { } control ? Pt(control) : null, ["bothEnds"] = a.BothEnds,
         },
         LineAnnotation a => new() { ["type"] = "line", ["from"] = Pt(a.From), ["to"] = Pt(a.To), ["color"] = Hex(a.Color), ["thickness"] = a.Thickness },
+        MeasureAnnotation a => new() { ["type"] = "measure", ["from"] = Pt(a.From), ["to"] = Pt(a.To), ["color"] = Hex(a.Color), ["thickness"] = a.Thickness },
         RectangleAnnotation a => new()
         {
             ["type"] = "rectangle", ["rect"] = Box(a.Rect), ["color"] = Hex(a.Color), ["thickness"] = a.Thickness, ["fill"] = a.Fill.ToString(),
@@ -385,6 +386,7 @@ internal static class EditSessions
         "arrow" => new ArrowAnnotation(Pt(o["from"]), Pt(o["to"]), Hex(o["color"]), Num(o["thickness"]),
             o["control"] is JsonArray control ? Pt(control) : null, o["bothEnds"]?.GetValue<bool>() == true),
         "line" => new LineAnnotation(Pt(o["from"]), Pt(o["to"]), Hex(o["color"]), Num(o["thickness"])),
+        "measure" => new MeasureAnnotation(Pt(o["from"]), Pt(o["to"]), Hex(o["color"]), Num(o["thickness"])),
         "rectangle" => new RectangleAnnotation(Box(o["rect"]), Hex(o["color"]), Num(o["thickness"]), Enum.Parse<ShapeFill>(o["fill"]!.GetValue<string>())),
         "ellipse" => new EllipseAnnotation(Box(o["rect"]), Hex(o["color"]), Num(o["thickness"]), Enum.Parse<ShapeFill>(o["fill"]!.GetValue<string>())),
         "highlight" => new HighlightAnnotation(Box(o["rect"]), Hex(o["color"])),

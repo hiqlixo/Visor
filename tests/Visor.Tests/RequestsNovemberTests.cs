@@ -444,7 +444,7 @@ public class RequestsNovemberTests
                 canvas.PointerUp();
                 EditorWindowTests.Pump();
                 box = window.ActiveTextBox!;
-                box.Text = "Uma frase com várias palavras";
+                box.Text = "Uma frase de teste"; // cabe até a borda da imagem: começa numa linha só
                 EditorWindowTests.Pump();
                 var oneLine = box.ActualHeight;
                 width = window.TypedWidth(box);

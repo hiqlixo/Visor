@@ -16,6 +16,8 @@ namespace Visor.Annotating;
 /// <para>
 /// Esc e Ctrl+Enter confirmam nas duas telas (antes o Esc do editor jogava o texto fora). O Enter confirma no editor
 /// (<c>enterCommits</c>; Shift+Enter quebra a linha) e quebra a linha no quadro, onde texto de várias linhas é o comum.
+/// Sem largura escolhida, a caixa segue o texto até o limite de <see cref="TextAnnotation.AutoWidth"/> (a borda da imagem
+/// ou umas 45 letras), e daí as linhas quebram sozinhas (2.16.0; antes ela crescia sem parar).
 /// Perder o foco confirma, menos durante o arrasto de uma alça. Quem abriu recebe <see cref="Finished"/> e lê o resultado.
 /// </para>
 /// </summary>
@@ -30,7 +32,11 @@ internal sealed class TypingBox
     private readonly Brush _accent;
     private readonly Brush _idleBackground;
     private readonly bool _enterCommits;
+    private readonly Func<Point, double>? _room;
     private readonly List<Border> _grips = [];
+
+    private double _ownWidth; // a linha mais comprida que o texto já tinha, em letras: não é quebrada à força
+    private double? _wrap;    // a largura em que a caixa está quebrando agora (a escolhida ou a automática)
 
     // Arrasto de uma alça em andamento: de onde o mouse saiu, e o texto (posição, letra, largura e caixa) no começo.
     private (Border Grip, Point From, Point Position, double Size, double Width, Vector Box)? _drag;
@@ -39,8 +45,11 @@ internal sealed class TypingBox
     /// <param name="toLayer">Um ponto do documento na camada.</param>
     /// <param name="scale">DIPs da camada por unidade do documento.</param>
     /// <param name="idleBackground">O fundo da caixa fora da etiqueta (escuro translúcido no editor, transparente no quadro).</param>
-    public TypingBox(Canvas layer, Func<Point, Point> toLayer, Func<double> scale, Brush accent, Brush idleBackground, bool enterCommits, TextAnnotation start)
+    /// <param name="room">Quanto falta da posição da caixa até a borda da imagem; sem ele (o quadro), não há borda.</param>
+    public TypingBox(Canvas layer, Func<Point, Point> toLayer, Func<double> scale, Brush accent, Brush idleBackground, bool enterCommits, TextAnnotation start,
+        Func<Point, double>? room = null)
     {
+        _room = room;
         _layer = layer;
         _toLayer = toLayer;
         _scale = scale;
@@ -65,7 +74,13 @@ internal sealed class TypingBox
             AcceptsTab = false,
             MinWidth = 24,
         };
+        KeepShape(); // um texto comprido de antes abre como estava
         Restyle();
+        Box.TextChanged += (_, _) =>
+        {
+            if (WrapWidth != _wrap)
+                Restyle();
+        };
         Box.PreviewKeyDown += (_, e) =>
         {
             var ctrl = Keyboard.Modifiers.HasFlag(ModifierKeys.Control);
@@ -110,7 +125,7 @@ internal sealed class TypingBox
 
     public double Size { get; set; }
 
-    /// <summary>A largura escolhida (unidades do documento); null segue o texto e só quebra no Enter.</summary>
+    /// <summary>A largura escolhida (unidades do documento); null segue o texto até o limite automático.</summary>
     public double? Width { get; set; }
 
     public Color Color { get; set; }
@@ -125,13 +140,34 @@ internal sealed class TypingBox
     public bool IsMouseOver => Box.IsMouseOver || _grips.Any(g => g.IsMouseOver);
 
     /// <summary>O texto como vai ficar (o digitado, sem os espaços do fim).</summary>
-    public TextAnnotation Result => new(Position, Box.Text.TrimEnd(), Color, Size, Look, Font, Bold, Width);
+    public TextAnnotation Result => Draft.WrappedAt(AutoLimit);
+
+    private TextAnnotation Draft => new(Position, Box.Text.TrimEnd(), Color, Size, Look, Font, Bold, Width);
+
+    private double AutoLimit => Math.Max(TextAnnotation.AutoWidth(Size, _room?.Invoke(Position) ?? double.PositiveInfinity), _ownWidth * Size);
+
+    /// <summary>Onde as linhas quebram: a largura escolhida, ou a automática se o texto já passa dela; null, sem quebra.</summary>
+    private double? WrapWidth => Result.Width;
+
+    /// <summary>
+    /// Antes de mover a caixa ou mudar a letra pelos cantos: as quebras de agora ficam (o limite automático depende do
+    /// lugar e da letra, e as linhas mudariam no meio do arrasto).
+    /// </summary>
+    private void KeepShape()
+    {
+        if (Width is not null)
+            return;
+        if (_wrap is double wrap)
+            Width = wrap;
+        else
+            _ownWidth = Math.Max(_ownWidth, Draft.NaturalWidth / Size + 0.05);
+    }
 
     /// <summary>O tamanho da caixa nas unidades do documento.</summary>
     public Vector BoxSize => new Vector(Math.Max(1, Box.ActualWidth), Math.Max(1, Box.ActualHeight)) / _scale();
 
     /// <summary>A largura do texto: a escolhida, ou a da caixa enquanto ela segue o texto.</summary>
-    public double CurrentWidth => Width ?? Math.Max(1, Box.ActualWidth - Slack) / _scale();
+    public double CurrentWidth => WrapWidth ?? Math.Max(1, Box.ActualWidth - Slack) / _scale();
 
     /// <summary>A caixa com a cara do resultado: fonte, peso, cor, letra no zoom e, na etiqueta, o fundo colorido.</summary>
     public void Restyle()
@@ -147,7 +183,8 @@ internal sealed class TypingBox
         Box.CaretBrush = new SolidColorBrush(!label && _idleBackground is SolidColorBrush { Color.A: 0 } && foreground.R + foreground.G + foreground.B > 0x2D0 ? Colors.Black : foreground);
         Box.Background = label ? new SolidColorBrush(Color) : _idleBackground;
         // Com largura, a caixa fica parada e as linhas quebram entre as palavras, como vão sair.
-        if (Width is double width)
+        _wrap = WrapWidth;
+        if (_wrap is double width)
         {
             Box.TextWrapping = TextWrapping.Wrap;
             Box.Width = Math.Max(width, Size * 1.5) * scale + Slack;
@@ -172,6 +209,7 @@ internal sealed class TypingBox
     /// <summary>A caixa vai para <paramref name="position"/>.</summary>
     public void Move(Point position)
     {
+        KeepShape();
         Position = position;
         Place();
     }
@@ -199,6 +237,7 @@ internal sealed class TypingBox
     /// </summary>
     public void ScaleCorner(Handle corner, Point startPosition, double startSize, double startWidth, Vector startBox, Vector delta)
     {
+        KeepShape();
         var start = new Rect(startPosition, new System.Windows.Size(startBox.X, startBox.Y));
         var (from, anchor) = AnnotationHandles.Diagonal(start, corner);
         var diagonal = from - anchor;

@@ -66,6 +66,7 @@ public class ShottrTenTests
                 new ArrowAnnotation(new Point(10.5, 20.25), new Point(300, 200), Red, 5, new Point(150, 40), BothEnds: true),
                 new ArrowAnnotation(new Point(30, 30), new Point(90, 30), EditorPalette.Swatches[3], 3),
                 new LineAnnotation(new Point(1, 2), new Point(3, 4), Colors.Black, 8),
+                new MeasureAnnotation(new Point(40, 90), new Point(340, 90), EditorPalette.Swatches[3], 5),
                 new RectangleAnnotation(new Rect(40, 50, 120, 80), Red, 5, ShapeFill.Translucent),
                 new EllipseAnnotation(new Rect(400, 100, 90, 60), Colors.White, 3),
                 new HighlightAnnotation(new Rect(40, 300, 400, 30), EditorPalette.Swatches[1]),

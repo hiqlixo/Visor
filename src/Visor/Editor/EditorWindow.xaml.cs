@@ -248,6 +248,9 @@ internal partial class EditorWindow : Window
     /// <summary>"Copiar"; os testes trocam (para não mexer na área de transferência de quem usa o PC).</summary>
     internal static Action<BitmapSource, byte[]> SetClipboardImage { get; set; } = NativeClipboard.SetImage;
 
+    /// <summary>"Copiar" num GIF animado: vai o arquivo; os testes trocam.</summary>
+    internal static Action<IReadOnlyList<string>> SetClipboardFiles { get; set; } = NativeClipboard.SetFiles;
+
     /// <summary>Muda sempre que alguém copia algo; os testes trocam por um contador.</summary>
     internal static Func<uint> ClipboardVersion { get; set; } = NativeMethods.GetClipboardSequenceNumber;
 
@@ -554,6 +557,7 @@ internal partial class EditorWindow : Window
             EditorTool.Highlight or EditorTool.Erase or EditorTool.Spotlight => "Ctrl + clique: a área de uma cor",
             EditorTool.Pixelate => "Ctrl + clique: um campo inteiro",
             EditorTool.Counter => "cada clique põe o próximo número",
+            EditorTool.Ruler => "clique no começo e no fim do que quer medir  ·  Shift: reta  ·  Esc desiste",
             EditorTool.Magnifier => "arraste sobre o que quer ampliar",
             EditorTool.Pointer => "clique onde a ponta deve ficar",
             EditorTool.Crop => "Shift: quadrado  ·  Ctrl + clique: a área de uma cor",
@@ -1681,7 +1685,7 @@ internal partial class EditorWindow : Window
                 }
                 else if (_canvas.IsPicking)
                     _canvas.CancelPick();
-                else if (_canvas.IsBusy)
+                else if (_canvas.IsBusy || _canvas.IsMeasuring)
                     _canvas.CancelGesture();
                 else if (_canvas.Area is not null)
                     _canvas.ClearArea();
@@ -2549,6 +2553,7 @@ internal partial class EditorWindow : Window
             return item;
         }
         var copy = Add("Copiar imagem", Copy, "Ctrl+C");
+        var copyFrame = Add("Copiar só este quadro", CopyShownFrame);
         var copyText = Add("Copiar texto (OCR)", () => CopyText(), "Ctrl+Shift+C");
         var copyTable = Add("Copiar como tabela (OCR)", () => CopyText(table: true), "Ctrl+Shift+T");
         Add("Imprimir…", PrintImage, "Ctrl+P");
@@ -2571,7 +2576,8 @@ internal partial class EditorWindow : Window
             var onDisk = _document.Path is { } path && File.Exists(path);
             copyPath.IsEnabled = reveal.IsEnabled = delete.IsEnabled = onDisk;
             flatten.IsEnabled = _document.CanFlatten;
-            copy.Header = _canvas.Area is null ? "Copiar imagem" : "Copiar o trecho marcado";
+            copy.Header = _canvas.Area is not null ? "Copiar o trecho marcado" : CopiesGif ? "Copiar GIF" : "Copiar imagem";
+            copyFrame.Visibility = CopiesGif ? Visibility.Visible : Visibility.Collapsed;
             copyText.Header = _canvas.Area is null ? "Copiar texto (OCR)" : "Copiar o texto do trecho (OCR)";
             copyTable.Header = _canvas.Area is null ? "Copiar como tabela (OCR)" : "Copiar o trecho como tabela (OCR)";
             pointer.Visibility = _capturedPointer is null && !ShowsCapturedPointer ? Visibility.Collapsed : Visibility.Visible;
@@ -2757,11 +2763,18 @@ internal partial class EditorWindow : Window
         _canvas.HiddenIndex = editing;
         var start = existing ?? new TextAnnotation(imagePoint, "", _canvas.Color, _textBar.Size, _textLook, _textFont, _textBold);
         var typing = new TypingBox(TextLayer, _canvas.FromImage, () => _canvas.DipsPerPixel, Ui.Theme.Accent,
-            new SolidColorBrush(Color.FromArgb(0x30, 0, 0, 0)), enterCommits: true, start);
+            new SolidColorBrush(Color.FromArgb(0x30, 0, 0, 0)), enterCommits: true, start, RoomForText);
         typing.Finished += CommitText;
         WireTextSize(typing);
         _typing = typing;
         UpdateTextBar();
+    }
+
+    /// <summary>De <paramref name="position"/>, o começo do texto em digitação, até a borda direita da imagem; começando à direita dela, não há borda.</summary>
+    private double RoomForText(Point position)
+    {
+        var room = _document.Crop.Right - position.X;
+        return room > 0 ? room : double.PositiveInfinity;
     }
 
     internal void CommitText() => EndText(commit: true);
@@ -2860,7 +2873,7 @@ internal partial class EditorWindow : Window
         }
     }
 
-    /// <summary>Ctrl+C: a imagem editada; com um trecho marcado, só ele.</summary>
+    /// <summary>Ctrl+C: a imagem editada (um GIF animado, inteiro); com um trecho marcado, só ele.</summary>
     internal void Copy()
     {
         if (_canvas.Area is { } area)
@@ -2869,9 +2882,10 @@ internal partial class EditorWindow : Window
             return;
         }
         var selected = _canvas.SelectedAnnotations;
-        if (!CopyImage())
+        if (!CopyImage(out var problem))
         {
-            ShowHint("Não deu para copiar: a área de transferência está ocupada por outro programa. Tente de novo.");
+            if (problem is not null)
+                ShowHint($"Não deu para copiar: {problem}");
             return;
         }
         // A anotação selecionada vai junto para o Ctrl+V deste editor (outros programas recebem a imagem).
@@ -2881,12 +2895,70 @@ internal partial class EditorWindow : Window
             AnnotationClipboard.Forget();
         else
             AnnotationClipboard.HoldFromEditor(selected, _document.Pixels, ClipboardVersion());
-        ShowStatus("Copiada para a área de transferência");
-        ShowHint(selected.Count == 0 ? "Copiada · é só colar com Ctrl+V" : "Copiada · aqui e no quadro, Ctrl+V cola uma cópia da anotação selecionada", seconds: 1.8);
+        ShowStatus(CopiesGif ? $"GIF copiado, com os {_document.FrameCount} quadros" : "Copiada para a área de transferência");
+        ShowHint(selected.Count == 0 ? (CopiesGif ? "GIF copiado · é só colar com Ctrl+V" : "Copiada · é só colar com Ctrl+V") : $"{(CopiesGif ? "GIF copiado" : "Copiada")} · aqui e no quadro, Ctrl+V cola uma cópia da anotação selecionada", seconds: 1.8);
     }
 
-    /// <summary>Copia a imagem editada inteira; false se a área de transferência estava ocupada.</summary>
-    private bool CopyImage()
+    private const string ClipboardBusy = "a área de transferência está ocupada por outro programa. Tente de novo.";
+
+    /// <summary>"Copiar" leva a animação inteira: um GIF animado, menos quando a pessoa salvou o quadro em PNG ou JPEG.</summary>
+    private bool CopiesGif => _document.IsAnimated && (_document.Path is not { } path || IsGif(path));
+
+    private (int Version, string Path)? _copiedGif; // copiar de novo sem ter mudado nada não monta outro
+
+    /// <summary>
+    /// Copia o GIF editado como arquivo, como o de uma gravação: a área de transferência não tem um formato de imagem
+    /// animada, e é do arquivo que o WhatsApp, o Discord e o e-mail tiram os quadros (2.16.0; antes ia só o quadro
+    /// mostrado, em PNG). Sem mudanças por salvar vai o próprio arquivo; senão, um temporário com o nome dele.
+    /// </summary>
+    private bool CopyGif(out string? problem)
+    {
+        problem = null;
+        try
+        {
+            string file;
+            if (_document.Version == _savedVersion && HasFile)
+            {
+                file = _document.Path!;
+            }
+            else if (_copiedGif is { } last && last.Version == _document.Version && File.Exists(last.Path))
+            {
+                file = last.Path;
+            }
+            else
+            {
+                if (EncodeWithProgress("Copiando o GIF") is not { } gif)
+                {
+                    ShowStatus("Cópia do GIF cancelada");
+                    return false;
+                }
+                // Um arquivo novo a cada cópia: o anterior pode estar sendo enviado. O TempCaptures apaga depois de 2 dias.
+                Directory.CreateDirectory(TempCaptures.Folder);
+                var name = _document.Path is { } path ? Path.GetFileNameWithoutExtension(path) : CaptureOutput.NewName();
+                file = Path.Combine(TempCaptures.Folder, name + ".gif");
+                for (var i = 2; File.Exists(file); i++)
+                    file = Path.Combine(TempCaptures.Folder, $"{name} ({i}).gif");
+                File.WriteAllBytes(file, gif);
+                _copiedGif = (_document.Version, file);
+            }
+            SetClipboardFiles([file]);
+            return true;
+        }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or OutOfMemoryException)
+        {
+            Log.Error("Falha ao copiar o GIF do editor", ex);
+            problem = ClipboardBusy;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            Log.Error("Falha ao montar o GIF para copiar", ex);
+            problem = ex.Message;
+        }
+        return false;
+    }
+
+    /// <summary>Num GIF animado, o quadro mostrado como imagem parada (o que o Ctrl+C fazia antes da 2.16.0).</summary>
+    internal void CopyShownFrame()
     {
         var (image, png) = Export();
         try
@@ -2895,12 +2967,38 @@ internal partial class EditorWindow : Window
         }
         catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or OutOfMemoryException)
         {
+            Log.Error("Falha ao copiar o quadro", ex);
+            ShowHint($"Não deu para copiar: {ClipboardBusy}");
+            return;
+        }
+        AnnotationClipboard.Forget();
+        ShowStatus($"Quadro {_frame + 1} copiado como imagem");
+    }
+
+    /// <summary>
+    /// Copia a imagem editada inteira (ou o GIF). False se não deu, com o motivo em <paramref name="problem"/>; sem
+    /// motivo, a pessoa cancelou a montagem do GIF.
+    /// </summary>
+    private bool CopyImage(out string? problem)
+    {
+        CommitText();
+        if (CopiesGif)
+            return CopyGif(out problem); // não conta como salvar: fechar ainda pergunta, porque o arquivo copiado é temporário
+        problem = null;
+        var (image, png) = Export();
+        try
+        {
+            SetClipboardImage(image, png);
+        }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or OutOfMemoryException)
+        {
             Log.Error("Falha ao copiar a imagem do editor", ex);
+            problem = ClipboardBusy;
             return false;
         }
         // Numa captura, copiar é usar (como no Shottr): fechar não pergunta. Numa imagem do PC o arquivo
         // continua como estava, então fechar ou trocar de imagem ainda pergunta se salva (a rotação não some calada).
-        if (IsCapture && !_document.IsAnimated) // de um GIF, a cópia é um quadro só: a animação editada ainda não foi usada
+        if (IsCapture && !_document.IsAnimated) // de um GIF salvo em PNG, a cópia é um quadro só
             MarkClean();
         return true;
     }
@@ -3192,9 +3290,9 @@ internal partial class EditorWindow : Window
     {
         if (!Save())
             return;
-        if (!CopyImage())
+        if (!CopyImage(out var problem))
         {
-            ShowHint("Salva, mas não deu para copiar: a área de transferência está ocupada por outro programa. Tente de novo.");
+            ShowHint(problem is null ? "Salvo, mas a cópia foi cancelada." : $"Salva, mas não deu para copiar: {problem}");
             return;
         }
         Log.Info($"Editor fechado pelo \"Salvar e fechar\": imagem salva em {_document.Path} e copiada");
@@ -3309,8 +3407,8 @@ internal partial class EditorWindow : Window
         // Saindo do Windows, a área de transferência some junto: só copiar perderia a edição, então pergunta.
         var copyOnly = !save && EndingSession;
         var (clean, cleanState, cleanMatches) = (_cleanVersion, _cleanState, _cleanMatchesFile);
-        // Num GIF animado, copiar levaria um quadro só: fechar pergunta se salva.
-        if (IsCapture && !_document.IsAnimated && CloseAction != AppSettings.CloseAsk && !copyOnly && CopyImage())
+        // Num GIF animado, a cópia é um arquivo temporário, e a edição não fica guardada: fechar pergunta se salva.
+        if (IsCapture && !_document.IsAnimated && CloseAction != AppSettings.CloseAsk && !copyOnly && CopyImage(out _))
         {
             // Se a gravação falhar, o Save já avisou: a janela fica aberta para salvar de outro jeito, ainda
             // com "alterações não salvas" (a cópia marcava tudo como limpo, e o próximo Esc fechava calado).
