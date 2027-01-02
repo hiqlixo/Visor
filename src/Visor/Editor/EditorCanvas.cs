@@ -58,6 +58,7 @@ internal sealed class EditorCanvas : FrameworkElement
     private bool _duplicating;          // Alt + arrastar: move uma cópia, o original fica
     private Rect? _area;                // trecho marcado com a seleção: Ctrl+C copia só ele, Enter recorta
     private bool _marking;              // arrastando para marcar o trecho
+    private Point? _measureFrom;        // régua: o primeiro clique já foi, e a linha segue o mouse até o segundo
 
     public EditorCanvas(EditorDocument document)
     {
@@ -66,7 +67,7 @@ internal sealed class EditorCanvas : FrameworkElement
         {
             // Ctrl+Z ou Ctrl+Y no meio de um arrasto: os índices mudaram, e soltar gravaria a anotação
             // arrastada por cima de outra. O PointerUp zera o _dragging antes de gravar, então não cai aqui.
-            if (_dragging)
+            if (_dragging || IsMeasuring)
                 CancelGesture();
             if (_selection.Any(i => i >= _document.Annotations.Count))
                 SelectMany(_selection);
@@ -218,6 +219,9 @@ internal sealed class EditorCanvas : FrameworkElement
 
     public bool IsBusy => _dragging;
 
+    /// <summary>A régua espera o segundo clique (a vista ainda rola e amplia; Esc desiste).</summary>
+    public bool IsMeasuring => _measureFrom is not null;
+
     /// <summary>DIPs por pixel da imagem.</summary>
     public double DipsPerPixel => _zoom / VisualTreeHelper.GetDpi(this).DpiScaleX;
 
@@ -250,7 +254,8 @@ internal sealed class EditorCanvas : FrameworkElement
 
     /// <summary>As ferramentas que começam um desenho fora da imagem (no fundo escuro em volta): a tela cresce até ele.</summary>
     public bool DrawsOutside => _pick is null && _tool is EditorTool.Arrow or EditorTool.Rectangle or EditorTool.Ellipse
-        or EditorTool.Pen or EditorTool.Text or EditorTool.Counter or EditorTool.Pointer;
+        or EditorTool.Pen or EditorTool.Text or EditorTool.Counter or EditorTool.Pointer
+        or EditorTool.Ruler; // a régua fica na imagem: um clique fora dela vale na borda
 
     /// <summary>Clique no fundo em volta da imagem (o canvas não recebe): com <see cref="DrawsOutside"/>, começa ali o gesto.</summary>
     public bool PointerDownOutside(MouseButtonEventArgs e)
@@ -258,7 +263,8 @@ internal sealed class EditorCanvas : FrameworkElement
         if (!DrawsOutside || _dragging)
             return false;
         Focus();
-        if (PointerDown(ToImage(e.GetPosition(this)), e.ClickCount, duplicate: Keyboard.Modifiers.HasFlag(ModifierKeys.Alt)))
+        if (PointerDown(ToImage(e.GetPosition(this)), e.ClickCount, duplicate: Keyboard.Modifiers.HasFlag(ModifierKeys.Alt),
+            add: Keyboard.Modifiers.HasFlag(ModifierKeys.Shift)))
             CaptureMouse();
         return true;
     }
@@ -340,6 +346,7 @@ internal sealed class EditorCanvas : FrameworkElement
         _editOnClick = null;
         _collapseTo = null;
         _stroke = null;
+        _measureFrom = null;
         _handle = Handle.None;
         _handleStart = _handlePreview = null;
         if (_marking)
@@ -457,6 +464,13 @@ internal sealed class EditorCanvas : FrameworkElement
             _dragging = true;
             return true;
         }
+        if (_measureFrom is { } first)
+        {
+            // O segundo clique mede; num duplo clique (os dois no mesmo ponto), a régua continua à espera.
+            if (CreateShape(first, p, add) is MeasureAnnotation { Length: >= 1 } measured)
+                FinishMeasure(measured);
+            return false;
+        }
         if (SelectedAnnotation is { } selected && AnnotationHandles.At(selected, p, HandleReach) is var handle and not Handle.None)
         {
             _handle = handle;
@@ -530,6 +544,11 @@ internal sealed class EditorCanvas : FrameworkElement
         _move = default;
         if (_tool == EditorTool.Pointer)
             _preview = CreateShape(p, p, shift: false); // um clique já põe o ponteiro; arrastar leva ele até soltar
+        if (_tool == EditorTool.Ruler)
+        {
+            _start = ClampToCrop(p);
+            _preview = CreateShape(_start, _start, shift: false); // a marca do primeiro ponto
+        }
         if (_tool == EditorTool.Pen)
         {
             _stroke = new PenStroke(p);
@@ -591,6 +610,13 @@ internal sealed class EditorCanvas : FrameworkElement
 
     internal void PointerMove(Point p, bool shift)
     {
+        if (_measureFrom is { } first)
+        {
+            _preview = CreateShape(first, p, shift);
+            Cursor = Cursors.Cross;
+            InvalidateVisual();
+            return;
+        }
         if (!_dragging)
         {
             UpdateHoverCursor(p);
@@ -699,6 +725,14 @@ internal sealed class EditorCanvas : FrameworkElement
             _document.Add(stroke with { Points = _stroke!.Finish(0.6 / DipsPerPixel, 0.5 / DipsPerPixel) });
             Select(_document.Annotations.Count - 1);
         }
+        else if (_preview is MeasureAnnotation measure && measure.Length < Math.Max(1, ClickSlop))
+        {
+            // Um clique: o primeiro ponto. Arrastando, a régua já termina ao soltar.
+            _measureFrom = measure.From;
+            _preview = measure with { To = measure.From };
+            InvalidateVisual();
+            return;
+        }
         else if (_preview is not null && IsBigEnough(_preview))
         {
             _document.Add(_preview);
@@ -711,6 +745,15 @@ internal sealed class EditorCanvas : FrameworkElement
         InvalidateVisual();
         if (editText is int edit && edit < _document.Annotations.Count && _document.Annotations[edit] is TextAnnotation text)
             TextRequested?.Invoke(text.Position, edit);
+    }
+
+    private void FinishMeasure(MeasureAnnotation measure)
+    {
+        _measureFrom = null; // antes de mudar o documento, que desiste da régua em andamento
+        _preview = null;
+        _document.Add(measure);
+        Select(_document.Annotations.Count - 1); // com as alças nas pontas, para acertar o ponto
+        InvalidateVisual();
     }
 
     /// <summary>O cursor diz o que o clique vai fazer: alça (redimensionar), traço da selecionada (mover) ou a ferramenta.</summary>
@@ -792,6 +835,12 @@ internal sealed class EditorCanvas : FrameworkElement
         return rect.IsEmpty ? new Rect(crop.X, crop.Y, 0, 0) : rect;
     }
 
+    private Point ClampToCrop(Point p)
+    {
+        var crop = _document.Crop;
+        return new Point(Math.Clamp(p.X, crop.X, crop.Right), Math.Clamp(p.Y, crop.Y, crop.Bottom));
+    }
+
     protected override void OnLostMouseCapture(MouseEventArgs e)
     {
         base.OnLostMouseCapture(e);
@@ -818,6 +867,8 @@ internal sealed class EditorCanvas : FrameworkElement
                 ? new LineAnnotation(from, end, Color, stroke)
                 : new ArrowAnnotation(from, end, Color, stroke, BothEnds: ArrowEnds == ArrowEnds.Both);
         }
+        if (_tool == EditorTool.Ruler)
+            return new MeasureAnnotation(MeasureAnnotation.Whole(from), ClampToCrop(MeasureAnnotation.Snap(MeasureAnnotation.Whole(from), to, shift)), Color, stroke);
         if (_tool == EditorTool.Pointer)
             return PointerAnnotation.At(to, PointerLook, Color, SizeLevel); // a ponta onde o mouse está
         if (_tool == EditorTool.Magnifier)
@@ -844,6 +895,7 @@ internal sealed class EditorCanvas : FrameworkElement
     {
         ArrowAnnotation a => (a.To - a.From).Length >= MinimumShape,
         LineAnnotation l => (l.To - l.From).Length >= MinimumShape,
+        MeasureAnnotation m => m.Length >= 1,
         BoxAnnotation b => b.Rect.Width >= MinimumShape && b.Rect.Height >= MinimumShape,
         _ => true,
     };
@@ -916,14 +968,14 @@ internal sealed class EditorCanvas : FrameworkElement
     private static void DrawSelection(DrawingContext dc, Annotation annotation, double k, bool handles = true)
     {
         var accent = new SolidColorBrush(Accent);
-        if (annotation is not (ArrowAnnotation or LineAnnotation))
+        if (annotation is not (ArrowAnnotation or LineAnnotation or MeasureAnnotation))
         {
             var bounds = annotation is BoxAnnotation box ? box.Rect : annotation.Bounds;
             dc.DrawRectangle(null, new Pen(accent, 1 / k) { DashStyle = new DashStyle([4, 3], 0) }, bounds);
         }
         if (!handles)
         {
-            if (annotation is ArrowAnnotation or LineAnnotation)
+            if (annotation is ArrowAnnotation or LineAnnotation or MeasureAnnotation)
                 dc.DrawRectangle(null, new Pen(accent, 1 / k) { DashStyle = new DashStyle([4, 3], 0) }, annotation.Bounds);
             return;
         }

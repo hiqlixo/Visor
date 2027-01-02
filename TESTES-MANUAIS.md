@@ -8,7 +8,15 @@ Lembrete: se outro programa já usa o PrtSc, os atalhos do Visor são Ctrl+Shift
 
 ---
 
-## ⭐ Novidades de 23/12: duas correções (versão 2.14.1; teste estas primeiro)
+## ⭐ Novidades de 02/01: texto, régua e GIF (versão 2.16.0; teste estas primeiro)
+
+- [ ] **Texto** (T): escreva uma frase bem comprida sem apertar Enter: a linha quebra sozinha, e antes da borda da imagem se você começou perto dela. Puxe um lado da caixa para escolher outra largura.
+- [ ] No **quadro branco**, o mesmo: digitando e colando um parágrafo (Ctrl+V).
+- [ ] **Régua** (G, ou o botão ao lado do ponteiro): clique num canto de um botão, mexa o mouse e clique no outro: aparece a distância em pixels. Com **Shift**, a linha fica reta. Entre os dois cliques, amplie com Ctrl+roda para acertar o pixel. **Esc** desiste.
+- [ ] Puxe uma ponta da régua pronta: o número acompanha.
+- [ ] **GIF:** grave um GIF, abra no editor, desenhe algo e aperte **Ctrl+C**. Cole no WhatsApp ou no Discord: vai o GIF animado, com o desenho. Repita com **Salvar e fechar**.
+
+## ⭐ Novidades de 23/12: duas correções (versão 2.14.1)
 
 - [ ] **Seleção de área** (Ctrl+Shift+2): passe o mouse por um cartão ou painel e vá até um botão ou campo dentro dele: a marca passa para o botão, e volta para o cartão quando você sai. Em cima de títulos grandes e ícones, ela não deve ficar piscando.
 - [ ] Gire a **roda** para marcar a janela inteira e ande pelo cartão, passando por botões: a janela continua marcada.

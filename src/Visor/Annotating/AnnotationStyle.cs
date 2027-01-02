@@ -17,6 +17,7 @@ internal static class AnnotationStyle
         {
             ArrowAnnotation a => a.Color,
             LineAnnotation l => l.Color,
+            MeasureAnnotation m => m.Color,
             RectangleAnnotation r => r.Color,
             EllipseAnnotation e => e.Color,
             FreehandAnnotation f => f.Color,
@@ -36,6 +37,7 @@ internal static class AnnotationStyle
     {
         ArrowAnnotation a => Nearest(EditorPalette.Stroke, a.Thickness),
         LineAnnotation l => Nearest(EditorPalette.Stroke, l.Thickness),
+        MeasureAnnotation m => Nearest(EditorPalette.Stroke, m.Thickness),
         RectangleAnnotation r => Nearest(EditorPalette.Stroke, r.Thickness),
         EllipseAnnotation e => Nearest(EditorPalette.Stroke, e.Thickness),
         // O marca-texto do quadro (caneta translúcida) é 4× mais grosso que a caneta do mesmo nível.

@@ -21,6 +21,7 @@ internal enum EditorTool
     Spotlight,
     Crop,
     Magnifier,
+    Ruler, // a distância entre dois cliques (MeasureAnnotation); a da tela congelada é a Selection\Ruler
     Pointer, // o ponteiro do mouse: uma seta desenhada (o da captura, de verdade, liga e desliga à parte)
 }
 

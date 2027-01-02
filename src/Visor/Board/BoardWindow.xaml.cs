@@ -999,7 +999,8 @@ public partial class BoardWindow : Window
     }
 
     internal void AddText(string text, Point at) =>
-        Board.AddAndSelect(new TextAnnotation(at, text, Board.Color, _textBar.Size, _textBar.Look, _textBar.Font, _textBar.Bold));
+        Board.AddAndSelect(new TextAnnotation(at, text, Board.Color, _textBar.Size, _textBar.Look, _textBar.Font, _textBar.Bold)
+            .WrappedAt(TextAnnotation.AutoWidth(_textBar.Size))); // um parágrafo colado não vira uma linha sem fim
 
     /// <summary>Copia o quadro inteiro (ou a seleção) como imagem para colar em outro programa.</summary>
     internal void CopyAsImage()

@@ -27,7 +27,8 @@ internal static class EditorShortcuts
         ("spotlight", "Holofote", EditorTool.Spotlight),
         ("crop", "Recortar", EditorTool.Crop),
         ("magnifier", "Lupa", EditorTool.Magnifier), // depois das outras: nas teclas já gravadas, quem tinha o M continua com ele
-        ("pointer", "Ponteiro do mouse", EditorTool.Pointer), // por último, pelo mesmo motivo (o U)
+        ("pointer", "Ponteiro do mouse", EditorTool.Pointer), // depois, pelo mesmo motivo (o U)
+        ("ruler", "Régua", EditorTool.Ruler), // por último, idem (o G de réGua; o R é do retângulo)
     ];
 
     /// <summary>
@@ -51,6 +52,7 @@ internal static class EditorShortcuts
         ["crop"] = ["C"],
         ["magnifier"] = ["M"],
         ["pointer"] = ["U"],
+        ["ruler"] = ["G"],
     };
 
     /// <summary>A tecla como vai para o settings.json ("A", "7"); null se não serve para ferramenta.</summary>

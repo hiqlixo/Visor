@@ -311,7 +311,7 @@ public class PointerTests
     [Fact]
     public void ToolKeyLookOptionsAndSetting()
     {
-        Assert.Equal("pointer", EditorShortcuts.Tools[^1].Id);
+        Assert.Equal("pointer", EditorShortcuts.Tools[^2].Id); // depois dele, só a régua
         Assert.Equal(["U"], EditorShortcuts.Defaults()["pointer"]);
         // Quem já tinha as teclas gravadas ganha o U ao abrir.
         var saved = EditorShortcuts.Defaults();

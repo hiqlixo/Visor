@@ -19,8 +19,8 @@ internal sealed class GifProgressDialog : DarkDialog
     private byte[]? _gif;
     private Exception? _error;
 
-    private GifProgressDialog(EditorDocument document)
-        : base("Salvando o GIF")
+    private GifProgressDialog(EditorDocument document, string title)
+        : base(title)
     {
         _document = document;
         _bar = new ProgressBar { Width = 320, Height = 6, Maximum = document.FrameCount, Foreground = Accent, Background = Plain, BorderThickness = new Thickness(0) };
@@ -39,9 +39,9 @@ internal sealed class GifProgressDialog : DarkDialog
     internal static Action<GifProgressDialog, int>? FrameDone { get; set; }
 
     /// <summary>O GIF pronto, ou null se a pessoa cancelou. Um erro ao montar sai como exceção.</summary>
-    public static byte[]? Encode(Window owner, EditorDocument document)
+    public static byte[]? Encode(Window owner, EditorDocument document, string title)
     {
-        var dialog = new GifProgressDialog(document) { Owner = owner };
+        var dialog = new GifProgressDialog(document, title) { Owner = owner };
         dialog.ShowDialog();
         if (dialog._error is { } error)
             throw new InvalidOperationException(error.Message, error);

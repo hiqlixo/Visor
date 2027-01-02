@@ -561,6 +561,22 @@ internal static class ImageFiles
         return null;
     }
 
+    /// <summary>O GIF copiado como arquivo (do editor, de uma gravação, do Explorer), para abrir com a animação; null se não é isso.</summary>
+    public static string? GifFromClipboard()
+    {
+        try
+        {
+            return Clipboard.ContainsFileDropList()
+                ? Clipboard.GetFileDropList().Cast<string>().FirstOrDefault(f => EditorWindow.IsGif(f) && File.Exists(f))
+                : null;
+        }
+        catch (ExternalException ex)
+        {
+            Log.Warn($"Não deu para ler os arquivos da área de transferência: {ex.Message}");
+            return null;
+        }
+    }
+
     private static byte[] Save(BitmapEncoder encoder, BitmapSource image, BitmapMetadata? metadata)
     {
         encoder.Frames.Add(BitmapFrame.Create(image, null, metadata, null));

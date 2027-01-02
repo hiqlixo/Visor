@@ -46,6 +46,8 @@ Tudo o que o Visor faz, função por função. Para começar, os [atalhos princi
 - Tamanho da letra na barra do texto: digite o número, escolha na lista ou use − e + (Ctrl+Shift+< e Ctrl+Shift+>, como no Word), também no quadro branco.
 - Imagens coladas por cima de outras com opacidade de 75%, 50% ou 25%, para comparar duas capturas. Shift+Tab copia o código da cor sob o mouse e Ctrl+2 amplia no trecho marcado.
 - Com a ferramenta de texto, arrastar um texto move e clicar edita; puxar os lados da caixa muda a largura e as linhas quebram sozinhas, como no PowerPoint, e puxar os cantos muda o tamanho da letra; a caixa de digitação tem as mesmas alças e uma para mover, sem confirmar.
+- O texto quebra a linha sozinho quando fica comprido ou chega na borda da imagem (no quadro branco, quando fica comprido); puxar um lado da caixa escolhe outra largura.
+- Régua (G): clique em dois pontos e a distância em pixels aparece na imagem; na diagonal, também a largura e a altura. Shift deixa a linha reta, arrastar também mede, e as pontas se ajustam depois.
 - Teclas das ferramentas nas configurações (de fábrica, as letras do Shottr e o 1 na seleção). "Salvar e fechar" grava, copia a imagem editada e fecha; Ctrl+S só grava.
 - Fechar o editor de uma captura copia a imagem editada e salva no arquivo dela (dá para trocar nas configurações).
 - Reabrir uma captura (pelas recentes ou Ctrl+Shift+9) traz as anotações de volta, ainda editáveis: dá para corrigir um erro de digitação numa etiqueta sem refazer o print. Ficam guardadas as 30 capturas editadas mais recentes.
@@ -73,7 +75,7 @@ Um quadro sem bordas para organizar ideias em volta das capturas, no espírito d
 ![Uma foto aberta no visualizador, com o painel de informações](imagens/visualizador.png)
 
 - Abre qualquer imagem do PC (PNG, JPEG, GIF animado, WebP, HEIC, AVIF, JPEG XL) e percorre a pasta com ← e →.
-- GIF animado continua tocando enquanto você edita: a barra de quadros embaixo apaga, duplica, inverte e muda o tempo de cada quadro, e cada anotação pode aparecer em todos os quadros ou só em alguns. Salvar como .gif grava todos.
+- GIF animado continua tocando enquanto você edita: a barra de quadros embaixo apaga, duplica, inverte e muda o tempo de cada quadro, e cada anotação pode aparecer em todos os quadros ou só em alguns. Salvar como .gif grava todos, e Ctrl+C copia o GIF inteiro, já editado, para colar numa conversa ou numa pasta (o clique direito copia só o quadro mostrado, como imagem).
 - Gira JPEG sem perder qualidade; ajustes (automático, brilho, contraste, modo Documento); informações da foto e remover a localização.
 - Cada formato tem o próprio ícone, que o Windows mostra nos arquivos dos tipos em que o Visor é o app padrão (Configurações → Aplicativos → Aplicativos padrão → Visor):
 

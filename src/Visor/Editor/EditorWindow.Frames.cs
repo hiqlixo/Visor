@@ -668,22 +668,25 @@ internal partial class EditorWindow
     /// <summary>Grava o GIF com todos os quadros. False = a pessoa cancelou no meio, e o arquivo continua como estava.</summary>
     private bool WriteGif(string path)
     {
+        if (EncodeWithProgress("Salvando o GIF") is not { } gif)
+        {
+            ShowStatus("Gravação do GIF cancelada: o arquivo continua como estava");
+            return false;
+        }
+        SafeFile.WriteAllBytes(path, gif);
+        return true;
+    }
+
+    /// <summary>O GIF editado; grande, com a janela do andamento (<paramref name="title"/>). Null = a pessoa cancelou.</summary>
+    private byte[]? EncodeWithProgress(string title)
+    {
         var (width, height) = _document.OutputSize;
         if ((long)width * height * _document.FrameCount >= GifProgressFrom)
-        {
-            if (GifProgressDialog.Encode(this, _document) is not { } gif)
-            {
-                ShowStatus("Gravação do GIF cancelada: o arquivo continua como estava");
-                return false;
-            }
-            SafeFile.WriteAllBytes(path, gif);
-            return true;
-        }
+            return GifProgressDialog.Encode(this, _document, title);
         Mouse.OverrideCursor = Cursors.Wait;
         try
         {
-            SafeFile.WriteAllBytes(path, EncodeGif(_document));
-            return true;
+            return EncodeGif(_document);
         }
         finally
         {
